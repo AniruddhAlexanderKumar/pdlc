@@ -67,7 +67,7 @@ function CapabilityRow({ icon: Icon, status, title, children }: { icon: typeof B
 
 const faqs = [
   { q: 'Who is Solution Velocity for?', a: 'Solution Velocity is designed for product and engineering teams that want product records and project work in a shared workspace, including hardware, robotics, industrial, aerospace and R&D teams.' },
-  { q: 'Can I explore the platform without an account?', a: 'Yes. Try demo opens a separate temporary workspace populated with sample products, materials and suppliers. Changes expire after two hours; do not enter sensitive information. System administrators retain access.' },
+  { q: 'Can I explore the platform without an account?', a: 'Yes. Try demo opens a separate temporary workspace with a guided project and sample products, materials and suppliers. Changes expire after two hours; do not enter sensitive information. System administrators retain access.' },
   { q: 'What kind of designing can I do?', a: 'Design Studio supports conceptual diagrams made from labeled boxes and connectors, with optional product or project associations and saved revisions. It is not a CAD tool or verified schematic editor, and it is not available in the temporary demo. A separate limited 2D sketch editor is experimental and off by default; production CAD and 3D modeling are not available.' },
   { q: 'Are requirements and verification records available today?', a: 'Not yet. Requirements, engineering decisions, documents, verification and evidence are part of the product direction. The current graph covers the project, issue, product, task and membership records the application stores.' },
   { q: 'What can the AI and voice features do today?', a: 'When configured, voice capture produces a validated draft for review. Imported work items link a product task to a project issue and keep their statuses in sync. The assistant can answer limited questions about permitted workspace records and propose supported changes for your confirmation. General voice navigation and autonomous agents are not available.' },
@@ -79,7 +79,21 @@ const faqs = [
 
 export function LandingPage() {
   return <div className="landing min-h-full bg-white text-[#17384e] selection:bg-[#cdeaf4]"><a href="#main-content" className="sr-only z-50 bg-white p-3 text-sm font-semibold text-blue-800 focus:not-sr-only focus:fixed focus:left-2 focus:top-2">Skip to content</a><SiteHeader /><main id="main-content">
-    <section className="overflow-hidden border-b border-[#dbe6ea] bg-[#f1f7f8] px-5 py-16 sm:px-8 sm:py-20 lg:px-12 lg:py-24"><div className="mx-auto grid max-w-[1224px] items-center gap-12 lg:grid-cols-[1fr_0.95fr] lg:gap-16"><div><p className={eyebrow}>Engineering product development, connected.</p><h1 className="mt-6 max-w-[680px] text-[clamp(2.7rem,4.6vw,4.5rem)] font-semibold leading-[1.04] tracking-[-0.055em] text-[#102f46]">Bring your product and project work together.</h1><p className="mt-6 max-w-xl text-base leading-7 text-slate-600 sm:text-lg sm:leading-8">Bring conceptual design diagrams, product details and project tasks into one workspace. Explore the connections between issues and give your team a clearer view of the work ahead.</p><div className="mt-8 flex flex-wrap gap-3"><Link to="/signup" className={primary}>Get Started <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link><Link to="/login" className={secondary}>Log In</Link></div><div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium"><Link to="/try-demo" className="inline-flex items-center gap-2 text-[#216f92] hover:text-[#113e59]">Try the demo <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></Link><a href="#education" className="inline-flex items-center gap-2 text-[#216f92] hover:text-[#113e59]">For students & education <ArrowDownRight className="h-3.5 w-3.5" aria-hidden="true" /></a><a href="#capabilities" className="inline-flex items-center gap-2 text-[#216f92] hover:text-[#113e59]">Explore the platform <ArrowDownRight className="h-3.5 w-3.5" aria-hidden="true" /></a></div><p className="mt-8 border-l-2 border-[#9cc7d7] pl-3 text-xs leading-5 text-slate-500">Create your account and start your product development journey. For engineering teams, students and student organisations.</p></div><HeroDiagram /></div></section>
+    <section className="overflow-hidden border-b border-[#dbe6ea] bg-[#f1f7f8] px-5 py-12 sm:px-8 sm:py-20 lg:px-12 lg:py-24">
+      <div className="mx-auto grid max-w-[1224px] items-center gap-10 lg:grid-cols-[1fr_0.95fr] lg:gap-16">
+        <div>
+          <h1 className="max-w-[680px] text-[clamp(2.5rem,4.6vw,4.5rem)] font-semibold leading-[1.04] tracking-[-0.055em] text-[#102f46]">Turn an engineering idea into a project you can build.</h1>
+          <p className="mt-5 max-w-xl text-base leading-7 text-slate-600 sm:text-lg sm:leading-8">Start with a guided project plan. Track decisions, connect designs to tasks, and see what needs your attention at each stage.</p>
+          <div className="mt-7 flex flex-wrap gap-3">
+            <Link to="/signup" className={primary}>Get Started <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
+            <Link to="/try-demo" className={secondary}>Try the demo</Link>
+          </div>
+          <p className="mt-3 text-sm text-slate-600">The demo opens a sample project without an account.</p>
+          <a href="#education" className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-[#216f92] hover:text-[#113e59]">For students and education <ArrowDownRight className="h-3.5 w-3.5" aria-hidden="true" /></a>
+        </div>
+        <HeroDiagram />
+      </div>
+    </section>
 
     <section aria-label="Platform overview" className="border-b border-[#dfe9eb] bg-white px-5 sm:px-8 lg:px-12"><div className="mx-auto grid max-w-[1224px] grid-cols-2 md:grid-cols-4">{([[Box,'Product records'],[GitBranch,'Project tasks'],[PencilRuler,'Conceptual design'],[Sparkles,'Focused AI']] as const).map(([Icon,text]) => <div key={text} className="flex min-h-20 items-center gap-3 border-b border-[#e5edef] py-5 odd:pr-3 even:border-l even:pl-5 md:border-b-0 md:border-l md:px-6 md:first:border-l-0 md:first:pl-0"><Icon className="h-4 w-4 shrink-0 text-[#4d94a9]" aria-hidden="true" /><span className="text-xs font-semibold text-[#35576a] sm:text-sm">{text}</span></div>)}</div></section>
 

@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AppLayoutSettings,
@@ -41,12 +42,12 @@ export const keys = {
  */
 export function useResetSession() {
   const qc = useQueryClient();
-  return (me: Me | null) => {
+  return useCallback((me: Me | null) => {
     qc.setQueryData(keys.me, me);
     const others = { predicate: (q: { queryKey: readonly unknown[] }) => q.queryKey[0] !== keys.me[0] };
     if (me) qc.resetQueries(others);
     else qc.removeQueries(others);
-  };
+  }, [qc]);
 }
 
 export function useMe() {
