@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useId,
   useRef,
   useState,
@@ -303,6 +304,7 @@ export function Modal({
 }) {
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
+  const closeOnEscape = useEffectEvent(onClose);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     const first = panel.current?.querySelector<HTMLElement>('input, textarea, select, button:not([data-close])');
@@ -310,9 +312,9 @@ export function Modal({
     const onKey = (e: KeyboardEvent) => {
       const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
       if (dialogs[dialogs.length - 1] !== panel.current) return;
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') closeOnEscape();
       if (e.key === 'Tab' && panel.current) {
-        const focusable = Array.from(panel.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter(el => el.getClientRects().length > 0);
+        const focusable = Array.from(panel.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), details > summary:first-of-type, [tabindex]:not([tabindex="-1"])')).filter(el => el.getClientRects().length > 0);
         if (!focusable.length) { e.preventDefault(); return; }
         const first = focusable[0], last = focusable[focusable.length - 1];
         if (e.shiftKey && (document.activeElement === first || !panel.current.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
@@ -327,7 +329,7 @@ export function Modal({
       document.body.style.overflow = overflow;
       prev?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-[2px] sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>

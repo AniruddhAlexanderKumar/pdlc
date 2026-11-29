@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, Suspense, useContext, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { NavLink, Outlet, useNavigate } from 'react-router';
 import { BookOpen, PenTool, Cookie, FolderKanban, LayoutGrid, Layers, LogOut, Mic, Moon, Network, Package, Plus, Route, Settings, Shield, Sparkles, Sun, Trophy, Truck } from 'lucide-react';
@@ -14,7 +14,7 @@ import { NewProjectModal } from './journey/NewProjectModal';
 import { QuickActions } from './QuickActions';
 import { VoiceDictationModal } from './VoiceDictationModal';
 import { useToast } from './Toast';
-import { Button, cx, IconButton } from './ui';
+import { Button, cx, IconButton, Spinner } from './ui';
 
 const NewProductCtx = createContext<() => void>(() => {});
 export const useNewProduct = () => useContext(NewProductCtx);
@@ -201,8 +201,25 @@ function WorkspaceHeader({ onNew, onVoice }: { onNew: () => void; onVoice: () =>
 
 function DemoNotice({ expiresAt }: { expiresAt: string }) {
   const toast = useToast();
-  const exit = useMutation({ mutationFn: () => post('/auth/logout'), onSuccess: () => { window.location.assign('/'); }, onError: (error: Error) => toast.error(error.message) });
-  return <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100" role="status"><p><strong>Temporary demo.</strong> Changes stay here and expire at {new Date(expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Don’t enter sensitive information; system administrators retain access. Voice and AI features are unavailable in the demo.</p><Button size="sm" variant="secondary" loading={exit.isPending} onClick={() => exit.mutate()}>Exit demo</Button></div>;
+  const navigate = useNavigate();
+  const resetSession = useResetSession();
+  const exit = useMutation({
+    mutationFn: (destination: '/' | '/signup') => post('/auth/logout').then(() => destination),
+    onSuccess: destination => {
+      resetSession(null);
+      navigate(destination, { replace: true });
+    },
+    onError: (error: Error) => toast.error(error.message)
+  });
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100">
+      <p><strong>Temporary demo.</strong> Changes expire at {new Date(expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Use sample data only. System administrators can access this workspace.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" disabled={exit.isPending} onClick={() => exit.mutate('/signup')}>Create my workspace</Button>
+        <Button size="sm" variant="secondary" disabled={exit.isPending} onClick={() => exit.mutate('/')}>Exit demo</Button>
+      </div>
+    </div>
+  );
 }
 
 export function Layout() {
@@ -220,7 +237,7 @@ export function Layout() {
           <WorkspaceHeader onNew={() => setNewProjectOpen(true)} onVoice={() => setVoiceOpen(true)} />
           <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-[#f6f8fa] dark:bg-zinc-950">
             {me.demo && <DemoNotice expiresAt={me.demo.expiresAt} />}
-            <div className={cx('h-full min-h-full', layout.contentWidth === 'constrained' && 'mx-auto w-full max-w-7xl')}><Outlet /></div>
+            <div className={cx('h-full min-h-full', layout.contentWidth === 'constrained' && 'mx-auto w-full max-w-7xl')}><Suspense fallback={<Spinner label="Loading workspace page" />}><Outlet /></Suspense></div>
           </main>
         </div>
         <QuickActions onNew={() => setNewOpen(true)} />

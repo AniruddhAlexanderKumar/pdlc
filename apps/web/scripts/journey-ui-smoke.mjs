@@ -18,23 +18,40 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   // The live editor has its own independent check. This workflow exercises file fallback.
   await page.route('https://app.cadit.app/**', route => route.abort());
-  const registration = await page.request.post(base + '/api/auth/register', {
-    headers: { origin: base },
-    data: {
-      name: 'Lifecycle student',
-      email: `journey-${randomBytes(8).toString('hex')}@example.test`,
-      password: `Synthetic-${randomBytes(18).toString('base64url')}`,
-      acceptedTerms: true,
-      workspaceName: 'Lifecycle smoke'
-    }
-  });
-  assert.equal(registration.status(), 201);
   await page.goto(base);
   const consent = page.getByRole('button', { name: 'Essential only' });
   if (await consent.isVisible()) await consent.click();
+  await page.getByRole('link', { name: 'Try the demo', exact: true }).click();
+  await page.getByRole('heading', { name: /Solar water purifier/ }).waitFor();
+  await page.getByRole('heading', { name: 'Describe your idea' }).waitFor();
+  const demoProject = new URL(page.url()).searchParams.get('project');
+  assert(demoProject);
+  await page.getByRole('button', { name: 'Create my workspace' }).click();
+
+  const email = `journey-${randomBytes(8).toString('hex')}@example.test`;
+  const password = `Synthetic-${randomBytes(18).toString('base64url')}`;
+  await page.getByRole('heading', { name: 'Create your account' }).waitFor();
+  await page.getByLabel('Your name').fill('Lifecycle student');
+  await page.getByLabel('Email address').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('I agree to the').check();
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByRole('heading', { name: 'Start your first project' }).waitFor();
+  assert.equal((await page.request.get(`${base}/api/journeys/projects/${demoProject}`)).status(), 404);
+
+  const freshSession = await browser.newPage();
+  await freshSession.goto(base + '/login');
+  const loginConsent = freshSession.getByRole('button', { name: 'Essential only' });
+  if (await loginConsent.isVisible()) await loginConsent.click();
+  await freshSession.getByLabel('Email address').fill(email);
+  await freshSession.getByLabel('Password', { exact: true }).fill(password);
+  await freshSession.getByRole('button', { name: 'Log in', exact: true }).click();
+  await freshSession.getByRole('heading', { name: 'Start your first project' }).waitFor();
+  await freshSession.close();
+
   await page.getByRole('button', { name: 'Create a project', exact: true }).click();
   await page.getByLabel('Project name').fill('Desk light');
-  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  await page.getByLabel('Project name').press('Enter');
   await page.getByRole('heading', { name: 'Describe your idea' }).waitFor();
   const projectId = new URL(page.url()).searchParams.get('project');
   assert(projectId);

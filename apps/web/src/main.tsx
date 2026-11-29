@@ -7,44 +7,47 @@ import './lib/theme';
 import { ApiError } from './api/client';
 import { keys, useMe } from './api/hooks';
 import { CelebrateProvider } from './components/Celebrate';
-import { Layout } from './components/Layout';
 import { ToastProvider } from './components/Toast';
 import { Button, ConfirmProvider, Spinner } from './components/ui';
-import { AchievementsPage } from './pages/Achievements';
-import { AdminDashboard } from './pages/admin/AdminDashboard';
 import { AuthPage, ForgotPasswordPage, JoinPage, ResetPage, VerifyEmailPage } from './pages/auth/Auth';
-const AssistantPage = lazy(() => import('./pages/Assistant').then(m => ({ default: m.AssistantPage })));
-import { AssistantAdminPage } from './pages/admin/AssistantAdmin';
-import { DashboardPage } from './pages/Dashboard';
-import { JourneyPage } from './pages/Journey';
 import { LandingPage } from './pages/Landing';
-import { MaterialsPage } from './pages/Materials';
-import { ProductPage } from './pages/product/ProductPage';
-import { ProductsPage } from './pages/Products';
-import { ProjectsPage } from './pages/Projects';
-import { ProjectHomePage } from './pages/ProjectHome';
-import { ProjectIssuesPage } from './pages/ProjectIssues';
-const TeamworkGraphPage = lazy(() => import('./pages/TeamworkGraph').then(m => ({ default: m.TeamworkGraphPage })));
 import { RequestAccessPage } from './pages/RequestAccess';
 import { TermsPage } from './pages/Terms';
-import { OnboardingPage } from './pages/Onboarding';
 import { PrivacyPage } from './pages/Privacy';
-import { HelpCentrePage } from './pages/HelpCentre';
-import { HelpAdminPage } from './pages/admin/HelpAdmin';
 import { ExternalReviewPage } from './pages/ExternalReview';
-import { ExternalReviewsPage } from './pages/ExternalReviews';
 import { TryDemoPage } from './pages/TryDemo';
-import { SettingsPage } from './pages/Settings';
-import { NotificationSettings } from './pages/NotificationSettings';
-import { WorkspaceSetupPage } from './pages/WorkspaceSetup';
-import { DesignEditorPage, DesignStudioPage } from './pages/DesignStudio';
-import { StudioHomePage } from './pages/StudioHome';
-import { CaditStudioPage } from './pages/CaditStudio';
-import { CadDocumentsPage, CadDocumentPage } from './pages/CadDocuments';
-import { FoundersExperimental } from './pages/FoundersExperimental';
-import { SuppliersPage } from './pages/Suppliers';
 import { CookieBanner } from './components/CookieBanner';
 import { useAnalyticsPageView } from './lib/analytics';
+
+const Layout = lazy(() => import('./components/Layout').then(module => ({ default: module.Layout })));
+const AchievementsPage = lazy(() => import('./pages/Achievements').then(module => ({ default: module.AchievementsPage })));
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
+const AssistantPage = lazy(() => import('./pages/Assistant').then(m => ({ default: m.AssistantPage })));
+const AssistantAdminPage = lazy(() => import('./pages/admin/AssistantAdmin').then(module => ({ default: module.AssistantAdminPage })));
+const DashboardPage = lazy(() => import('./pages/Dashboard').then(module => ({ default: module.DashboardPage })));
+const JourneyPage = lazy(() => import('./pages/Journey').then(module => ({ default: module.JourneyPage })));
+const MaterialsPage = lazy(() => import('./pages/Materials').then(module => ({ default: module.MaterialsPage })));
+const ProductPage = lazy(() => import('./pages/product/ProductPage').then(module => ({ default: module.ProductPage })));
+const ProductsPage = lazy(() => import('./pages/Products').then(module => ({ default: module.ProductsPage })));
+const ProjectsPage = lazy(() => import('./pages/Projects').then(module => ({ default: module.ProjectsPage })));
+const ProjectHomePage = lazy(() => import('./pages/ProjectHome').then(module => ({ default: module.ProjectHomePage })));
+const ProjectIssuesPage = lazy(() => import('./pages/ProjectIssues').then(module => ({ default: module.ProjectIssuesPage })));
+const TeamworkGraphPage = lazy(() => import('./pages/TeamworkGraph').then(m => ({ default: m.TeamworkGraphPage })));
+const OnboardingPage = lazy(() => import('./pages/Onboarding').then(module => ({ default: module.OnboardingPage })));
+const HelpCentrePage = lazy(() => import('./pages/HelpCentre').then(module => ({ default: module.HelpCentrePage })));
+const HelpAdminPage = lazy(() => import('./pages/admin/HelpAdmin').then(module => ({ default: module.HelpAdminPage })));
+const ExternalReviewsPage = lazy(() => import('./pages/ExternalReviews').then(module => ({ default: module.ExternalReviewsPage })));
+const SettingsPage = lazy(() => import('./pages/Settings').then(module => ({ default: module.SettingsPage })));
+const NotificationSettings = lazy(() => import('./pages/NotificationSettings').then(module => ({ default: module.NotificationSettings })));
+const WorkspaceSetupPage = lazy(() => import('./pages/WorkspaceSetup').then(module => ({ default: module.WorkspaceSetupPage })));
+const DesignEditorPage = lazy(() => import('./pages/DesignStudio').then(module => ({ default: module.DesignEditorPage })));
+const DesignStudioPage = lazy(() => import('./pages/DesignStudio').then(module => ({ default: module.DesignStudioPage })));
+const StudioHomePage = lazy(() => import('./pages/StudioHome').then(module => ({ default: module.StudioHomePage })));
+const CaditStudioPage = lazy(() => import('./pages/CaditStudio').then(module => ({ default: module.CaditStudioPage })));
+const CadDocumentsPage = lazy(() => import('./pages/CadDocuments').then(module => ({ default: module.CadDocumentsPage })));
+const CadDocumentPage = lazy(() => import('./pages/CadDocuments').then(module => ({ default: module.CadDocumentPage })));
+const FoundersExperimental = lazy(() => import('./pages/FoundersExperimental').then(module => ({ default: module.FoundersExperimental })));
+const SuppliersPage = lazy(() => import('./pages/Suppliers').then(module => ({ default: module.SuppliersPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -163,7 +166,7 @@ function RootApp() {
   useAnalyticsPageView();
   return (
     <>
-      <Outlet />
+      <Suspense fallback={<Spinner label="Loading page" />}><Outlet /></Suspense>
       {location.pathname !== '/review' && !/^\/founders(?:\/|$)/i.test(location.pathname) && <CookieBanner />}
     </>
   );
@@ -226,11 +229,11 @@ const router = createBrowserRouter([
               { path: '/designs/:id', element: <DesignEditorPage /> },
               { path: '/designs/cad', element: <CadDocumentsPage /> },
               { path: '/designs/cad/:id', element: <CadDocumentPage /> },
-              { path: '/assistant', element: <Suspense fallback={<Spinner label="Loading AI Assistant" />}><AssistantPage /></Suspense> },
+              { path: '/assistant', element: <AssistantPage /> },
               { path: '/help', element: <HelpCentrePage /> },
               { path: '/help/:slug', element: <HelpCentrePage /> },
               { path: '/external-reviews', element: <ExternalReviewsPage /> },
-              { path: '/teamwork-graph', element: <Suspense fallback={<Spinner label="Loading Teamwork Graph" />}><TeamworkGraphPage /></Suspense> },
+              { path: '/teamwork-graph', element: <TeamworkGraphPage /> },
               { path: '/projects/:projectId', element: <ProjectHomePage /> },
               { path: '/projects/:projectId/issues', element: <ProjectIssuesPage /> },
               { path: '/products/:id', element: <ProductPage /> },

@@ -89,7 +89,7 @@ In a second terminal, start the API and the web app. Migrations apply automatica
 npm run dev
 ```
 
-Open http://localhost:5173 and create an account. The first account can always be created, even when sign-up is turned off. On the empty dashboard, **Explore with sample products** loads a demo workspace.
+Open http://localhost:5173 and create an account. The first account can always be created, even when sign-up is turned off. After signup, Journey opens with a **Create a project** action. To explore without creating an account, choose **Try the demo** on the landing page to open a sample project in a temporary workspace.
 
 ### Checks
 
@@ -254,4 +254,4 @@ Good first AI features: researching market prices from the Research answers, sug
 
 ### Personal and team workspaces
 
-At sign-up, choose a **personal** workspace for one member or a **team** workspace for collaboration. Existing workspaces remain team workspaces. Workspace type is fixed: to collaborate from a personal workspace, create a separate team workspace under Settings → Workspace & account. The same screen lets you switch workspaces, including on mobile. Each workspace has its own products and projects; creating one does not copy or move data. Owners and admins can invite members only to team workspaces. Personal workspaces allow only one member, including through admin membership APIs. System administrators retain their existing administrative access.
+Signup defaults to a **team** workspace. Expand **Workspace options** to choose a **personal** workspace for one member, set a name, or change the default currency. Existing workspaces remain team workspaces. Workspace type is fixed: to collaborate from a personal workspace, create a separate team workspace under Settings → Workspace & account. The same screen lets you switch workspaces, including on mobile. Each workspace has its own products and projects; creating one does not copy or move data. Owners and admins can invite members only to team workspaces. Personal workspaces allow only one member, including through admin membership APIs. System administrators retain their existing administrative access.

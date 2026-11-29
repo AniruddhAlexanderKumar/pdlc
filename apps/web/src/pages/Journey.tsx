@@ -53,6 +53,7 @@ export function JourneyPage() {
     if (selectedId && paramProject !== selectedId) {
       setParams((next) => {
         next.set('project', selectedId);
+        if (paramProject) next.delete('step');
         return next;
       }, { replace: true });
     }
@@ -82,8 +83,8 @@ export function JourneyPage() {
       <div className="mx-auto max-w-3xl px-5 py-10 md:px-8">
         <EmptyState
           icon={<Compass className="h-6 w-6" />}
-          title="Start your first Journey"
-          body="Create a project to plan what to build, save your designs, and work toward your first release."
+          title={me.workspace.role === 'member' ? "No projects yet" : "Start your first project"}
+          body={me.workspace.role === 'member' ? "Ask a workspace owner or admin to create a project for your team." : "Choose a project type to get a guided plan with your first step ready to start."}
           action={me.workspace.role !== 'member' ? (
             <Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>
               Create a project
@@ -148,8 +149,9 @@ function JourneyBody({ projectId, projectKey }: { projectId: string; projectKey:
   const active = stages.find(stage => stage.totalUnits > 0 && stage.state !== 'completed');
   const next = active?.activities.find(step => step.status !== 'completed' && step.status !== 'blocked' && !step.waitingOn.length)
     ?? active?.activities.find(step => step.status !== 'completed');
-  const openStep = params.get('step') ?? next?.id;
   const stepIds = stages.flatMap(stage => stage.activities);
+  const requestedStep = params.get('step');
+  const openStep = requestedStep === '' || stepIds.some(step => step.id === requestedStep) ? requestedStep : next?.id;
   return <div className="mx-auto max-w-4xl space-y-7 px-4 py-6 sm:px-8">
     <Card className="space-y-4 border-blue-200 bg-gradient-to-br from-blue-50 to-white p-5 dark:border-blue-900 dark:from-blue-950 dark:to-zinc-900 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">

@@ -314,7 +314,7 @@ The app refuses to start, and lists the problem, if a required variable is missi
 - [ ] `APP_URL` uses `https://` and the proxy redirects HTTP to HTTPS
 - [ ] Port 4000 and PostgreSQL (5432) are not reachable from the internet
 - [ ] `ACCESS_POLICY` set deliberately (`invite-only` for a closed deployment)
-- [ ] `RESET_SMTP_*` configured, then `REQUIRE_EMAIL_VERIFICATION=true` if you want confirmed addresses
+- [ ] `RESET_SMTP_*` configured before broad public signup. Verify `passwordRecovery.available: true` at `/api/auth/config`, then confirm a test account receives and can redeem a reset link from `/forgot-password`. Use an SMTP relay and port reachable from the hosting service.
 - [ ] `.env.production` or `/etc/solution-velocity.env` is not world-readable
 - [ ] Nightly database backups are running and a restore has been tested
 - [ ] The temporary owner password was changed after first sign-in
