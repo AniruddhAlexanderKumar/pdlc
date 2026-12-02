@@ -29,7 +29,8 @@ import {
   journeyHasAdaptiveProfile,
   lockJourneyActivity,
   lockJourneyProject,
-  requireJourneyAvailable
+  requireJourneyAvailable,
+  requireJourneyCompletion
 } from '../services/journey-progression.js';
 import { param } from './util.js';
 
@@ -184,10 +185,7 @@ journeysRouter.patch('/activities/:activityId', route(async (req, res) => {
     if (policy && body.status === 'in_review') throw badRequest('Use Ask for approval to submit this step for review');
     let evidence;
     if (body.status === 'completed' && (activity.status !== 'completed' || policy)) {
-      if ((activity.kind === 'approval' || policy?.reviewRequired) && activity.review_state !== 'approved') {
-        throw badRequest('Ask for approval and record the decision to finish this step');
-      }
-      evidence = await requireJourneyAvailable(trx, activity, Boolean(policy));
+      evidence = await requireJourneyCompletion(trx, activity);
     }
     if (policy && body.status === 'in_progress' && activity.status === 'not_started') {
       await requireJourneyAvailable(trx, activity, false);

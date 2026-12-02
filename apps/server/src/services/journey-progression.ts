@@ -227,6 +227,17 @@ export async function requireJourneyAvailable(
   return evidence.filter((item) => item.activity_id === activity.id);
 }
 
+export async function requireJourneyCompletion(
+  trx: Db,
+  activity: Parameters<typeof requireJourneyAvailable>[1] & { kind: string }
+) {
+  const policy = journeyCompletionPolicy(activity.completion_policy);
+  if ((activity.kind === 'approval' || policy?.reviewRequired) && activity.review_state !== 'approved') {
+    throw badRequest('Ask for approval and record the decision to finish this step');
+  }
+  return requireJourneyAvailable(trx, activity, Boolean(policy));
+}
+
 /** Record edits during a review make the previous review stale. Keep the prior review in the ledger. */
 export async function invalidateJourneyReview(trx: Db, activityId: string, projectId: string, actorId: string) {
   const activity = await trx.selectFrom('journey_activities').select(['completion_policy', 'review_state'])

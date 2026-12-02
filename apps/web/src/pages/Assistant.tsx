@@ -7,6 +7,7 @@ import remarkGfm from 'remark-gfm';
 import type { Project } from '@sv/shared';
 import { del, get, patch, post } from '../api/client';
 import { useSession } from '../api/hooks';
+import { recordsPath } from '../api/journeyRecords';
 import { useProjectJourney } from '../api/projectJourney';
 import { getSelectedProjectId, setSelectedProjectId } from '../lib/projectContext';
 import { Button, Input, Select, Spinner, Textarea, useConfirm } from '../components/ui';
@@ -80,7 +81,7 @@ function AssistantWorkspace(){
  if(me.demo)return <div className="mx-auto max-w-3xl p-6"><h1 className="text-2xl font-semibold">AI Assistant</h1><p className="mt-4 text-sm text-zinc-600 dark:text-zinc-400">The assistant is not available in temporary demo workspaces. Sign in to use your own workspace.</p><Link to="/help" className="mt-4 inline-block text-sm font-semibold text-blue-700 dark:text-blue-400">Browse Help Centre</Link></div>;
  const suggestions=activityId
    ? ['What do I need to do for this step?', 'Why does this step matter?', 'Draft a requirement for this step', 'Draft a document to help me with this step']
-   : journeyProjectId ? ['Summarise this journey','What should I work on next?','Show blockers and pending approvals','Draft a requirement for the current stage']:['Show my projects','How do I create a project?',me.workspace.role==='member'?'How do I manage project issues?':'How do I invite collaborators?','Explain requirements management','How does Solution Velocity work?'];
+   : journeyProjectId ? ['Summarise this journey','What should I work on next?','Show blockers and pending approvals','What am I missing?']:['Show my projects','How do I create a project?',me.workspace.role==='member'?'How do I manage project issues?':'How do I invite collaborators?','Explain requirements management','How does Solution Velocity work?'];
  return <div className="mx-auto grid max-w-7xl gap-0 p-3 md:grid-cols-[260px_minmax(0,1fr)] md:p-6">
   <aside className="min-w-0 rounded-t-xl border border-zinc-200 bg-white p-4 md:rounded-l-xl md:rounded-tr-none dark:border-zinc-800 dark:bg-zinc-900" aria-label="Conversation history">
    <Button className="w-full" variant="secondary" icon={<MessageSquarePlus className="h-4 w-4"/>} onClick={newChat} disabled={send.isPending}>New Chat</Button>
@@ -106,12 +107,16 @@ function AssistantWorkspace(){
    </header>
    <div className="min-h-[320px] space-y-5 p-5" aria-live="polite">
     {!id&&<div className="mx-auto max-w-2xl pt-3"><Bot className="h-7 w-7 text-blue-700 dark:text-blue-400"/><h2 className="mt-3 text-lg font-semibold">What would you like to work on?</h2><p className="mt-1 text-sm text-zinc-500">Choose a project for scoped context, or start with a workspace question. Project context cannot be changed within a conversation.</p><label className="mt-4 block max-w-sm text-sm font-medium">Project context (optional)<Select className="mt-1" value={projectId} onChange={e=>chooseProject(e.target.value)}><option value="">No project selected</option>{projects.data?.map(p=><option key={p.id} value={p.id}>{p.key} · {p.name}</option>)}</Select></label><div className="mt-5 grid gap-2 sm:grid-cols-2">{suggestions.map(s=><button key={s} className="rounded-lg border border-zinc-200 p-3 text-left text-sm hover:border-blue-400 dark:border-zinc-700" onClick={()=>send.mutate(s)} disabled={send.isPending}>{s}</button>)}</div></div>}
-    {journeyProjectId && <div className="flex flex-wrap gap-2" aria-label="Journey drafting actions">
+    {journeyProjectId && <details className="text-sm">
+      <summary className="cursor-pointer font-semibold">Project documents and drafts</summary>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <a href={`/api${recordsPath(journeyProjectId)}/brief`} download className="mr-2 inline-flex min-h-9 items-center font-semibold text-blue-700 underline dark:text-blue-300">Download project brief</a>
       <Button size="sm" variant="secondary" disabled={send.isPending} onClick={() => fillDraft('Suggest a Journey task for ')}>Draft a task</Button>
       <Button size="sm" variant="secondary" disabled={send.isPending} onClick={() => fillDraft('Draft a checkable requirement for ')}>Draft a requirement</Button>
       <Button size="sm" variant="secondary" disabled={send.isPending} onClick={() => fillDraft('Draft a document about ')}>Draft a document</Button>
       <Button size="sm" variant="secondary" disabled={send.isPending} onClick={() => fillDraft('What would change in my Journey if ')}>Explore a change</Button>
-    </div>}
+      </div>
+    </details>}
     {selected.isLoading&&id&&<Spinner label="Loading conversation"/>}{selected.isError&&<p role="alert" className="text-sm text-rose-700">Could not load this conversation.</p>}
     {selected.data?.messages.map(m=><article key={m.id} className={`max-w-3xl ${m.role==='user'?'ml-auto':'mr-auto'}`}><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">{m.role==='user'?'You':'Assistant'}</p><div className={`min-w-0 overflow-x-auto whitespace-pre-wrap break-words rounded-xl px-4 py-3 text-sm leading-6 ${m.role==='user'?'bg-blue-50 dark:bg-blue-950':'bg-zinc-50 dark:bg-zinc-800/60'}`}><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{a:({children})=><span>{children}</span>,img:()=>null,pre:({children})=><pre className="overflow-x-auto rounded bg-zinc-200 p-3 text-xs dark:bg-zinc-950">{children}</pre>,table:({children})=><table className="my-2 border-collapse text-left">{children}</table>,td:({children})=><td className="border px-2 py-1">{children}</td>,th:({children})=><th className="border px-2 py-1">{children}</th>}}>{m.content}</ReactMarkdown></div>{m.sources.length>0&&<div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs"><span className="text-zinc-500">Sources:</span>{m.sources.map((s,i)=><Link key={i} to={s.url} className="text-blue-700 underline dark:text-blue-400">{s.title}</Link>)}</div>}{m.role === 'assistant' && m.content.includes('*AI-generated guidance.') && <div className="mt-2 flex flex-wrap items-center gap-3">
       <Button size="sm" variant="secondary" onClick={() => saveDraft(m.content)}>Download draft</Button>

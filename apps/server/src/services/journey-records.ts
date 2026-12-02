@@ -17,11 +17,11 @@ export async function listJourneyRecords(projectId: string) {
 }
 
 export async function listJourneyDesigns(projectId: string, workspaceId: string, executor = db) {
-  const result = await sql<{id: string; kind: 'diagram' | 'sketch' | 'model'; label: string; revision: number}>`
-    SELECT id, kind, title AS label, head_revision AS revision
+  const result = await sql<{id: string; kind: 'diagram' | 'sketch' | 'model'; label: string; revision: number; activityId: string | null}>`
+    SELECT id, kind, title AS label, head_revision AS revision, journey_activity_id AS "activityId"
       FROM design_documents WHERE project_id=${projectId}::uuid AND workspace_id=${workspaceId}::uuid
     UNION ALL
-    SELECT id, 'sketch', name, head_revision
+    SELECT id, 'sketch', name, head_revision, journey_activity_id
       FROM cad_documents WHERE project_id=${projectId}::uuid AND workspace_id=${workspaceId}::uuid AND archived_at IS NULL
     ORDER BY label, id
   `.execute(executor);

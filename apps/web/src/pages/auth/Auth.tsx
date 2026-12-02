@@ -3,7 +3,6 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   ArrowLeft,
-  Building2,
   Check,
   CheckCircle2,
   Eye,
@@ -11,24 +10,18 @@ import {
   Lightbulb,
   LineChart,
   Mail,
-  Plus,
   Rocket,
-  Sparkles,
-  Wand2
+  Sparkles
 } from 'lucide-react';
 import {
   CURRENCIES,
   INITIAL_FOUNDER_EMAIL,
-  STARTING_POINT_DESCRIPTIONS,
-  STARTING_POINT_LABELS,
   currencySymbol,
   type CurrencyCode,
-  type Me,
-  type OnboardingStartingPoint,
-  type Product,
-  type WithXp
+  type Me
 } from '@sv/shared';
 import { ApiError, get, post } from '../../api/client';
+import { safeReturnPath } from '../../lib/returnPath';
 import { useMe, useResetSession } from '../../api/hooks';
 import { Button, Field, Input, Select, Spinner, cx } from '../../components/ui';
 
@@ -43,11 +36,11 @@ export function Logo({ className = '' }: { className?: string }) {
   );
 }
 
-function Shell({ children, wide = false, hideAside = false }: { children: ReactNode; wide?: boolean; hideAside?: boolean }) {
+function Shell({ children, hideAside = false }: { children: ReactNode; hideAside?: boolean }) {
   return (
     <div className={cx("grid min-h-full bg-white dark:bg-zinc-950", !hideAside && "lg:grid-cols-2")}>
       <div className="flex flex-col justify-center px-4 py-10 sm:px-12">
-        <div className={`mx-auto w-full transition-all duration-200 ${wide ? 'max-w-lg' : 'max-w-sm'}`}>
+        <div className="mx-auto w-full max-w-sm">
           <Link to="/" aria-label="Solution Velocity home" className="inline-block focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600"><Logo className="mb-8" /></Link>
           {children}
         </div>
@@ -144,11 +137,10 @@ function getPasswordStrength(pw: string) {
   };
 }
 
-function StepIndicator({ currentStep }: { currentStep: 1 | 2 | 3 }) {
+function StepIndicator({ currentStep }: { currentStep: 1 | 2 }) {
   const steps = [
     { number: 1, label: 'Account' },
-    { number: 2, label: 'Workspace' },
-    { number: 3, label: 'Get Started' }
+    { number: 2, label: 'Finish sign-up' }
   ];
 
   return (
@@ -201,8 +193,19 @@ function StepIndicator({ currentStep }: { currentStep: 1 | 2 | 3 }) {
 interface AuthFormProps {
   mode: 'login' | 'register';
   inviteToken?: string;
-  step?: 1 | 2 | 3;
-  onStepChange?: (step: 1 | 2 | 3) => void;
+  step?: 1 | 2;
+  onStepChange?: (step: 1 | 2) => void;
+}
+
+function TermsConsent({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  return <label className="flex items-start gap-2.5 rounded-lg border border-zinc-200 p-3 text-xs leading-5 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400">
+    <input type="checkbox" className="mt-0.5" checked={checked} onChange={event => onChange(event.target.checked)} />
+    <span>
+      I agree to the{' '}
+      <Link to="/terms" target="_blank" className="font-semibold text-blue-700 underline dark:text-blue-400">Terms of Service</Link>{' '}and{' '}
+      <Link to="/privacy" target="_blank" className="font-semibold text-blue-700 underline dark:text-blue-400">Privacy Policy</Link>.
+    </span>
+  </label>;
 }
 
 function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) {
@@ -220,25 +223,12 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
     currency: 'USD' as CurrencyCode
   });
 
-  // The two onboarding questions. They are asked during sign-up (not after, and
-  // never behind a payment screen) because they decide which world of the PDLC
-  // progression the first product enters.
-  const [onboarding, setOnboarding] = useState<{ building: string; startingPoint: OnboardingStartingPoint }>({
-    building: '',
-    startingPoint: 'scratch'
-  });
   const [acceptedTerms, setAcceptedTerms] = useState(false);
-
-  const [productForm, setProductForm] = useState({
-    name: '',
-    category: '',
-    targetPrice: ''
-  });
+  const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [clientError, setClientError] = useState<string | null>(null);
-  const [registeredMe, setRegisteredMe] = useState<Me | null>(null);
 
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => {
     setClientError(null);
@@ -272,13 +262,13 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
       }
       signedIn(result.me);
       const next = params.get('next');
-      navigate(next && next.startsWith('/') && !next.startsWith('//') ? next : result.me.user.isAdmin ? '/admin' : '/projects');
+      navigate(safeReturnPath(next) ?? (result.me.user.isAdmin ? '/admin' : '/'));
     }
   });
 
   const registerMutation = useMutation({
     mutationFn: () =>
-      post<Me & { emailDelivery?: 'sent' | 'unavailable' | 'failed' | 'not_required'; onboardedProductId?: string | null }>('/auth/register', {
+      post<Me | { verificationRequired: true; email: string }>('/auth/register', {
         name: form.name.trim(),
         email: form.email.trim(),
         password: form.password,
@@ -288,23 +278,9 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
           : {
               workspaceName: form.workspaceName.trim() || undefined,
               workspaceMode: form.workspaceMode,
-              currency: form.currency,
-              // Onboarding answers travel with the account creation, so the
-              // first product exists the moment the session starts.
-              ...(onboarding.building.trim()
-                ? { onboarding: { building: onboarding.building.trim(), startingPoint: onboarding.startingPoint } }
-                : {})
+              currency: form.currency
             })
       })
-  });
-
-  const createProductMutation = useMutation({
-    mutationFn: (data: { name: string; category?: string; targetSellingPrice?: number | null }) =>
-      post<WithXp<Product>>('/products', data)
-  });
-
-  const loadSamplesMutation = useMutation({
-    mutationFn: () => post('/workspace/sample-data', {})
   });
 
   const passwordStrength = getPasswordStrength(form.password);
@@ -332,94 +308,49 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
     return true;
   };
 
-  const handleStep1Next = (e: FormEvent) => {
-    e.preventDefault();
-    if (!validateStep1()) return;
-
-    if (inviteToken) {
-      if (!acceptedTerms) {
-        setClientError('Accept the Terms of Service and Privacy Policy to create your account.');
-        return;
-      }
-      // If registering with invite token, submit directly (no workspace step needed)
-      registerMutation.mutate(undefined, {
-        onSuccess: (me) => {
-          signedIn(me);
-          navigate('/');
-        }
-      });
-      return;
-    }
-
-    onStepChange?.(2);
-  };
-
-  const handleStep2Submit = (e: FormEvent) => {
-    e.preventDefault();
+  function registerAccount() {
     if (!acceptedTerms) {
       setClientError('Accept the Terms of Service and Privacy Policy to create your account.');
       return;
     }
     setClientError(null);
     registerMutation.mutate(undefined, {
-      onSuccess: (me) => {
-        setRegisteredMe(me);
-        // With onboarding answers the workspace already contains the first
-        // product, so send the founder straight into the gamified journey
-        // instead of a second setup screen.
-        if (me.onboarding || (me as { onboardedProductId?: string | null }).onboardedProductId) {
-          signedIn(me);
-          navigate('/');
+      onSuccess: (result) => {
+        if ('verificationRequired' in result) {
+          setVerificationEmail(result.email);
           return;
         }
-        onStepChange?.(3);
+        const nextPath = inviteToken ? '/' : safeReturnPath(params.get('next')) ?? '/?create=1';
+        // Re-read the session cookie on the destination. The guest route
+        // otherwise redirects as soon as the client cache becomes signed in.
+        window.location.replace(nextPath);
       }
     });
+  }
+
+  const handleStep1Next = (event: FormEvent) => {
+    event.preventDefault();
+    if (!validateStep1()) return;
+    if (inviteToken) registerAccount();
+    else onStepChange?.(2);
   };
 
-  const handleLoginSubmit = (e: FormEvent) => {
-    e.preventDefault();
+  const handleStep2Submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (validateStep1()) registerAccount();
+  };
+
+  const handleLoginSubmit = (event: FormEvent) => {
+    event.preventDefault();
     loginMutation.mutate();
   };
 
-  const handleCreateProduct = async () => {
-    if (!productForm.name.trim() || !registeredMe) return;
-    try {
-      const res = await createProductMutation.mutateAsync({
-        name: productForm.name.trim(),
-        category: productForm.category.trim() || undefined,
-        targetSellingPrice: productForm.targetPrice ? Number(productForm.targetPrice) : null
-      });
-      signedIn(registeredMe);
-      navigate(`/products/${res.data.id}`);
-    } catch {
-      // handled by mutation error
-    }
-  };
-
-  const handleLoadSamples = async () => {
-    if (!registeredMe) return;
-    try {
-      await loadSamplesMutation.mutateAsync();
-      signedIn(registeredMe);
-      navigate('/');
-    } catch {
-      // handled by mutation error
-    }
-  };
-
-  const handleSkip = () => {
-    if (!registeredMe) return;
-    signedIn(registeredMe);
-    navigate('/');
-  };
-
   const next = params.get('next');
-  const signupClosed = mode === 'register' && step !== 3 && !inviteToken && Boolean(cfg.data) && cfg.data?.allowSignup === false;
+  const signupClosed = mode === 'register' && !verificationEmail && !inviteToken && Boolean(cfg.data) && cfg.data?.allowSignup === false;
   const emailVerificationRequired = Boolean(cfg.data?.emailVerification?.required);
 
-  if (mode === 'register' && step !== 3 && !inviteToken && cfg.isLoading) return <Spinner label="Checking sign-up availability" />;
-  if (mode === 'register' && step !== 3 && !inviteToken && cfg.isError) return <div><h1 className="text-2xl font-semibold">Unable to check sign-up</h1><p role="alert" className="mt-3 text-sm text-zinc-500">We couldn’t check whether account creation is available.</p><div className="mt-5 flex flex-wrap gap-3"><Button variant="secondary" onClick={() => void cfg.refetch()}>Try again</Button><Link to="/login" className="py-2 text-sm font-semibold text-blue-700">Log in</Link></div></div>;
+  if (mode === 'register' && !verificationEmail && !inviteToken && cfg.isLoading) return <Spinner label="Checking sign-up availability" />;
+  if (mode === 'register' && !verificationEmail && !inviteToken && cfg.isError) return <div><h1 className="text-2xl font-semibold">Unable to check sign-up</h1><p role="alert" className="mt-3 text-sm text-zinc-500">We couldn’t check whether account creation is available.</p><div className="mt-5 flex flex-wrap gap-3"><Button variant="secondary" onClick={() => void cfg.refetch()}>Try again</Button><Link to="/login" className="py-2 text-sm font-semibold text-blue-700">Log in</Link></div></div>;
 
   if (signupClosed) {
     return (
@@ -515,6 +446,13 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
     );
   }
 
+  if (verificationEmail) return <>
+    <Mail className="size-9 text-blue-700" aria-hidden="true" />
+    <h1 className="mt-3 text-2xl font-semibold">Confirm your email</h1>
+    <p className="mt-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">We sent a link to <strong>{verificationEmail}</strong>. Open it to finish creating your account.</p>
+    <Link className="mt-5 inline-block text-sm font-medium text-blue-700 underline" to="/login">Back to log in</Link>
+  </>;
+
   // ── Mode: Register (Multi-Step Flow) ──────────────────────────────────────
   return (
     <>
@@ -525,11 +463,10 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
           <h1 className="text-2xl font-semibold tracking-tight">
             {inviteToken ? 'Join workspace' : 'Get Started'}
           </h1>
-          {params.get('demo') === '1' && !inviteToken && <p className="mt-3 rounded-md border border-blue-100 bg-blue-50 p-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100">To try the demo, create your workspace and choose “Load sample workspace” at the final step.</p>}
           <p className="mt-1.5 text-sm text-zinc-500">
             {inviteToken
               ? 'Complete your profile details to join the workspace.'
-              : 'Step 1 of 3 · Your personal details'}
+              : 'Step 1 of 2 · Your details'}
           </p>
           {!inviteToken && cfg.data?.launchPeriod && (
             <p className="mt-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs leading-5 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
@@ -549,7 +486,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
               />
             </Field>
 
-            <Field label="Work email" htmlFor="register-email">
+            <Field label="Email address" htmlFor="register-email">
               <Input
                 id="register-email"
                 type="email"
@@ -682,6 +619,8 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
               )}
             </Field>
 
+            {inviteToken && <TermsConsent checked={acceptedTerms} onChange={value => { setAcceptedTerms(value); setClientError(null); }} />}
+
             {clientError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{clientError}</p>}
             <ErrorText error={registerMutation.error} />
 
@@ -690,15 +629,9 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
               className="w-full"
               loading={registerMutation.isPending}
             >
-              {inviteToken ? 'Join workspace' : 'Continue to Workspace →'}
+              {inviteToken ? 'Join workspace' : 'Continue'}
             </Button>
           </form>
-
-          <p className="mt-4 text-center text-xs leading-5 text-zinc-500">
-            By continuing you agree to our{' '}
-            <Link to="/terms" className="font-medium text-blue-600 underline hover:no-underline dark:text-blue-400">Terms of Service</Link>{' '}and{' '}
-            <Link to="/privacy" className="font-medium text-blue-600 underline hover:no-underline dark:text-blue-400">Privacy Policy</Link>.
-          </p>
 
           {!inviteToken && (
             <p className="mt-4 text-center text-sm text-zinc-500">
@@ -713,113 +646,56 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
 
       {step === 2 && (
         <>
-          <h1 className="text-2xl font-semibold tracking-tight">Set up your workspace</h1>
-          <p className="mt-1.5 text-sm text-zinc-500">Step 2 of 3 · Tell us what you’re building</p>
+          <h1 className="text-2xl font-semibold tracking-tight">Finish signing up</h1>
+          <p className="mt-1.5 text-sm text-zinc-500">Step 2 of 2 · Create your workspace</p>
 
           <form onSubmit={handleStep2Submit} className="mt-6 space-y-4">
-            <fieldset>
-              <legend className="mb-2 text-sm font-semibold">What are you building?</legend>
-              <Input
-                id="building"
-                value={onboarding.building}
-                onChange={(e) => { setClientError(null); setOnboarding((o) => ({ ...o, building: e.target.value })); }}
-                placeholder="e.g. A modular robot arm for small workshops"
-                maxLength={120}
-              />
-              <p className="mt-1 text-xs text-zinc-500">This becomes your first product and the start of your development journey. You can rename it or add more products later.</p>
-            </fieldset>
+            <details className="rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-700">
+              <summary className="cursor-pointer font-medium">Customize workspace (optional)</summary>
+              <div className="mt-3 space-y-3">
+                <fieldset>
+                  <legend className="mb-2 text-sm font-semibold">Workspace type</legend>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {([{ value: 'solo', title: 'Personal workspace', detail: 'For your own work. Other members cannot be added.' }, { value: 'team', title: 'Team workspace', detail: 'Invite people and collaborate with roles.' }] as const).map((option) => (
+                      <label key={option.value} className={cx('cursor-pointer rounded-lg border p-3', form.workspaceMode === option.value ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/30' : 'border-zinc-200 dark:border-zinc-700')}>
+                        <span className="flex items-center gap-2 text-sm font-medium"><input type="radio" name="workspaceMode" value={option.value} checked={form.workspaceMode === option.value} onChange={() => setForm((f) => ({ ...f, workspaceMode: option.value }))} />{option.title}</span>
+                        <span className="mt-1 block text-xs text-zinc-500">{option.detail}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-zinc-500">The type cannot be changed later, but you can create another workspace. System administrators retain their existing access.</p>
+                </fieldset>
+                <Field
+                  label="Workspace name"
+                  htmlFor="ws"
+                  hint={`Defaults to "${suggestedWorkspaceName}" if left blank`}
+                >
+                  <Input
+                    id="ws"
+                    value={form.workspaceName}
+                    onChange={set('workspaceName')}
+                    placeholder={suggestedWorkspaceName}
+                  />
+                </Field>
 
-            <fieldset>
-              <legend className="mb-2 text-sm font-semibold">Where are you starting from?</legend>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {(['scratch', 'existing'] as const).map((value) => (
-                  <label
-                    key={value}
-                    className={cx(
-                      'cursor-pointer rounded-lg border p-3',
-                      onboarding.startingPoint === value
-                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/30'
-                        : 'border-zinc-200 dark:border-zinc-700'
-                    )}
+                <Field label="Primary currency" htmlFor="cur" hint="Currency used for costs, pricing and margins.">
+                  <Select
+                    id="cur"
+                    value={form.currency}
+                    onChange={set('currency')}
                   >
-                    <span className="flex items-center gap-2 text-sm font-medium">
-                      <input
-                        type="radio"
-                        name="startingPoint"
-                        value={value}
-                        checked={onboarding.startingPoint === value}
-                        onChange={() => setOnboarding((o) => ({ ...o, startingPoint: value }))}
-                      />
-                      {STARTING_POINT_LABELS[value]}
-                    </span>
-                    <span className="mt-1 block text-xs text-zinc-500">{STARTING_POINT_DESCRIPTIONS[value]}</span>
-                  </label>
-                ))}
+                    {CURRENCIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c} ({currencySymbol(c)})
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+
               </div>
-            </fieldset>
+            </details>
 
-            <fieldset>
-              <legend className="mb-2 text-sm font-semibold">Workspace type</legend>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {([{ value: 'solo', title: 'Personal workspace', detail: 'For your own work. Other members cannot be added.' }, { value: 'team', title: 'Team workspace', detail: 'Invite people and collaborate with roles.' }] as const).map((option) => (
-                  <label key={option.value} className={cx('cursor-pointer rounded-lg border p-3', form.workspaceMode === option.value ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/30' : 'border-zinc-200 dark:border-zinc-700')}>
-                    <span className="flex items-center gap-2 text-sm font-medium"><input type="radio" name="workspaceMode" value={option.value} checked={form.workspaceMode === option.value} onChange={() => setForm((f) => ({ ...f, workspaceMode: option.value }))} />{option.title}</span>
-                    <span className="mt-1 block text-xs text-zinc-500">{option.detail}</span>
-                  </label>
-                ))}
-              </div>
-              <p className="mt-2 text-xs text-zinc-500">The type cannot be changed later, but you can create another workspace. System administrators retain their existing access.</p>
-            </fieldset>
-            <Field
-              label="Workspace name"
-              htmlFor="ws"
-              hint={`Defaults to "${suggestedWorkspaceName}" if left blank`}
-            >
-              <Input
-                id="ws"
-                value={form.workspaceName}
-                onChange={set('workspaceName')}
-                placeholder={suggestedWorkspaceName}
-              />
-            </Field>
-
-            <Field label="Primary currency" htmlFor="cur" hint="Currency used for costs, pricing and margins.">
-              <Select
-                id="cur"
-                value={form.currency}
-                onChange={set('currency')}
-              >
-                {CURRENCIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c} ({currencySymbol(c)})
-                  </option>
-                ))}
-              </Select>
-            </Field>
-
-            <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-3.5 text-xs text-blue-900 dark:border-blue-900/40 dark:bg-blue-950/20 dark:text-blue-200">
-              <div className="flex items-center gap-2 font-medium">
-                <Building2 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                <span>Workspace summary</span>
-              </div>
-              <p className="mt-1 text-blue-700/80 dark:text-blue-300/80">
-                You’ll start as owner of <strong>{form.workspaceName.trim() || suggestedWorkspaceName}</strong> with currency <strong>{form.currency} ({currencySymbol(form.currency)})</strong>. {form.workspaceMode === 'team' ? 'You can invite team members anytime.' : 'Only you can be a member; create a separate team workspace to collaborate.'}
-              </p>
-            </div>
-
-            <label className="flex items-start gap-2.5 rounded-lg border border-zinc-200 p-3 text-xs leading-5 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400">
-              <input
-                type="checkbox"
-                className="mt-0.5"
-                checked={acceptedTerms}
-                onChange={(e) => { setClientError(null); setAcceptedTerms(e.target.checked); }}
-              />
-              <span>
-                I agree to the{' '}
-                <Link to="/terms" target="_blank" className="font-semibold text-blue-700 underline dark:text-blue-400">Terms of Service</Link>{' '}and{' '}
-                <Link to="/privacy" target="_blank" className="font-semibold text-blue-700 underline dark:text-blue-400">Privacy Policy</Link>.
-              </span>
-            </label>
+            <TermsConsent checked={acceptedTerms} onChange={value => { setAcceptedTerms(value); setClientError(null); }} />
 
             {clientError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{clientError}</p>}
             <ErrorText error={registerMutation.error} />
@@ -852,116 +728,15 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
         </>
       )}
 
-      {step === 3 && registeredMe && (
-        <div className="space-y-6">
-          <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20 dark:bg-emerald-950/40 dark:text-emerald-300">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Account created successfully
-            </div>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-              Welcome, {form.name.trim().split(' ')[0]}!
-            </h1>
-            <p className="mt-1 text-sm text-zinc-500">
-              Your workspace <strong>{registeredMe.workspace.name}</strong> is live. Choose how you’d like to begin:
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-blue-200/60 bg-gradient-to-br from-blue-50/60 to-purple-50/30 p-5 dark:border-blue-900/50 dark:from-blue-950/30 dark:to-zinc-900">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-              <Sparkles className="h-4 w-4" />
-              <span>Option 1 · Start with your product</span>
-            </div>
-            <h3 className="mt-1 text-base font-semibold text-zinc-900 dark:text-white">Create your first product</h3>
-            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              Capture discovery notes, track component costs, and keep product work in one place.
-            </p>
-
-            <div className="mt-4 space-y-3">
-              <Field label="Product name" htmlFor="product-name">
-                <Input
-                  id="product-name"
-                  placeholder="e.g. Ergonomic Standing Desk"
-                  value={productForm.name}
-                  onChange={(e) => setProductForm((f) => ({ ...f, name: e.target.value }))}
-                />
-              </Field>
-              <div className="grid grid-cols-2 gap-2">
-                <Field label="Category" htmlFor="product-cat">
-                  <Input
-                    id="product-cat"
-                    placeholder="e.g. Hardware"
-                    value={productForm.category}
-                    onChange={(e) => setProductForm((f) => ({ ...f, category: e.target.value }))}
-                  />
-                </Field>
-                <Field label={`Target price (${currencySymbol(form.currency)})`} htmlFor="product-price">
-                  <Input
-                    id="product-price"
-                    type="number"
-                    min="0"
-                    step="any"
-                    placeholder="99.00"
-                    value={productForm.targetPrice}
-                    onChange={(e) => setProductForm((f) => ({ ...f, targetPrice: e.target.value }))}
-                  />
-                </Field>
-              </div>
-              <ErrorText error={createProductMutation.error} />
-              <Button
-                onClick={handleCreateProduct}
-                loading={createProductMutation.isPending}
-                disabled={!productForm.name.trim()}
-                className="w-full"
-                icon={<Plus className="h-4 w-4" />}
-              >
-                Create product & start (+50 XP)
-              </Button>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-zinc-200 bg-zinc-50/50 p-5 dark:border-zinc-800 dark:bg-zinc-900/40">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
-              <Wand2 className="h-4 w-4" />
-              <span>Option 2 · Guided Tour</span>
-            </div>
-            <h3 className="mt-1 text-base font-semibold text-zinc-900 dark:text-white">Explore with sample products</h3>
-            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              Pre-load realistic products, materials, suppliers, and smart suggestions to see everything in action.
-            </p>
-            <ErrorText error={loadSamplesMutation.error} />
-            <div className="mt-4">
-              <Button
-                variant="secondary"
-                onClick={handleLoadSamples}
-                loading={loadSamplesMutation.isPending}
-                className="w-full"
-                icon={<Wand2 className="h-4 w-4" />}
-              >
-                Load sample workspace
-              </Button>
-            </div>
-          </div>
-
-          <div className="pt-1 text-center">
-            <button
-              type="button"
-              onClick={handleSkip}
-              className="text-xs font-medium text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
-            >
-              I’ll set up products later, take me to dashboard →
-            </button>
-          </div>
-        </div>
-      )}
     </>
   );
 }
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<1 | 2>(1);
 
   return (
-    <Shell wide={mode === 'register' && step === 3} hideAside={mode === 'login'}>
+    <Shell hideAside={mode === 'login'}>
       <AuthForm mode={mode} step={step} onStepChange={setStep} />
     </Shell>
   );

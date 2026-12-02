@@ -1,14 +1,17 @@
+import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { Router, raw } from 'express';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { auth } from '../auth/session.js';
 import { db, type Db } from '../db/index.js';
-import { badRequest, notFound, parse, route, shortText, uuid } from '../lib/http.js';
+import { badRequest, conflict, notFound, parse, route, shortText, uuid } from '../lib/http.js';
 import { requireActivityOfProject, requireProject } from '../services/journey-first.js';
 import { journeyReleaseContents, listJourneyDesigns, listJourneyRecords } from '../services/journey-records.js';
-import { appendJourneyRevision, assertCanDoJourneyWork, invalidateJourneyReview, lockJourneyProject, requireJourneyAvailable } from '../services/journey-progression.js';
+import { appendJourneyRevision, assertCanDoJourneyWork, invalidateJourneyReview, journeyCompletionPolicy, lockJourneyProject, requireJourneyAvailable, requireJourneyCompletion } from '../services/journey-progression.js';
 import type { AuthContext } from '../auth/session.js';
+import { assistantProjectContext } from '../services/assistant-project-context.js';
+import { formatProjectBrief } from '../services/project-brief.js';
 import { param } from './util.js';
 
 export const journeyRecordsRouter = Router();
@@ -31,6 +34,14 @@ journeyRecordsRouter.get(base, route(async (req, res) => {
   res.json({ records: await listJourneyRecords(project.id), designs: await listJourneyDesigns(project.id, actor.workspaceId) });
 }));
 
+journeyRecordsRouter.get(base + '/brief', route(async (req, res) => {
+  const actor = auth(req);
+  const project = await requireProject(actor.workspaceId, parse(uuid, param(req, 'projectId')));
+  const context = await assistantProjectContext(actor.workspaceId, project.id);
+  res.set('Cache-Control', 'no-store').attachment(`${project.project_key}-brief.md`).type('text/markdown')
+    .send(formatProjectBrief(project, context));
+}));
+
 async function activityForEvidence(trx: Db, actor: AuthContext, projectId: string, activityId: string) {
   await lockJourneyProject(trx, actor.workspaceId, projectId);
   const activity = await requireActivityOfProject(activityId, projectId, trx);
@@ -44,10 +55,15 @@ async function activityForEvidence(trx: Db, actor: AuthContext, projectId: strin
 journeyRecordsRouter.post(base, route(async (req, res) => {
   const actor = auth(req);
   const projectId = parse(uuid, param(req, 'projectId'));
-  const { activityId, recordId } = parse(z.object({ activityId: uuid, recordId: uuid.optional() }), req.body);
+  const { activityId, recordId, complete } = parse(z.object({ activityId: uuid, recordId: uuid.optional(), complete: z.boolean().optional() }), req.body);
   const data = parse(recordInput, req.body);
   await db.transaction().execute(async trx => {
     const activity = await activityForEvidence(trx, actor, projectId, activityId);
+    const policy = journeyCompletionPolicy(activity.completion_policy);
+    if (complete && (!policy || policy.reviewRequired || policy.evidence !== data.kind
+      || !['note', 'research', 'budget', 'decision'].includes(policy.evidence))) {
+      throw badRequest('Save this work first and follow the completion instructions for the step.');
+    }
     let name = 'label' in data ? data.label : 'Step notes';
     let payload: typeof data | (typeof data & { revision: number }) = data;
     if ('designId' in data) {
@@ -68,6 +84,10 @@ journeyRecordsRouter.post(base, route(async (req, res) => {
     `.execute(trx);
     const previous = rows[0];
     if (recordId && !previous) throw notFound('Record');
+    if (complete && activity.status === 'completed') {
+      if (!activity.skipped_at && previous && isDeepStrictEqual(previous.data, payload)) return;
+      throw conflict('This step was already closed. Reopen it before saving different work and completing it again.');
+    }
     if (data.kind === 'requirement' && previous) {
       const savedText = typeof previous.data.text === 'string' ? previous.data.text : undefined;
       if (name !== previous.label || (data.text !== undefined && data.text !== (savedText ?? ''))) {
@@ -87,6 +107,13 @@ journeyRecordsRouter.post(base, route(async (req, res) => {
       projectId, activityId, actorId: actor.userId, action: 'evidence_saved',
       detail: `Saved ${data.kind} evidence.`, evidence: { previous: previous ?? null, saved: payload }
     });
+    if (complete) {
+      const evidence = await requireJourneyCompletion(trx, activity);
+      const now = new Date();
+      await trx.updateTable('journey_activities').where('id', '=', activityId).where('project_id', '=', projectId)
+        .set({ status: 'completed', completed_at: now, updated_at: now }).execute();
+      await appendJourneyRevision(trx, { projectId, activityId, actorId: actor.userId, action: 'completed', detail: 'Completed this step with saved evidence.', evidence });
+    }
   });
   res.status(201).json({ ok: true });
 }));

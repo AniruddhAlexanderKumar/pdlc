@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { get } from './client';
 
 export type FileVersion = { id: string; filename: string };
-export type ProjectDesign = { id: string; kind: 'diagram' | 'sketch' | 'model'; label: string; revision: number };
+export type ProjectDesign = { id: string; kind: 'diagram' | 'sketch' | 'model'; label: string; revision: number; activityId?: string | null };
 export type WorkRecord = {
   id: string;
   activityId: string;

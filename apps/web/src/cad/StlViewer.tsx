@@ -186,13 +186,15 @@ function mat4Perspective(fovyRad: number, aspect: number, near: number, far: num
 
 function mat4Multiply(a: number[], b: number[]): number[] {
   const out = new Array(16);
-  for (let i = 0; i < 4; i++) {
-    for (let j = 0; j < 4; j++) {
-      out[i * 4 + j] =
-        a[i * 4 + 0] * b[0 * 4 + j] +
-        a[i * 4 + 1] * b[1 * 4 + j] +
-        a[i * 4 + 2] * b[2 * 4 + j] +
-        a[i * 4 + 3] * b[3 * 4 + j];
+  // WebGL reads these arrays in column-major order. Compose projection * view * model.
+  for (let column = 0; column < 4; column++) {
+    const offset = column * 4;
+    for (let row = 0; row < 4; row++) {
+      out[offset + row] =
+        a[row] * b[offset] +
+        a[4 + row] * b[offset + 1] +
+        a[8 + row] * b[offset + 2] +
+        a[12 + row] * b[offset + 3];
     }
   }
   return out;
@@ -203,8 +205,8 @@ function mat4RotateX(m: number[], angleRad: number): number[] {
   const s = Math.sin(angleRad);
   const rot = [
     1, 0, 0, 0,
-    0, c, -s, 0,
-    0, s, c, 0,
+    0, c, s, 0,
+    0, -s, c, 0,
     0, 0, 0, 1
   ];
   return mat4Multiply(m, rot);
@@ -214,9 +216,9 @@ function mat4RotateY(m: number[], angleRad: number): number[] {
   const c = Math.cos(angleRad);
   const s = Math.sin(angleRad);
   const rot = [
-    c, 0, s, 0,
+    c, 0, -s, 0,
     0, 1, 0, 0,
-    -s, 0, c, 0,
+    s, 0, c, 0,
     0, 0, 0, 1
   ];
   return mat4Multiply(m, rot);

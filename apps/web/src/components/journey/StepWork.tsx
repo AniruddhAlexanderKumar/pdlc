@@ -21,7 +21,7 @@ const reviewStatusText = {
   changes_requested: 'Changes requested.'
 };
 
-export function StepWork({ projectId, activity, locked = false }: { projectId: string; activity: JourneyActivity; locked?: boolean }) {
+export function StepWork({ projectId, activity, locked = false, onContinue }: { projectId: string; activity: JourneyActivity; locked?: boolean; onContinue?: () => void }) {
   const me = useSession();
   const step = stepLabel(activity);
   const policy = activity.completionPolicy;
@@ -48,6 +48,7 @@ export function StepWork({ projectId, activity, locked = false }: { projectId: s
   const pendingReview = activity.reviewState === 'pending';
   const canWrite = !hold && !denied && (!policy || !pendingReview);
   const reviewRequired = policy?.reviewRequired || step.tool === 'review';
+  const canSaveAndComplete = Boolean(policy && !completed && !reviewRequired && ['note', 'research', 'budget', 'decision'].includes(policy.evidence));
   const canReview = !policy || me.workspace.role !== 'member';
   const missingEvidence = activity.missingEvidence ?? [];
   const canFinish = policy ? missingEvidence.length === 0
@@ -64,6 +65,10 @@ export function StepWork({ projectId, activity, locked = false }: { projectId: s
   }
 
   return <div className="min-w-0 space-y-5 p-4 text-sm sm:p-5">
+    {policy && completed && onContinue && <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="font-medium text-emerald-700 dark:text-emerald-300">{activity.skipped ? 'Step marked not applicable' : 'Step complete'}</p>
+      <Button size="sm" onClick={onContinue}>Go to next step</Button>
+    </div>}
     <StepGuidance activity={activity} />
     {!me.demo && <Link className="inline-flex min-h-8 items-center gap-1.5 font-medium text-blue-700 underline underline-offset-4 dark:text-blue-300" to={`/assistant?project=${projectId}&step=${activity.id}`}>
       <Sparkles className="size-4" aria-hidden="true" /> Help me with this
@@ -97,7 +102,7 @@ export function StepWork({ projectId, activity, locked = false }: { projectId: s
           {record.kind === 'test' && policy && canWrite && <Button variant="secondary" size="sm" onClick={() => setEditing(editing === record.id ? null : record.id)}>{editing === record.id ? 'Cancel retest' : 'Record a retest'}</Button>}
           {editing === record.id && canWrite && <RecordForm key={record.id} kind={record.kind} record={record} adaptive={Boolean(policy)} pending={save.isPending} onSave={body => save.mutate(body, { onSuccess: () => setEditing(null) })} />}
         </div>)}
-        {editing === null && canWrite && <RecordForm kind={step.tool} adaptive={Boolean(policy)} record={records.find(record => record.kind === 'note' && step.tool === 'note')} pending={save.isPending} onSave={(body, done) => save.mutate(body, { onSuccess: done })} />}
+        {editing === null && canWrite && <RecordForm kind={step.tool} adaptive={Boolean(policy)} record={records.find(record => record.kind === 'note' && step.tool === 'note')} pending={save.isPending} canComplete={canSaveAndComplete} onSave={(body, done) => save.mutate(body, { onSuccess: done })} />}
       </div>}
       <details open={filesOpen || undefined} className={listStyle}>
         <summary className="cursor-pointer font-semibold">Files and designs</summary>
@@ -128,7 +133,7 @@ export function StepWork({ projectId, activity, locked = false }: { projectId: s
             {missingEvidence.map(message => <li key={message}>{message}</li>)}
           </ul>
         </div>}
-        {!reviewRequired && <div className="flex flex-wrap items-start gap-2">
+        {!reviewRequired && (!canSaveAndComplete || canFinish) && <div className="flex flex-wrap items-start gap-2">
           {!canFinish && !policy && !step.optional && <p className="w-full text-xs text-zinc-500">Save your work on this step to mark it done.</p>}
           <Button disabled={!canFinish || save.isPending || skip.isPending} loading={status.isPending} onClick={() => status.mutate({ activityId: activity.id, status: 'completed' })}>Mark step done</Button>
         </div>}
@@ -221,8 +226,8 @@ const recordLabels: Record<string, { name?: string; details?: string; action: st
 };
 const testOutcomes: Record<string, string> = { passed: 'Passed', failed: 'Failed', inconclusive: 'Inconclusive' };
 
-function RecordForm({ kind, record, pending, adaptive, onSave }: {
-  kind: string; record?: WorkRecord; pending: boolean; adaptive?: boolean;
+function RecordForm({ kind, record, pending, adaptive, canComplete, onSave }: {
+  kind: string; record?: WorkRecord; pending: boolean; adaptive?: boolean; canComplete?: boolean;
   onSave: (body: Record<string, unknown>, done: () => void) => void;
 }) {
   const [label, setLabel] = useState(record?.label ?? '');
@@ -232,7 +237,9 @@ function RecordForm({ kind, record, pending, adaptive, onSave }: {
   const [outcome, setOutcome] = useState('');
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    onSave({ kind, recordId: record?.id, label, text, quantity: Number(quantity), fix, fixed: false, state: 'To do', ...(outcome ? { outcome } : {}) }, () => {
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const complete = canComplete && submitter instanceof HTMLButtonElement && submitter.value === 'complete';
+    onSave({ ...(complete ? { complete } : {}), kind, recordId: record?.id, label, text, quantity: Number(quantity), fix, fixed: false, state: 'To do', ...(outcome ? { outcome } : {}) }, () => {
       if (kind !== 'note' && !record) {
         setLabel('');
         setText('');
@@ -242,17 +249,20 @@ function RecordForm({ kind, record, pending, adaptive, onSave }: {
       }
     });
   };
-  const labels = recordLabels[kind];
+  const labels = kind === 'requirement' && adaptive ? { ...recordLabels[kind], details: 'How will you check it? (optional)' } : recordLabels[kind];
   return <form onSubmit={submit} className="space-y-2">
     {labels.name && <label className="block">{labels.name}<Input required maxLength={200} value={label} onChange={event => setLabel(event.target.value)} /></label>}
     {kind === 'part' && <label className="block max-w-32">Quantity<Input required type="number" min="0.000001" max={1e9} step="any" value={quantity} onChange={event => setQuantity(event.target.value)} /></label>}
-    {labels.details && <label className="block">{labels.details}<Textarea required={kind !== 'part'} maxLength={4000} value={text} onChange={event => setText(event.target.value)} /></label>}
+    {labels.details && <label className="block">{labels.details}<Textarea required={kind !== 'part' && kind !== 'requirement'} maxLength={4000} value={text} onChange={event => setText(event.target.value)} /></label>}
     {kind === 'test' && adaptive && <label className="block">Outcome<Select required value={outcome} onChange={event => setOutcome(event.target.value)}>
       <option value="">Choose the outcome</option>
       {Object.entries(testOutcomes).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
     </Select></label>}
     {kind === 'test' && <label className="block">What needs fixing? (optional)<Input maxLength={4000} value={fix} onChange={event => setFix(event.target.value)} /></label>}
-    <Button type="submit" size="sm" loading={pending}>{kind === 'part' && record ? 'Save part' : kind === 'test' && record ? 'Save retest' : labels.action}</Button>
+    <div className="flex flex-wrap gap-2">
+      <Button type="submit" size="sm" value="save" loading={pending} variant={canComplete ? 'secondary' : 'primary'}>{kind === 'part' && record ? 'Save part' : kind === 'test' && record ? 'Save retest' : labels.action}</Button>
+      {canComplete && <Button type="submit" size="sm" value="complete" disabled={pending}>Save and finish step</Button>}
+    </div>
   </form>;
 }
 

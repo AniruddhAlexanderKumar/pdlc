@@ -180,7 +180,7 @@ export async function buildJourneyView(workspaceId: string, projectId: string): 
   return db.transaction().setIsolationLevel('repeatable read').execute((trx) => readJourneyView(workspaceId, projectId, trx));
 }
 
-async function readJourneyView(workspaceId: string, projectId: string, executor: Db): Promise<ProjectJourneyView> {
+export async function readJourneyView(workspaceId: string, projectId: string, executor: Db): Promise<ProjectJourneyView> {
   const project = await requireProject(workspaceId, projectId, executor);
   const journeyRow = await executor
     .selectFrom('project_journeys')

@@ -37,14 +37,17 @@ import { TryDemoPage } from './pages/TryDemo';
 import { SettingsPage } from './pages/Settings';
 import { NotificationSettings } from './pages/NotificationSettings';
 import { WorkspaceSetupPage } from './pages/WorkspaceSetup';
-import { DesignEditorPage, DesignStudioPage } from './pages/DesignStudio';
 import { StudioHomePage } from './pages/StudioHome';
-import { CaditStudioPage } from './pages/CaditStudio';
 import { CadDocumentsPage, CadDocumentPage } from './pages/CadDocuments';
 import { FoundersExperimental } from './pages/FoundersExperimental';
 import { SuppliersPage } from './pages/Suppliers';
 import { CookieBanner } from './components/CookieBanner';
+import { safeReturnPath } from './lib/returnPath';
 import { useAnalyticsPageView } from './lib/analytics';
+
+const CaditStudioPage = lazy(() => import('./pages/CaditStudio').then(module => ({ default: module.CaditStudioPage })));
+const DesignStudioPage = lazy(() => import('./pages/DesignStudio').then(module => ({ default: module.DesignStudioPage })));
+const DesignEditorPage = lazy(() => import('./pages/DesignStudio').then(module => ({ default: module.DesignEditorPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -133,7 +136,7 @@ function GuestOnly() {
   if (isLoading) return <Spinner />;
   if (data) {
     const next = new URLSearchParams(location.search).get('next');
-    return <Navigate to={next && next.startsWith('/') && !next.startsWith('//') ? next : '/'} replace />;
+    return <Navigate to={safeReturnPath(next) ?? '/'} replace />;
   }
   return <Outlet />;
 }
@@ -220,10 +223,10 @@ const router = createBrowserRouter([
               { path: '/dashboard', element: <DashboardPage /> },
               { path: '/products', element: <ProductsPage /> },
               { path: '/projects', element: <ProjectsPage /> },
-              { path: '/designs', element: <CaditStudioPage /> },
+              { path: '/designs', element: <Suspense fallback={<Spinner label="Loading Design Studio" />}><CaditStudioPage /></Suspense> },
               { path: '/designs/sketches', element: <StudioHomePage /> },
-              { path: '/designs/diagrams', element: <DesignStudioPage /> },
-              { path: '/designs/:id', element: <DesignEditorPage /> },
+              { path: '/designs/diagrams', element: <Suspense fallback={<Spinner label="Loading Design Studio" />}><DesignStudioPage /></Suspense> },
+              { path: '/designs/:id', element: <Suspense fallback={<Spinner label="Loading Design Studio" />}><DesignEditorPage /></Suspense> },
               { path: '/designs/cad', element: <CadDocumentsPage /> },
               { path: '/designs/cad/:id', element: <CadDocumentPage /> },
               { path: '/assistant', element: <Suspense fallback={<Spinner label="Loading AI Assistant" />}><AssistantPage /></Suspense> },

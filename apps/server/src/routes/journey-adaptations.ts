@@ -15,7 +15,8 @@ const proposalInput = z.object({
   kind: z.enum(ADAPTATION_KINDS),
   description: shortText(2000).min(1),
   activityId: uuid.optional(),
-  recordId: uuid.optional()
+  recordId: uuid.optional(),
+  followUpTitle: shortText(200).min(1).optional()
 }).strict();
 const requirementInput = z.object({
   label: shortText(200).min(1),

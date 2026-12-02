@@ -2,7 +2,7 @@
 
 ## Solution Velocity workspace
 
-The deployed React/Vite and Express/Kysely application lives in `apps/`. Its adaptive Journey uses the existing projects, stages, activities, dependencies and evidence records. Onboarding validates a plan before the approved preview is consumed in the project creation transaction. Progression and evidence writes serialize on the project row. Adaptations store impact snapshots and require an owner or admin decision before adding follow-up work. Scoped Assistant context reads from the same project records. [Journey architecture and workflows](JOURNEY_FIRST.md)
+The deployed React/Vite and Express/Kysely application lives in `apps/`. Its adaptive Journey uses the existing projects, stages, activities, dependencies and evidence records. Onboarding validates a plan before the approved preview is consumed in the project creation transaction. Progression and evidence writes serialize on the project row. Adaptations store impact snapshots and require an owner or admin decision before adding follow-up work. Scoped Assistant context and the downloadable project brief read the same project records under a repeatable-read transaction. Eligible written evidence and completion share one write transaction and the standard progression checks. [Journey architecture and workflows](JOURNEY_FIRST.md)
 
 
 ## Scope and baseline

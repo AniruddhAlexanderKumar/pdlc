@@ -19,6 +19,7 @@ import { useToast } from '../Toast';
 
 type Step = 'idea' | 'context' | 'review';
 type ProfileContext = Omit<AdaptiveProfile, 'idea'>;
+type PreviewRequest = { keepName?: boolean; profile: ProfileContext };
 const titles: Record<Step, string> = {
   idea: 'What are you building?',
   context: 'Tell us a little about your project',
@@ -65,16 +66,16 @@ export function NewProjectModal({
   const validKey = /^[A-Z][A-Z0-9]{1,9}$/.test(key);
 
   const preview = useMutation({
-    mutationFn: (_keepName: boolean) => post<AdaptiveJourneyProposal>('/projects/journey-preview', {
-      ...context,
+    mutationFn: ({ profile }: PreviewRequest) => post<AdaptiveJourneyProposal>('/projects/journey-preview', {
+      ...profile,
       idea: idea.trim(),
-      audience: context.audience?.trim() || undefined,
-      objective: context.objective?.trim() || undefined,
-      experience: context.experience?.trim() || undefined,
-      resources: context.resources?.trim() || undefined,
-      budget: context.budget?.trim() || undefined
+      audience: profile.audience?.trim() || undefined,
+      objective: profile.objective?.trim() || undefined,
+      experience: profile.experience?.trim() || undefined,
+      resources: profile.resources?.trim() || undefined,
+      budget: profile.budget?.trim() || undefined
     }),
-    onSuccess: (draft, keepName) => {
+    onSuccess: (draft, { keepName }) => {
       setProposal(draft);
       if (!keepName) {
         setName(draft.plan.name);
@@ -121,23 +122,24 @@ export function NewProjectModal({
     event.preventDefault();
     if (busy) return;
     if (step === 'idea' && idea.trim()) {
-      if (!categoryEdited) updateContext('category', inferAdaptiveCategory(idea));
-      setStep('context');
+      const profile = { ...context, category: categoryEdited ? context.category : inferAdaptiveCategory(idea) };
+      setContext(profile);
+      preview.mutate({ profile });
     }
-    if (step === 'context') preview.mutate(false);
+    if (step === 'context') preview.mutate({ profile: context });
     if (step === 'review' && proposal && name.trim() && validKey && !proposalUnavailable) create.mutate(proposal.proposalId);
   }
 
   function goBack() {
     create.reset();
     preview.reset();
-    setStep(step === 'review' ? 'context' : 'idea');
+    setStep('idea');
   }
 
   const proposalUnavailable = create.error instanceof ApiError && create.error.code === 'journey_proposal_unavailable';
-  const error = step === 'idea' ? null : preview.error ?? create.error;
+  const error = preview.error ?? create.error;
   const canSubmit = step === 'idea' ? Boolean(idea.trim()) : step === 'review' ? Boolean(name.trim() && validKey && !proposalUnavailable) : true;
-  const label = step === 'idea' ? 'Continue' : step === 'context' ? 'Preview my Journey' : 'Approve and create project';
+  const label = step === 'review' ? 'Approve and create project' : 'Preview my Journey';
 
   return (
     <Modal
@@ -149,15 +151,17 @@ export function NewProjectModal({
             {step === 'idea' ? 'Cancel' : 'Back'}
           </Button>
           {proposalUnavailable
-            ? <Button onClick={() => preview.mutate(true, { onSuccess: () => create.reset() })} loading={preview.isPending}>Refresh proposal</Button>
+            ? <Button onClick={() => preview.mutate({ keepName: true, profile: context }, { onSuccess: () => create.reset() })} loading={preview.isPending}>Refresh proposal</Button>
             : <Button type="submit" form={formId} loading={busy} disabled={!canSubmit}>{label}</Button>}
         </>
       }
     >
       <form id={formId} onSubmit={submit} className="space-y-4" aria-busy={busy}>
         {step === 'idea' && (
+          <>
           <Textarea
             ref={ideaInput}
+            disabled={busy}
             aria-label={titles.idea}
             maxLength={2000}
             rows={4}
@@ -165,6 +169,12 @@ export function NewProjectModal({
             onChange={(event) => setIdea(event.target.value)}
             placeholder="For example, I’m building a reading light for students who share a room."
           />
+          <Button variant="ghost" size="sm" disabled={busy || !idea.trim()} onClick={() => {
+            preview.reset();
+            if (!categoryEdited) updateContext('category', inferAdaptiveCategory(idea));
+            setStep('context');
+          }}>Add project details</Button>
+          </>
         )}
 
         {step === 'context' && (
@@ -252,6 +262,7 @@ export function NewProjectModal({
             <Field label="Project name" htmlFor={`${formId}-name`}>
               <Input id={`${formId}-name`} required maxLength={120} value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
             </Field>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => { create.reset(); preview.reset(); setStep('context'); }}>Adjust the plan</Button>
             <details className="text-sm text-zinc-600 dark:text-zinc-300">
               <summary className="w-fit cursor-pointer">Project key · {key || 'Choose a key'}</summary>
               <div className="mt-2">

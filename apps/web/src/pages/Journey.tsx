@@ -20,6 +20,7 @@ export function JourneyPage() {
   const [params, setParams] = useSearchParams();
   const contextProjectId = useSelectedProjectId(me.workspace.id);
   const [creating, setCreating] = useState(false);
+  const requestedCreate = params.get('create') === '1';
   const projects = useQuery({ queryKey: ['projects'], queryFn: () => get<Project[]>('/projects') });
 
   const projectList = projects.data ?? [];
@@ -48,22 +49,24 @@ export function JourneyPage() {
     [me.workspace.id, setParams]
   );
 
-  // Keep the shared context and the URL in step with the resolved selection.
   useEffect(() => {
     if (selectedId && selectedId !== contextProjectId) setSelectedProjectId(me.workspace.id, selectedId);
-    if (selectedId && paramProject !== selectedId) {
-      setParams((next) => {
-        next.set('project', selectedId);
+    if (requestedCreate && me.workspace.role !== 'member') setCreating(true);
+    if (requestedCreate || (projects.isSuccess && selectedId !== paramProject)) {
+      setParams(current => {
+        const next = new URLSearchParams(current);
+        next.delete('create');
+        if (selectedId) next.set('project', selectedId);
+        else if (projects.isSuccess) next.delete('project');
         return next;
       }, { replace: true });
     }
-    if (projects.isSuccess && !selectedId && paramProject) {
-      setParams((next) => {
-        next.delete('project');
-        return next;
-      }, { replace: true });
-    }
-  }, [selectedId, contextProjectId, paramProject, me.workspace.id, setParams, projects.isSuccess]);
+  }, [selectedId, contextProjectId, paramProject, me.workspace.id, me.workspace.role, setParams, projects.isSuccess, requestedCreate]);
+
+  function projectCreated(project: Project) {
+    setCreating(false);
+    setParams({ project: project.id }, { replace: true });
+  }
 
   if (projects.isLoading) return <Spinner label="Loading your journeys" />;
 
@@ -91,7 +94,7 @@ export function JourneyPage() {
             </Button>
           ) : undefined}
         />
-        {creating && <NewProjectModal onClose={() => setCreating(false)} />}
+        {creating && <NewProjectModal onClose={() => setCreating(false)} onCreated={projectCreated} />}
       </div>
     );
   }
@@ -102,7 +105,7 @@ export function JourneyPage() {
     <>
       <JourneyHeader project={project} onSelect={selectProject} onCreate={() => setCreating(true)} />
       <JourneyBody key={project.id} projectId={project.id} projectKey={project.key} />
-      {creating && <NewProjectModal onClose={() => setCreating(false)} />}
+      {creating && <NewProjectModal onClose={() => setCreating(false)} onCreated={projectCreated} />}
     </>
   );
 }
@@ -265,6 +268,7 @@ function JourneyBody({ projectId, projectKey }: { projectId: string; projectKey:
               recommended={activity.id === next?.id}
               locked={legacyLocked && activity.status !== 'completed'}
               onSelect={() => open(activity.id === openStep ? '' : activity.id)}
+              onContinue={next && next.id !== activity.id ? () => goTo(next.id, true) : undefined}
             />)}
           </ol>
           {(!legacyLocked || stage.totalUnits === 0) && <details open={history === stage.id ? true : undefined} className="ml-12 rounded-md text-sm md:ml-0 md:text-center">
@@ -299,7 +303,7 @@ const pathStates = {
   skipped: { label: 'Skipped', icon: Minus, tone: 'border-zinc-200 bg-zinc-100 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400' }
 } as const;
 
-function PathStep({ projectId, activity, alternate, selected, recommended, locked, onSelect }: {
+function PathStep({ projectId, activity, alternate, selected, recommended, locked, onSelect, onContinue }: {
   projectId: string;
   activity: JourneyActivity;
   alternate: boolean;
@@ -307,6 +311,7 @@ function PathStep({ projectId, activity, alternate, selected, recommended, locke
   recommended: boolean;
   locked: boolean;
   onSelect: () => void;
+  onContinue?: () => void;
 }) {
   const { title, description, optional } = stepLabel(activity);
   const state = activity.skipped ? 'skipped'
@@ -344,7 +349,7 @@ function PathStep({ projectId, activity, alternate, selected, recommended, locke
       </span>
     </button>
     {selected && <div id={`work-${activity.id}`} className="relative ml-[3.25rem] mt-2 rounded-xl border border-zinc-200 bg-white motion-safe:animate-rise md:ml-0 dark:border-zinc-800 dark:bg-zinc-900">
-      <StepWork key={activity.id} projectId={projectId} activity={activity} locked={state === 'locked'} />
+      <StepWork key={activity.id} projectId={projectId} activity={activity} locked={state === 'locked'} onContinue={onContinue} />
     </div>}
   </li>;
 }

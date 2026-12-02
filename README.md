@@ -40,13 +40,11 @@ deploy/          Caddy and nginx examples
 
 ## Getting started
 
-Registration is open. The public landing page leads with **Get Started** (secondary
-action: **Log In**). A new account needs a name, an email address and a password, formal
-acceptance of the Terms of Service and Privacy Policy, and two onboarding answers —
-what the founder is building, and whether they are starting from scratch or already have
-a product. The account, its workspace, its workspace profile and its first product are
-created in one transaction, and the founder lands directly in the gamified PDLC
-journey. No payment details are requested and no checkout exists.
+Registration is open. Choose **Get Started**, enter your name, email address and
+password, and explicitly accept the Terms of Service and Privacy Policy. Workspace
+mode, name and currency are optional choices. Once signed in, new owners can go
+straight to **What are you building?** in Journey, where they describe their project
+once and approve the generated plan. Registration asks for no payment details.
 
 The policy is configurable with `ACCESS_POLICY` (`beta-open` by default, `registered`,
 or `invite-only`); legacy `ALLOW_SIGNUP=false` still means `invite-only`. Email
@@ -88,7 +86,7 @@ In a second terminal, start the API and the web app. Migrations apply automatica
 npm run dev
 ```
 
-Open [the local app](http://localhost:5173) and create an account. Open **Journey** and choose **New project** to review a plan for your idea. The separate product tools retain their existing registration and product onboarding flow.
+Open [the local app](http://localhost:5173) and create an account. Open **Journey** and choose **New project** to review a plan for your idea. The legacy onboarding endpoint still supports earlier clients that supply product onboarding answers.
 
 ### Checks
 

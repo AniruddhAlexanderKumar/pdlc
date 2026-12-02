@@ -2,7 +2,7 @@
 
 ## Solution Velocity Journey permissions
 
-The Express application scopes Journey, design, evidence, proposals and Assistant conversations to the authenticated workspace and selected project. Signup and workspace membership retain their existing roles. Workspace owners and admins manage adaptive assignments and approve Journey updates. A project-scoped Assistant can use saved project context and Help Centre search. It has no tool access to write project records or look up other projects. [Journey scope and approvals](JOURNEY_FIRST.md)
+The Express application scopes Journey, design, evidence, proposals and Assistant conversations to the authenticated workspace and selected project. Sign-up requires explicit acceptance of terms for both new workspaces and invitations. When email confirmation is enforced, the verification response is handled before the browser enters the workspace. Project brief downloads require the current workspace session. Workspace owners and admins manage adaptive assignments and approve Journey updates. A project-scoped Assistant can use saved project context and Help Centre search. It has no tool access to write project records or look up other projects. [Journey scope and approvals](JOURNEY_FIRST.md)
 
 
 ## Founder prototype and CADit release gates

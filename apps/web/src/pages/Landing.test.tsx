@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LandingPage } from './Landing';
 import { AuthPage } from './auth/Auth';
+import { safeReturnPath } from '../lib/returnPath';
 
 test('landing shows actual product screens and accurately describes the sample workflow', () => {
   const page = renderToStaticMarkup(<MemoryRouter><LandingPage /></MemoryRouter>);
@@ -49,4 +50,12 @@ test('sign-in offers a clear link back to the landing page', () => {
   assert.match(page, /Welcome back/);
   assert.match(page, /id="login-email"/);
   assert.match(page, /id="login-password"/);
+});
+
+test('authentication return paths stay on the application after normalisation', () => {
+  assert.equal(safeReturnPath('/designs?step=example#editor'), '/designs?step=example#editor');
+  assert.equal(safeReturnPath('//another.example'), null);
+  assert.equal(safeReturnPath('/\t/another.example'), null);
+  assert.equal(safeReturnPath('/\\another.example'), null);
+  assert.equal(safeReturnPath('/a/..//another.example'), null);
 });

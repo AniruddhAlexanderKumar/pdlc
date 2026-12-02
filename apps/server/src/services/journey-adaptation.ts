@@ -16,7 +16,7 @@ export const ADAPTATION_KINDS = [
 type AdaptationKind = (typeof ADAPTATION_KINDS)[number];
 type AdaptationStatus = 'pending' | 'approved' | 'rejected';
 type Actor = Pick<AuthContext, 'workspaceId' | 'userId' | 'role'>;
-type AdaptationInput = { kind: AdaptationKind; description: string; activityId?: string; recordId?: string };
+type AdaptationInput = { kind: AdaptationKind; description: string; activityId?: string; recordId?: string; followUpTitle?: string };
 type RequirementEdit = { label: string; text?: string; reason?: string };
 type RequirementChange = { recordId: string; previousLabel: string; previousText: string; label: string; text: string };
 
@@ -280,7 +280,10 @@ export async function proposeJourneyAdaptation(actor: Actor, projectId: string, 
     const activityId = await resolveAnchor(trx, projectId, input);
     const recordId = input.recordId ?? null;
     const impact = await findImpact(trx, actor.workspaceId, projectId, input.kind, activityId, recordId);
-    return saveProposal(trx, actor, projectId, input, { ...impact, ...explanation, activityId, recordId, requirementChange: null });
+    const suggestedActivity = input.followUpTitle
+      ? { ...impact.suggestedActivity, title: input.followUpTitle, description: input.description }
+      : impact.suggestedActivity;
+    return saveProposal(trx, actor, projectId, input, { ...impact, suggestedActivity, ...explanation, activityId, recordId, requirementChange: null });
   });
 }
 

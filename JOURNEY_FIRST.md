@@ -10,7 +10,7 @@
 
 ## Start a project
 
-Choose **New project** and describe what you’re building. Confirm the product category and answer the questions that are relevant to you. You can leave unknown answers blank. Review the proposed stage names and work, edit the project name if needed and select **Approve and create project**.
+Choose **New project**, describe what you’re building and select **Preview my Journey**. Open **Add project details** when you already know the category, audience, budget or how far along you are. Review the proposed stage names and work, edit the project name if needed and select **Approve and create project**.
 
 The built-in templates cover physical consumer products, software, electronics and IoT, mechanical products, research and education, and other or hybrid projects. They use nine lifecycle stages from discovery to improvement, with category-specific names, tasks and evidence. Onboarding uses the starting stage, audience, budget, resources, goals and experience where supplied. The server validates the whole plan, including the dependency order. The optional model can suggest a project name, stage descriptions and explanations. The template defines dependencies and completion rules.
 
@@ -20,7 +20,7 @@ The API stores each preview for 24 hours under its originating user and workspac
 
 Open a circular node to see its instructions, effort, expected work and an example. A node can be locked, available, in progress, under review, completed or in need of revision. The top of the page shows the current stage, completion percentage, a recommended step and its blockers. Completed steps stay available to revisit.
 
-An adaptive step can require a written response, research, a requirement, a budget, a design or prototype, an uploaded file, a test or a decision. The server checks dependencies and evidence before completion. For a step that needs approval, submit the work for review. Owners and admins can approve or request revisions. Optional adaptive steps can be marked not applicable with a reason. Assignees can work on their assigned steps, and workspace owners and admins can manage assignments. Discussion and activity revisions are visible in the milestone workspace.
+An adaptive step can require a written response, research, a requirement, a budget, a design or prototype, an uploaded file, a test or a decision. The server checks dependencies and evidence before completion. Eligible notes, research, budgets and decisions can use **Save and finish step** to record the evidence and finish the step in a single transaction. **Go to next step** opens the next recommendation. For a step that needs approval, submit the work for review. Owners and admins can approve or request revisions. Optional adaptive steps can be marked not applicable with a reason. Assignees can work on their assigned steps, and workspace owners and admins can manage assignments. Discussion and activity revisions are visible in the milestone workspace.
 
 Journey completion counts applicable activities and stage-linked tasks. Readiness reports saved evidence and open mandatory checks separately. The next-action rules consider dependencies, blockers, priority, reviews and changes requested. The resulting recommendation is derived from current records.
 
@@ -28,11 +28,11 @@ Journey completion counts applicable activities and stage-linked tasks. Readines
 
 Open **Journey updates** to report a budget or resource change, requirement edit, new feature, technical problem, customer feedback, market change, failed test or revised goal. Select a saved requirement to preview edits to its title or details. A proposal shows its rationale, affected steps, related work and suggested follow-up. The impact check follows the related step's downstream dependencies and includes linked records and designs.
 
-A workspace owner or admin applies a proposal after review. Approved updates add a follow-up step and preserve completed work and evidence. Editing a requirement saves earlier versions alongside the approved revision. The proposal records its decision and applied Journey version. A stale proposal needs a fresh review if the Journey or affected work changed before approval.
+A workspace owner or admin applies a proposal after review. Approved updates add a follow-up step and preserve completed work and evidence. Editing a requirement saves earlier versions alongside the approved revision. You can give a proposed follow-up its own title and description before sending it for approval. The proposal records its decision and applied Journey version. A stale proposal needs a fresh review if the Journey or affected work changed before approval.
 
 ## Use evidence and designs
 
-**Open Design Studio** carries the project and step into the existing studio. Models and diagrams can be created for the step. Saved designs with content or uploaded files can satisfy relevant completion checks. Explicit links in step records capture a design revision. A release captures its reviewed design source, file versions, parts and recorded test results.
+**Open Design Studio** carries the project and step into the existing studio. Models and diagrams can be created for the step. With no active design step selected, new work is saved to the project. Step-linked designs appear first when a step is selected. Saved designs with content or uploaded files can satisfy relevant completion checks. Explicit links in step records capture a design revision. A release captures its reviewed design source, file versions, parts and recorded test results.
 
 Design Studio supports built-in editable diagrams and basic 3D models, version history and STL exports. The optional CADit iframe uses a real external connection and can attach received STL exports to a step. The built-in editors and file uploads are available if CADit is unavailable. Sketch documents use the existing experimental feature configuration.
 
@@ -47,6 +47,7 @@ Share a Journey step with `/?project=<id>&step=<id>`, open step-specific AI help
 | Read a project Journey and its summary | `GET /api/journeys/projects/:projectId` |
 | Update or review a step | `PATCH /api/journeys/activities/:id` or `POST /api/journeys/activities/:id/review` |
 | Mark an optional step not applicable or comment | `POST /api/journeys/activities/:id/skip` or `POST /api/journeys/activities/:id/comments` |
+| Download a brief from saved project records | `GET /api/journeys/projects/:projectId/records/brief` |
 | Read or save step records | `GET` or `POST /api/journeys/projects/:projectId/records` |
 | Propose an edit or read requirement revisions | `PATCH /api/journeys/projects/:projectId/records/:recordId` or `GET …/:recordId/revisions` |
 | List, propose or decide a Journey change | `GET` or `POST /api/journeys/projects/:projectId/adaptations`, `POST …/:proposalId/approve` or `POST …/:proposalId/reject` |

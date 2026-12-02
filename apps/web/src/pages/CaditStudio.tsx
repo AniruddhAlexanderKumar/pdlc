@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DesignDetail, DesignKind, ModelSource, DiagramSource, Project } from '@sv/shared';
 import { get, post } from '../api/client';
 import { journeyKeys, useProjectJourney } from '../api/projectJourney';
-import { recordsKey, uploadJourneyFile, useJourneyRecords } from '../api/journeyRecords';
+import { recordsKey, uploadJourneyFile, useJourneyRecords, type ProjectDesign } from '../api/journeyRecords';
 import { designUrl, StepFiles } from '../components/journey/StepWork';
 import { stepLabel } from '../components/journey/stepLabels';
 import { useProjectParam } from '../lib/useProjectParam';
@@ -37,11 +37,18 @@ function CaditStudio() {
   const projectId = projects.data?.find(project => project.id === selected)?.id ?? projects.data?.[0]?.id ?? null;
   const journey = useProjectJourney(projectId);
   const activities = journey.data?.stages.flatMap(stage => stage.activities) ?? [];
-  const step = activities.find(activity => activity.id === params.get('step'))
-    ?? activities.find(activity => stepLabel(activity).tool === 'design' && activity.state !== 'locked')
-    ?? activities.find(activity => stepLabel(activity).tool === 'design')
-    ?? activities[0];
+  const requestedStep = params.get('step');
+  const suggestedStep = activities.find(activity =>
+    ['design', 'prototype'].includes(stepLabel(activity).tool) && !['locked', 'completed'].includes(activity.state ?? '')
+      && activity.status !== 'completed' && activity.status !== 'blocked' && !activity.waitingOn?.length
+  );
+  const step = requestedStep === null ? suggestedStep : activities.find(activity => activity.id === requestedStep);
   const records = useJourneyRecords(projectId);
+  const designs = records.data?.designs ?? [];
+  const linkedIds = new Set(records.data?.records.filter(record => record.activityId === step?.id)
+    .map(record => record.data.designId).filter((id): id is string => typeof id === 'string'));
+  const stepDesigns = step ? designs.filter(item => item.activityId === step.id || linkedIds.has(item.id)) : [];
+  const otherDesigns = step ? designs.filter(item => !stepDesigns.includes(item)) : designs;
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
@@ -244,30 +251,38 @@ function CaditStudio() {
         <ProjectContextBar />
         {projectId && <section aria-label="Project designs" className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="font-semibold">Project designs</h2>
-          {step && <label className="block max-w-md text-sm">Link new work to
-            <Select value={step.id} onChange={event => setParams(current => {
+          {activities.length > 0 && <label className="block max-w-md text-sm">Link new work to
+            <Select value={step?.id ?? ''} onChange={event => setParams(current => {
               const next = new URLSearchParams(current);
               next.set('project', projectId);
               next.set('step', event.target.value);
               return next;
             }, { replace: true })}>
+              <option value="">Project only</option>
               {activities.map(activity => <option key={activity.id} value={activity.id}>{stepLabel(activity).title}</option>)}
             </Select>
           </label>}
-          {step && <Link className="block text-sm font-semibold text-blue-700 underline dark:text-blue-300" to={`/?project=${projectId}&step=${step.id}`}>Back to Journey step</Link>}
-          {records.data?.designs.map(item => <p key={item.id} className="text-sm">
-            <Link className="text-blue-700 underline dark:text-blue-300" to={designUrl(item.kind, item.id, projectId, step?.id)}>{item.label}</Link> · {item.kind === 'model' ? '3D model' : item.kind === 'sketch' ? 'Sketch' : 'Diagram'} · Version {item.revision}
-          </p>)}
+          {step && <div className="flex flex-wrap gap-3 text-sm font-semibold text-blue-700 dark:text-blue-300">
+            <Link className="underline" to={`/?project=${projectId}&step=${step.id}`}>Back to Journey step</Link>
+            <Link className="underline" to={`/assistant?project=${projectId}&step=${step.id}`}>Get help with this design</Link>
+          </div>}
+          {stepDesigns.map(item => <DesignListItem key={item.id} item={item} projectId={projectId} returnStep={step?.id} />)}
+          {step && otherDesigns.length > 0 && <details className="text-sm">
+            <summary className="cursor-pointer font-medium">Other project designs ({otherDesigns.length})</summary>
+            <div className="mt-2 space-y-2">{otherDesigns.map(item => <DesignListItem key={item.id} item={item} projectId={projectId} />)}</div>
+          </details>}
+          {!step && otherDesigns.map(item => <DesignListItem key={item.id} item={item} projectId={projectId} />)}
+          {records.isSuccess && designs.length === 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">Create a design below to start saving versions.</p>}
           <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
             event.preventDefault();
-            if (!title.trim() || !step || create.isPending) return;
+            if (!title.trim() || create.isPending || journey.isLoading) return;
             const submitter = (event.nativeEvent as SubmitEvent).submitter;
             const kind = submitter instanceof HTMLButtonElement && submitter.value === 'diagram' ? 'diagram' : 'model';
-            create.mutate({ name: title, projectId, activityId: step.id, kind });
+            create.mutate({ name: title, projectId, activityId: step?.id, kind });
           }}>
             <label className="block text-sm">Design name<Input required maxLength={120} value={title} onChange={event => setTitle(event.target.value)} /></label>
-            <Button type="submit" loading={create.isPending} disabled={!step || !title.trim()}>Create 3D model</Button>
-            <Button type="submit" value="diagram" variant="secondary" disabled={create.isPending || !step || !title.trim()}>Create diagram</Button>
+            <Button type="submit" loading={create.isPending} disabled={journey.isLoading || !title.trim()}>Create 3D model</Button>
+            <Button type="submit" value="diagram" variant="secondary" disabled={create.isPending || journey.isLoading || !title.trim()}>Create diagram</Button>
           </form>
           {(create.error || records.error || journey.error) && <p role="alert" className="text-sm">{(create.error || records.error || journey.error)?.message}</p>}
           {step && <details className="rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-700">
@@ -381,4 +396,11 @@ function CaditStudio() {
       </div>
     </div>
   );
+}
+
+function DesignListItem({ item, projectId, returnStep }: { item: ProjectDesign; projectId: string; returnStep?: string }) {
+  const kind = item.kind === 'model' ? '3D model' : item.kind === 'sketch' ? 'Sketch' : 'Diagram';
+  return <p className="break-words text-sm">
+    <Link className="font-medium text-blue-700 underline dark:text-blue-300" to={designUrl(item.kind, item.id, projectId, returnStep ?? item.activityId ?? undefined)}>{item.label}</Link> · {kind} · Version {item.revision}
+  </p>;
 }

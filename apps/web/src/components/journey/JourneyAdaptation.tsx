@@ -60,6 +60,7 @@ function AdaptationPanel({ projectId, initialNote, activityId }: { projectId: st
   const [open, setOpen] = useState(Boolean(initialNote));
   const [kind, setKind] = useState<ChangeKind>(initialNote ? 'feature' : 'budget');
   const [description, setDescription] = useState(initialNote);
+  const [followUpTitle, setFollowUpTitle] = useState('');
   const [requirementId, setRequirementId] = useState('');
   const [label, setLabel] = useState('');
   const [requirementText, setRequirementText] = useState('');
@@ -90,9 +91,10 @@ function AdaptationPanel({ projectId, initialNote, activityId }: { projectId: st
   const propose = useMutation({
     mutationFn: () => isRequirementEdit
       ? patch<Proposal>(`${recordsPath(projectId)}/${requirementId}`, { label: label.trim(), text: requirementText.trim(), reason: description.trim() })
-      : post<Proposal>(path, { kind, description: description.trim(), activityId }),
+      : post<Proposal>(path, { kind, description: description.trim(), activityId, followUpTitle: followUpTitle.trim() || undefined }),
     onSuccess: async () => {
       setDescription('');
+      setFollowUpTitle('');
       setNotice('Journey update ready for review.');
       await refresh();
     },
@@ -168,6 +170,13 @@ function AdaptationPanel({ projectId, initialNote, activityId }: { projectId: st
           <label className="block text-sm font-semibold">{isRequirementEdit ? 'Why did it change? (optional)' : 'Describe the change'}
             <Textarea className="mt-1" required={!isRequirementEdit} maxLength={2000} rows={3} value={description} onChange={event => setDescription(event.target.value)} />
           </label>
+          {!isRequirementEdit && (initialNote
+            ? <label className="block text-sm font-semibold">Follow-up task title (optional)
+                <Input maxLength={200} className="mt-1" value={followUpTitle} onChange={event => setFollowUpTitle(event.target.value)} />
+              </label>
+            : <details className="text-sm"><summary className="cursor-pointer">Name the follow-up task</summary>
+                <label className="mt-2 block">Task title (optional)<Input maxLength={200} className="mt-1" value={followUpTitle} onChange={event => setFollowUpTitle(event.target.value)} /></label>
+              </details>)}
           <Button type="submit" loading={propose.isPending} disabled={isRequirementEdit ? !label.trim() : !description.trim()}>Preview impact</Button>
         </form>
         {notice && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{notice}</p>}

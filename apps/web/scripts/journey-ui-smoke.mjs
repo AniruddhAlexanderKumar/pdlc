@@ -13,36 +13,42 @@ const browser = await chromium.launch({
 
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
+  // Keep the GPU drawing buffer readable for the native model regression check.
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, attributes) {
+      return getContext.call(this, type, /webgl/.test(type) ? { ...attributes, preserveDrawingBuffer: true } : attributes);
+    };
+  });
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   // The live editor has its own independent check. This workflow exercises file fallback.
   await page.route('https://app.cadit.app/**', route => route.abort());
-  const registration = await page.request.post(base + '/api/auth/register', {
-    headers: { origin: base },
-    data: {
-      name: 'Lifecycle student',
-      email: `journey-${randomBytes(8).toString('hex')}@example.test`,
-      password: `Synthetic-${randomBytes(18).toString('base64url')}`,
-      acceptedTerms: true,
-      workspaceName: 'Lifecycle smoke'
-    }
-  });
-  assert.equal(registration.status(), 201);
-  await page.goto(base);
+  await page.goto(base + '/signup');
   const consent = page.getByRole('button', { name: 'Essential only' });
   if (await consent.isVisible()) await consent.click();
+  const password = `Synthetic-${randomBytes(18).toString('base64url')}`;
+  await page.getByLabel('Your name').fill('Lifecycle student');
+  await page.getByLabel('Email address', { exact: true }).fill(`journey-${randomBytes(8).toString('hex')}@example.test`);
+  await page.locator('#register-password').fill(password);
+  await page.getByLabel('Confirm password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('heading', { name: 'Finish signing up' }).waitFor();
+  assert.equal(await page.getByText('What are you building?', { exact: true }).count(), 0);
+  await page.getByRole('checkbox', { name: /I agree to the Terms of Service/ }).check();
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByRole('dialog', { name: 'What are you building?' }).waitFor();
   const api = async (path, method = 'GET', data) => {
     const result = await page.request.fetch(base + '/api' + path, { method, data, headers: { origin: base } });
     assert(result.ok(), `${method} ${path} ${result.status()} ${await result.text()}`);
     return result.json();
   };
 
-  await page.getByRole('button', { name: 'Create a project', exact: true }).click();
   const onboarding = page.getByRole('dialog');
   await onboarding.getByLabel('What are you building?').fill('A standalone reading lamp for students sharing a room.');
   assert.equal(await onboarding.locator('input, textarea, select').count(), 1);
-  await onboarding.getByRole('button', { name: 'Continue', exact: true }).click();
+  await onboarding.getByRole('button', { name: 'Add project details', exact: true }).click();
   await onboarding.getByLabel('What kind of product is it?').selectOption('physical');
   await onboarding.getByRole('button', { name: 'Add goals, experience or resources' }).click();
   await onboarding.getByLabel('What is your estimated budget?').fill('₹3,000');
@@ -67,6 +73,13 @@ try {
   const mobileSize = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
   assert(mobileSize[0] <= mobileSize[1], String(mobileSize));
 
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  const firstAdaptive = page.locator(`[id="${adaptiveJourney.stages[0].activities[0].id}"]`);
+  await firstAdaptive.getByLabel('Step notes').fill('Students sharing a room need light for one desk.');
+  await firstAdaptive.getByRole('button', { name: 'Save and finish step' }).click();
+  await firstAdaptive.getByRole('button', { name: 'Go to next step' }).click();
+  await page.locator(`[id="${lockedActivity.id}"]`).getByRole('button', { name: 'Save and finish step' }).waitFor();
+
   await page.getByRole('button', { name: 'Journey updates' }).click();
   await page.getByLabel('Describe the change').fill('We can borrow the equipment, so we have more budget for materials.');
   await page.getByRole('button', { name: 'Preview impact' }).click();
@@ -78,8 +91,6 @@ try {
   await page.setViewportSize({ width: 1280, height: 850 });
   await page.goto(base + '/projects?create=1');
   await onboarding.getByLabel('What are you building?').fill('A web app for students to share reading lists.');
-  await onboarding.getByRole('button', { name: 'Continue', exact: true }).click();
-  assert.equal(await onboarding.getByLabel('What kind of product is it?').inputValue(), 'software');
   await onboarding.getByRole('button', { name: 'Preview my Journey' }).click();
   await onboarding.getByRole('heading', { name: 'Review your proposed Journey' }).waitFor();
   const softwareStages = await onboarding.getByRole('list', { name: 'Proposed stages' }).locator(':scope > li > details > summary').allTextContents();
@@ -198,6 +209,15 @@ try {
   await detailedDesign.getByRole('link', { name: 'Open Design Studio' }).click();
   await studio.getByLabel('Design name').fill('Lamp enclosure');
   await studio.getByRole('button', { name: 'Create 3D model', exact: true }).click();
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('canvas');
+    const gl = canvas?.getContext('webgl2') || canvas?.getContext('webgl');
+    if (!gl) return false;
+    const pixel = new Uint8Array(4);
+    gl.readPixels(Math.floor(gl.drawingBufferWidth / 2), Math.floor(gl.drawingBufferHeight / 2),
+      1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    return pixel[2] > 65 && pixel[2] > pixel[0] + 30 && pixel[2] > pixel[1] + 25;
+  });
   await page.getByRole('heading', { name: 'Lamp enclosure', exact: true }).waitFor();
   await page.getByRole('heading', { name: '3D preview' }).waitFor();
   await page.getByLabel('Shape', { exact: true }).selectOption('circle');
@@ -320,6 +340,7 @@ try {
   await page.getByRole('button', { name: 'Select project' }).click();
   await page.getByRole('option', { name: /Desk light/ }).click();
   await page.getByRole('link', { name: 'Lamp assembly' }).waitFor();
+  await page.getByLabel('Link new work to').selectOption(getStep('Concept sketches and architecture').id);
   await page.getByRole('link', { name: 'Back to Journey step' }).click();
   await page.getByRole('heading', { name: /Desk light/ }).waitFor();
   assert(Number(await page.getByRole('progressbar', { name: 'Journey progress' }).getAttribute('value')) > 0);

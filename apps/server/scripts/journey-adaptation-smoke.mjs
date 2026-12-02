@@ -16,7 +16,7 @@ function client() {
     });
     const setCookie = response.headers.get('set-cookie');
     if (setCookie) cookie = setCookie.split(';')[0];
-    const data = await response.json();
+    const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : await response.text();
     if (expected !== undefined) assert.equal(response.status, expected, `${method} ${path}: ${JSON.stringify(data)}`);
     return { status: response.status, data };
   };
@@ -124,10 +124,15 @@ const [requirements, budget] = planning.activities;
 const designTask = designing.activities[0];
 const addRecord = (task, evidence, status = 201) => owner('POST', `${adaptiveRoot}/records`, { activityId: task.id, ...evidence }, status);
 const complete = (task, status = 200) => owner('PATCH', activity(task), { status: 'completed' }, status);
-await addRecord(research, { kind: 'research', label: 'Interview notes', text: 'Two volunteers borrowed tools weekly.' }, 400);
+await addRecord(research, { kind: 'research', label: 'Interview notes', text: 'Two volunteers borrowed tools weekly.', complete: true }, 400);
+await addRecord(discovery, { kind: 'decision', label: 'Skip discovery', text: 'Try to finish with unrelated evidence.', complete: true }, 400);
 await complete(discovery, 400);
-await addRecord(discovery, { kind: 'note', text: 'Volunteers need a way to check which tools are available.' });
-await complete(discovery);
+const discoveryEvidence = { kind: 'note', text: 'Volunteers need a way to check which tools are available.', complete: true };
+await Promise.all([addRecord(discovery, discoveryEvidence), addRecord(discovery, discoveryEvidence)]);
+await addRecord(discovery, { ...discoveryEvidence, text: 'A second completed submission with different evidence.' }, 409);
+const { data: afterDiscovery } = await owner('GET', adaptiveRoot, undefined, 200);
+assert.equal(afterDiscovery.stages[0].activities[0].status, 'completed');
+assert.equal(afterDiscovery.stages[0].activities[0].history.filter(entry => entry.action === 'completed').length, 1);
 await addRecord(research, { kind: 'research', label: 'Interview notes', text: 'Two volunteers borrowed tools weekly.' });
 await complete(research);
 await addRecord(requirements, { kind: 'requirement', label: 'Show available tools', state: 'Done', text: 'Compare the app against the current inventory.' });
@@ -158,4 +163,27 @@ await owner('POST', `/assistant/conversations/${chat.id}/messages`, {
 const { data: conversation } = await owner('GET', `/assistant/conversations/${chat.id}`, undefined, 200);
 assert.match(conversation.messages.at(-1).content, /Saved Journey step/);
 assert.ok(conversation.messages.at(-1).sources.some(source => source.url.includes(`step=${designTask.id}`)));
+await owner('POST', `/assistant/conversations/${chat.id}/messages`, { content: 'What am I missing?' }, 201);
+const { data: readinessChat } = await owner('GET', `/assistant/conversations/${chat.id}`, undefined, 200);
+assert.match(readinessChat.messages.at(-1).content, /readiness checks are met/);
+assert.ok(readinessChat.messages.at(-1).sources.every(source => source.url.startsWith(`/?project=${adaptive.id}`)));
 console.log('PASS evidence gates, locked writes, pinned design revisions, readiness and scoped Assistant fallback');
+
+const { data: brief } = await owner('GET', `${adaptiveRoot}/records/brief`, undefined, 200);
+for (const value of ['# Tool library', 'Show available tools', 'USD 20 for hosting', 'Tool screen', 'version 2']) {
+  assert.ok(brief.includes(value), value);
+}
+assert.doesNotMatch(brief, /Handheld tester|Width below/);
+await other('GET', `${adaptiveRoot}/records/brief`, undefined, 404);
+
+const { data: suggestion } = await owner('POST', `${adaptiveRoot}/adaptations`, {
+  kind: 'feature', description: 'Compare the inventory list with what volunteer staff can maintain.',
+  followUpTitle: 'Check the inventory update process', activityId: designTask.id
+}, 201);
+assert.equal(suggestion.suggestedActivity.title, 'Check the inventory update process');
+assert.ok(!(await owner('GET', adaptiveRoot, undefined, 200)).data.stages.flatMap(stage => stage.activities)
+  .some(task => task.title === suggestion.suggestedActivity.title));
+const { data: applied } = await owner('POST', `${adaptiveRoot}/adaptations/${suggestion.id}/approve`, {}, 200);
+assert.ok((await owner('GET', adaptiveRoot, undefined, 200)).data.stages.flatMap(stage => stage.activities)
+  .some(task => task.id === applied.addedActivityId && task.title === suggestion.suggestedActivity.title));
+console.log('PASS one-step completion, retry, authorized brief, and approved custom follow-up');
