@@ -1,6 +1,6 @@
 import type { JourneyActivity } from '@sv/shared';
 
-type Tool = 'note' | 'requirement' | 'design' | 'part' | 'test' | 'change' | 'release' | 'review';
+type Tool = 'note' | 'research' | 'file' | 'requirement' | 'budget' | 'design' | 'prototype' | 'part' | 'test' | 'change' | 'decision' | 'release' | 'review';
 type Step = { title: string; description: string; tool: Tool; optional?: boolean };
 
 const steps: Record<string, Step> = {};
@@ -37,6 +37,12 @@ label(['Analysis and results'], 'Work out what the results show', 'Summarize wha
 
 
 export function stepLabel(activity: JourneyActivity): Step {
+  if (activity.completionPolicy) return {
+    title: activity.title,
+    description: activity.description,
+    tool: activity.completionPolicy.evidence,
+    optional: activity.completionPolicy.optional
+  };
   if (activity.kind === 'approval') return {
     title: ({
       'Final design sign-off': 'Review before release',

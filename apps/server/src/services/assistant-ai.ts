@@ -40,8 +40,12 @@ async function settle(id:string,workspaceId:string,reserved:number,charged:numbe
   if(row.rows.length && reserved > 0) await sql`UPDATE assistant_allowances SET remaining_tokens=remaining_tokens+${reserved-charged},updated_at=now() WHERE workspace_id=${workspaceId}::uuid`.execute(trx);
  });
 }
-export async function generateAssistantReply(actor:{workspaceId:string;userId:string;role?:string;isAdmin?:boolean},conversationId:string,messages:AiChatMessage[]):Promise<string> {
+export async function generateAssistantReply(actor:{workspaceId:string;userId:string;role?:string;isAdmin?:boolean},conversationId:string,messages:AiChatMessage[], projectScoped = false):Promise<string> {
  const providers=configuredProviders();
+ // A selected project's data is already projected into the request. No tool
+ // can widen that scope or write project records.
+ const tools = projectScoped ? ASSISTANT_MCP_TOOLS.filter(tool => tool.function.name === 'search_help_centre') : ASSISTANT_MCP_TOOLS;
+ const allowedTools = new Set(tools.map(tool => tool.function.name));
  if(!providers.length) throw new HttpError(503,'AI generation is not configured. Project summaries and Help Centre search remain available.','assistant_ai_unavailable');
  // Conservative UTF-8 byte budget; charge reported actual tokens and allow a negative balance if a provider exceeds its reservation.
  const maxOutput=2048, budget=Math.min(100000,Buffer.byteLength(JSON.stringify(messages),'utf8')*2+maxOutput+512);
@@ -53,7 +57,7 @@ export async function generateAssistantReply(actor:{workspaceId:string;userId:st
    response=await fetch(`${provider.baseUrl.replace(/\/+$/,'')}/chat/completions`,{
      method:'POST',
      headers:{'content-type':'application/json',...(provider.apiKey?{authorization:`Bearer ${provider.apiKey}`}:{})},
-     body:JSON.stringify(assistantRequestBody(provider,currentMessages,maxOutput,ASSISTANT_MCP_TOOLS)),
+     body:JSON.stringify(assistantRequestBody(provider,currentMessages,maxOutput,tools)),
      signal:AbortSignal.timeout(30000)
    });
   } catch {
@@ -97,7 +101,9 @@ export async function generateAssistantReply(actor:{workspaceId:string;userId:st
      for (const call of msg.tool_calls) {
        let toolArgs: Record<string, unknown> = {};
        try { toolArgs = JSON.parse(call.function.arguments || '{}'); } catch {}
-       const toolResult = await executeInternalMcpTool(actor, call.function.name, toolArgs);
+       const toolResult = allowedTools.has(call.function.name)
+         ? await executeInternalMcpTool(actor, call.function.name, toolArgs)
+         : { error: 'Tool is unavailable in this conversation.' };
        currentMessages.push({
          role: 'tool',
          tool_call_id: call.id,
@@ -108,7 +114,7 @@ export async function generateAssistantReply(actor:{workspaceId:string;userId:st
      const followUp = await fetch(`${provider.baseUrl.replace(/\/+$/,'')}/chat/completions`, {
        method: 'POST',
        headers: { 'content-type': 'application/json', ...(provider.apiKey ? { authorization: `Bearer ${provider.apiKey}` } : {}) },
-       body: JSON.stringify(assistantRequestBody(provider, currentMessages, maxOutput, ASSISTANT_MCP_TOOLS)),
+       body: JSON.stringify(assistantRequestBody(provider, currentMessages, maxOutput, tools)),
        signal: AbortSignal.timeout(30000)
      });
 

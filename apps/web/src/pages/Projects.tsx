@@ -1,48 +1,30 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { FolderKanban, Plus } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { Project } from '@sv/shared';
-import { get, post } from '../api/client';
+import { get } from '../api/client';
 import { useSession } from '../api/hooks';
-import { Button, Card, EmptyState, Field, Input, PageHeader, Spinner, Textarea } from '../components/ui';
-import { useToast } from '../components/Toast';
+import { NewProjectModal } from '../components/journey/NewProjectModal';
+import { Button, Card, EmptyState, PageHeader, Spinner } from '../components/ui';
 
 export function ProjectsPage() {
   const me = useSession();
   const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const [creating, setCreating] = useState(params.get('create') === '1');
-  const [keyEdited, setKeyEdited] = useState(false);
-  useEffect(() => { if (params.get('create') === '1') setCreating(true); }, [params]);
-  const [key, setKey] = useState('');
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
+  const [params, setParams] = useSearchParams();
+  const creating = params.get('create') === '1';
   const projectsQuery = useQuery({
     queryKey: ['projects'],
     queryFn: () => get<Project[]>('/projects')
   });
-  const createProject = useMutation({
-    mutationFn: () => post<Project>('/projects', { key, name, description }),
-    onSuccess: async (project) => {
-      await queryClient.invalidateQueries({ queryKey: ['projects'] });
-      setCreating(false);
-      setKey('');
-      setName('');
-      setDescription('');
-      setKeyEdited(false);
-      toast.success('Project created');
-      navigate(params.get('guide') === 'first-project' ? `/projects/${project.id}/issues?guide=first-project` : `/projects/${project.id}`);
-    },
-    onError: (error) => toast.error(error instanceof Error ? error.message : 'Could not create project')
-  });
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    createProject.mutate();
-  };
+  function setCreating(value: boolean) {
+    setParams((next) => {
+      if (value) next.set('create', '1');
+      else next.delete('create');
+      return next;
+    }, { replace: true });
+  }
+
   const canCreate = me.workspace.role === 'owner' || me.workspace.role === 'admin';
 
   if (projectsQuery.isLoading) return <Spinner label="Loading projects" />;
@@ -54,8 +36,8 @@ export function ProjectsPage() {
         subtitle="Select a project to work on its issues and linked diagrams. Your existing workspace data stays where it is."
         actions={
           canCreate ? (
-            <Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating((value) => !value)}>
-              {creating ? 'Cancel' : 'New project'}
+            <Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>
+              New project
             </Button>
           ) : undefined
         }
@@ -69,35 +51,15 @@ export function ProjectsPage() {
         )}
 
         {creating && canCreate && (
-          <Card className={`p-5 ${params.get('guide') === 'first-project' ? 'ring-2 ring-blue-500' : ''}`}>
-            {params.get('guide') === 'first-project' && <p role="status" className="mb-4 text-sm text-blue-700">Walkthrough: name your project, review the suggested key and create it. <Link to="/help#walkthrough" className="underline">Return to guide</Link></p>}
-            <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-              <Field label="Project name" htmlFor="project-name">
-                <Input id="project-name" required maxLength={120} value={name} onChange={(event) => {
-                  const value=event.target.value;setName(value);
-                  if(!keyEdited){let candidate=value.toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/^[^A-Z]+/,'').slice(0,8);if(candidate.length===1)candidate+='X';if(!candidate)candidate='PR';const used=new Set(projectsQuery.data?.map(p=>p.key)??[]);let base=candidate, n=2;while(used.has(candidate)&&n<100)candidate=`${base.slice(0,8)}${n++}`;setKey(candidate);}
-                }} placeholder="Project name" />
-              </Field>
-              <Field label="Suggested project key (editable)" htmlFor="project-key" hint="Used to identify issues, for example BUILD-1.">
-                <Input id="project-key" required minLength={2} maxLength={10} pattern="[A-Za-z][A-Za-z0-9]{1,9}" value={key} onChange={(event) => {setKeyEdited(true);setKey(event.target.value.toUpperCase());}} placeholder="e.g. BUILD" autoCapitalize="characters" />
-              </Field>
-              <div className="sm:col-span-2">
-                <Field label="Description" htmlFor="project-description">
-                  <Textarea
-                    id="project-description"
-                    rows={2}
-                    maxLength={2000}
-                    value={description}
-                    onChange={(event) => setDescription(event.target.value)}
-                    placeholder="What is this project working toward?"
-                  />
-                </Field>
-              </div>
-              <div className="sm:col-span-2">
-                <Button type="submit" loading={createProject.isPending}>Create project</Button>
-              </div>
-            </form>
-          </Card>
+          <NewProjectModal
+            onClose={() => setCreating(false)}
+            onCreated={(project) => navigate(
+              params.get('guide') === 'first-project'
+                ? `/projects/${project.id}/issues?guide=first-project`
+                : `/?project=${project.id}`,
+              { replace: true }
+            )}
+          />
         )}
 
         {projectsQuery.data?.length ? (

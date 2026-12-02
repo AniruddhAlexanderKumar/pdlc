@@ -16,7 +16,7 @@ export async function listJourneyRecords(projectId: string) {
   return result.rows;
 }
 
-export async function listJourneyDesigns(projectId: string, workspaceId: string) {
+export async function listJourneyDesigns(projectId: string, workspaceId: string, executor = db) {
   const result = await sql<{id: string; kind: 'diagram' | 'sketch' | 'model'; label: string; revision: number}>`
     SELECT id, kind, title AS label, head_revision AS revision
       FROM design_documents WHERE project_id=${projectId}::uuid AND workspace_id=${workspaceId}::uuid
@@ -24,7 +24,7 @@ export async function listJourneyDesigns(projectId: string, workspaceId: string)
     SELECT id, 'sketch', name, head_revision
       FROM cad_documents WHERE project_id=${projectId}::uuid AND workspace_id=${workspaceId}::uuid AND archived_at IS NULL
     ORDER BY label, id
-  `.execute(db);
+  `.execute(executor);
   return result.rows;
 }
 

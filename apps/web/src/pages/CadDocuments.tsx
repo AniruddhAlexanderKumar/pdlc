@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { CadDetail, CadDocument } from '@sv/cad-core';
 import { ApiError, get, post } from '../api/client';
+import { journeyKeys } from '../api/projectJourney';
+import { recordsKey } from '../api/journeyRecords';
 import { useSession } from '../api/hooks';
 import { Button, Card, Input, PageHeader, Spinner } from '../components/ui';
 import { DesignProjectBar, ProjectContextBar } from '../components/journey/ProjectContextBar';
@@ -28,7 +30,13 @@ export function CadDocumentsPage() {
   const archived=useQuery({queryKey:['cad-archived',me.workspace.id],queryFn:()=>get<CadDocument[]>('/cad-documents/archived'),enabled:!me.demo&&!!documents.data&&view==='archived',retry:false});
   const refresh=()=>{void qc.invalidateQueries({queryKey:['cad-documents',me.workspace.id]});void qc.invalidateQueries({queryKey:['cad-archived',me.workspace.id]});};
   const create=useMutation({mutationFn:()=>post<CadDetail>('/cad-documents',{name:name.trim(),plane:'XY',...(selectedProjectId?{projectId:selectedProjectId}:{})}),onSuccess:d=>{refresh();navigate(`/designs/cad/${d.document.id}`)}});
-  const archive=useMutation({mutationFn:({doc,restore}:{doc:CadDocument;restore:boolean})=>post<unknown>(`/cad-documents/${doc.id}/${restore?'unarchive':'archive'}`,{expectedRevision:doc.headRevision}),onSuccess:refresh});
+  const archive=useMutation({mutationFn:({doc,restore}:{doc:CadDocument;restore:boolean})=>post<unknown>(`/cad-documents/${doc.id}/${restore?'unarchive':'archive'}`,{expectedRevision:doc.headRevision}),onSuccess: (_result, {doc}) => {
+    refresh();
+    if (doc.projectId) {
+      void qc.invalidateQueries({ queryKey: recordsKey(doc.projectId) });
+      void qc.invalidateQueries({ queryKey: journeyKeys.project(doc.projectId) });
+    }
+  }});
   if(me.demo)return <div className="p-6">Experimental CAD documents are unavailable in the temporary demo.</div>;
   if(documents.isLoading)return <Spinner label="Checking CAD availability"/>;
   if(documents.isError)return <div className="space-y-3 p-6"><Link to="/designs" className="text-sm text-blue-700 underline dark:text-blue-300">Design Studio</Link><h1 className="text-xl font-semibold">Experimental CAD documents unavailable</h1><p role="alert">{documents.error instanceof ApiError&&documents.error.status===404?'The experimental CAD API is disabled.':documents.error.message}</p><Button variant="secondary" onClick={()=>void documents.refetch()}>Try again</Button></div>;

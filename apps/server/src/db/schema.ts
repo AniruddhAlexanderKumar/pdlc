@@ -175,9 +175,19 @@ export interface ProjectJourneysTable {
   project_id: string;
   name: Generated<string>;
   template: Generated<'hardware' | 'software' | 'research' | 'general'>;
+  adaptive_profile: ColumnType<unknown, string | null | undefined, string | null>;
   created_by: string | null;
   created_at: CreatedAt;
   updated_at: Timestamp;
+}
+
+export interface JourneyOnboardingProposalsTable {
+  id: Generated<string>;
+  workspace_id: string;
+  user_id: string;
+  proposal: ColumnType<unknown, string, never>;
+  created_at: CreatedAt;
+  expires_at: Timestamp;
 }
 
 export interface JourneyStagesTable {
@@ -196,6 +206,8 @@ export interface JourneyActivitiesTable {
   stage_id: string;
   project_id: string;
   kind: 'requirement' | 'milestone' | 'deliverable' | 'document' | 'approval' | 'decision' | 'risk';
+  adaptive_key: Generated<string | null>;
+  completion_policy: ColumnType<unknown, string | null | undefined, string | null>;
   title: string;
   description: Generated<string>;
   status: Generated<'not_started' | 'in_progress' | 'blocked' | 'in_review' | 'completed'>;
@@ -209,7 +221,8 @@ export interface JourneyActivitiesTable {
   reviewed_at: Timestamp | null;
   review_note: Generated<string>;
   completed_at: Timestamp | null;
-  skipped_at: Generated<Timestamp | null>;
+  skipped_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  skip_reason: Generated<string | null>;
   created_by: string | null;
   created_at: CreatedAt;
   updated_at: Timestamp;
@@ -220,6 +233,7 @@ export interface JourneyDependenciesTable {
   project_id: string;
   activity_id: string;
   depends_on_id: string;
+  is_required: Generated<boolean>;
   created_by: string | null;
   created_at: CreatedAt;
 }
@@ -637,6 +651,7 @@ export interface Database {
   projects: ProjectsTable;
   issues: IssuesTable;
   project_journeys: ProjectJourneysTable;
+  journey_onboarding_proposals: JourneyOnboardingProposalsTable;
   journey_stages: JourneyStagesTable;
   journey_activities: JourneyActivitiesTable;
   journey_dependencies: JourneyDependenciesTable;

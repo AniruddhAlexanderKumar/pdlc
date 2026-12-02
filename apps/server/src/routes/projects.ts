@@ -1,8 +1,10 @@
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import {
   ISSUE_STATUSES,
+  adaptiveProfileSchema,
   formatIssueKey,
   type Issue,
   type Project
@@ -13,8 +15,16 @@ import { badRequest, notFound, parse, route, shortText, uuid } from '../lib/http
 import { param } from './util.js';
 import { projectInput, issueInput } from '../lib/record-validation.js';
 import { ensureProjectJourney } from '../services/journey-first.js';
+import { activateAdaptiveJourney, consumeAdaptiveJourneyProposal, proposeAdaptiveJourney } from '../services/adaptive-journey.js';
 
 export const projectsRouter = Router();
+
+const createProjectInput = projectInput.extend({ proposalId: uuid.optional() });
+const previewLimiter = rateLimit({
+  windowMs: 60_000, limit: 12, keyGenerator: req => auth(req).userId,
+  standardHeaders: 'draft-8', legacyHeaders: false,
+  message: { error: 'Too many journey previews. Try again in a minute.' }
+});
 
 const issueUpdate = issueInput.partial().extend({ status: z.enum(ISSUE_STATUSES).optional() });
 const issueQuery = z.object({
@@ -148,26 +158,39 @@ projectsRouter.get(
 );
 
 projectsRouter.post(
+  '/journey-preview',
+  requireRole('owner', 'admin'),
+  previewLimiter,
+  route(async (req, res) => {
+    const profile = parse(adaptiveProfileSchema, req.body);
+    res.set('Cache-Control', 'no-store');
+    res.status(201).json(await proposeAdaptiveJourney(auth(req), profile));
+  })
+);
+
+projectsRouter.post(
   '/',
   requireRole('owner', 'admin'),
   route(async (req, res) => {
-    const body = parse(projectInput, req.body);
+    const body = parse(createProjectInput, req.body);
     const actor = auth(req);
     // The project and its journey are created together: every project has a journey.
     const row = await db.transaction().execute(async (trx) => {
+      const plan = body.proposalId ? await consumeAdaptiveJourneyProposal(trx, actor, body.proposalId) : null;
       const project = await trx
         .insertInto('projects')
         .values({
           workspace_id: actor.workspaceId,
           project_key: body.key,
           name: body.name,
-          description: body.description,
+          description: plan?.profile.idea ?? body.description,
           created_by: actor.userId,
           updated_at: new Date()
         })
         .returning(['id', 'project_key', 'name', 'description', 'created_at', 'updated_at'])
         .executeTakeFirstOrThrow();
-      await ensureProjectJourney(trx, project, body.template, actor.userId);
+      if (plan) await activateAdaptiveJourney(trx, project.id, actor.userId, plan);
+      else await ensureProjectJourney(trx, project, body.template, actor.userId);
       return project;
     });
 

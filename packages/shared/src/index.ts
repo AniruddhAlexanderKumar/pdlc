@@ -13,6 +13,8 @@ export * from './format.js';
 export * from './dashboard.js';
 export * from './projects.js';
 export * from './projectJourney.js';
+export * from './adaptiveJourney.js';
+export * from './adaptiveJourneyTemplates.js';
 export * from './voice.js';
 export * from './teamworkGraph.js';
 export * from './app-layout.js';

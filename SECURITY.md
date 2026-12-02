@@ -1,5 +1,10 @@
 # Security Notes
 
+## Solution Velocity Journey permissions
+
+The Express application scopes Journey, design, evidence, proposals and Assistant conversations to the authenticated workspace and selected project. Signup and workspace membership retain their existing roles. Workspace owners and admins manage adaptive assignments and approve Journey updates. A project-scoped Assistant can use saved project context and Help Centre search. It has no tool access to write project records or look up other projects. [Journey scope and approvals](JOURNEY_FIRST.md)
+
+
 ## Founder prototype and CADit release gates
 
 The upstream `/api/founders-console` prototype returns sample records and simulated outcomes and lacks a founder-specific authorization boundary. It is unmounted and its namespace is denied for all methods before ordinary session loading; the prototype UI is unavailable. The separate experimental founder flows remain local/test-only and their production security review remains blocked. No founder-management rollout is implied by CI.

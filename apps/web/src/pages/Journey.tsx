@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
-import { ArrowRight, Check, Compass, Lock, Plus, Sparkles } from 'lucide-react';
-import type { Project } from '@sv/shared';
+import { ArrowRight, Check, ChevronDown, Circle, Clock3, Compass, Lock, Minus, Plus, RotateCcw, Sparkles } from 'lucide-react';
+import type { JourneyActivity, JourneyStageView, Project } from '@sv/shared';
 import { get } from '../api/client';
 import { useSession } from '../api/hooks';
 import { useCreateStage, useProjectJourney } from '../api/projectJourney';
+import { JourneyAdaptation } from '../components/journey/JourneyAdaptation';
 import { NewProjectModal } from '../components/journey/NewProjectModal';
 import { ProjectSelector } from '../components/journey/ProjectSelector';
 import { StageDetail } from '../components/journey/StageDetail';
@@ -99,27 +100,28 @@ export function JourneyPage() {
 
   return (
     <>
-      <JourneyHeader project={project} onSelect={selectProject} />
+      <JourneyHeader project={project} onSelect={selectProject} onCreate={() => setCreating(true)} />
       <JourneyBody key={project.id} projectId={project.id} projectKey={project.key} />
+      {creating && <NewProjectModal onClose={() => setCreating(false)} />}
     </>
   );
 }
 
-function JourneyHeader({ project, onSelect }: { project: Project; onSelect: (id: string) => void }) {
+function JourneyHeader({ project, onSelect, onCreate }: { project: Project; onSelect: (id: string) => void; onCreate: () => void }) {
   const me = useSession();
   return (
     <header className="border-b border-slate-200 bg-white px-5 pb-4 pt-5 dark:border-zinc-800 dark:bg-zinc-900 md:px-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[11px] font-bold uppercase tracking-[0.15em] text-blue-700 dark:text-blue-400">{me.workspace.name} / Journey</p>
-          <h1 className="mt-1 truncate text-2xl font-semibold tracking-tight text-slate-900 dark:text-zinc-50">
+          <h1 className="mt-1 break-words text-2xl font-semibold tracking-tight text-slate-900 dark:text-zinc-50">
             <span className="mr-2 rounded bg-blue-50 px-1.5 py-0.5 align-middle text-sm font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">{project.key}</span>
             {project.name}
           </h1>
-          {project.description && <p className="mt-1 max-w-2xl text-sm text-slate-500 dark:text-zinc-400">{project.description}</p>}
+          {project.description && <p className="mt-1 max-w-2xl break-words text-sm text-slate-500 dark:text-zinc-400">{project.description}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <ProjectSelector selectedId={project.id} onSelect={onSelect} />
+          <ProjectSelector selectedId={project.id} onSelect={onSelect} onCreate={onCreate} />
           {!me.demo && <Link to={`/assistant?project=${project.id}`} className="inline-flex min-h-10 items-center gap-1.5 px-1 text-sm font-semibold text-blue-700 hover:underline dark:text-blue-300">
             <Sparkles aria-hidden="true" className="h-4 w-4" /> Ask AI
           </Link>}
@@ -130,92 +132,221 @@ function JourneyHeader({ project, onSelect }: { project: Project; onSelect: (id:
 }
 
 function JourneyBody({ projectId, projectKey }: { projectId: string; projectKey: string }) {
+  const me = useSession();
   const journey = useProjectJourney(projectId);
   const [params, setParams] = useSearchParams();
   const [history, setHistory] = useState<string | null>(null);
+  const returnStep = useRef(params.get('step'));
+
+  useEffect(() => {
+    const step = returnStep.current;
+    if (!journey.isSuccess || !step) return;
+    const panel = document.getElementById(step);
+    if (!panel) return;
+    const frame = requestAnimationFrame(() => {
+      panel.scrollIntoView({ block: 'start' });
+      document.getElementById(`open-step-${step}`)?.focus({ preventScroll: true });
+      returnStep.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [journey.isSuccess]);
 
   function open(id: string) {
-    setParams({ project: projectId, step: id }, { replace: true });
+    setParams((next) => {
+      next.set('project', projectId);
+      next.set('step', id);
+      return next;
+    }, { replace: true });
+  }
+
+  function goTo(id: string, activity: boolean) {
+    if (activity) open(id);
+    else setHistory(id);
+    requestAnimationFrame(() => {
+      const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+      document.getElementById(id)?.scrollIntoView({ block: 'start', behavior });
+      document.getElementById(activity ? `open-step-${id}` : `records-${id}`)?.focus({ preventScroll: true });
+    });
   }
 
   if (journey.isLoading) return <div className="p-6"><Spinner label="Loading journey" /></div>;
-  if (journey.isError || !journey.data) return <div className="p-6" role="alert">
+  if (journey.isError || !journey.data) return <div className="space-y-2 p-6" role="alert">
     <p>{journey.error?.message ?? 'We could not load your Journey.'}</p>
     <Button variant="secondary" onClick={() => void journey.refetch()}>Try again</Button>
   </div>;
 
   const { stages, summary } = journey.data;
-  const active = stages.find(stage => stage.totalUnits > 0 && stage.state !== 'completed');
-  const next = active?.activities.find(step => step.status !== 'completed' && step.status !== 'blocked' && !step.waitingOn.length)
-    ?? active?.activities.find(step => step.status !== 'completed');
-  const openStep = params.get('step') ?? next?.id;
-  const stepIds = stages.flatMap(stage => stage.activities);
-  return <div className="mx-auto max-w-4xl space-y-7 px-4 py-6 sm:px-8">
-    <Card className="space-y-4 border-blue-200 bg-gradient-to-br from-blue-50 to-white p-5 dark:border-blue-900 dark:from-blue-950 dark:to-zinc-900 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-sm font-medium text-blue-700 dark:text-blue-300">{summary.stagesCompleted} of {summary.stagesTotal} stages complete</p>
-          <h2 className="mt-1 text-2xl font-semibold">{next ? stepLabel(next).title : active ? 'Finish the work in this stage' : 'Journey complete'}</h2>
-          {next && <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">{stepLabel(next).description}</p>}
+  const adaptive = Boolean(journey.data.journey.adaptiveProfile);
+  const activities = stages.flatMap((stage) => stage.activities);
+  const nextAction = summary.nextAction;
+  const next = activities.find((activity) => activity.id === nextAction?.activityId);
+  const nextLabel = next ? stepLabel(next) : null;
+  const current = stages.find((stage) => stage.id === nextAction?.stageId)
+    ?? stages.find((stage) => stage.totalUnits > 0 && stage.state !== 'completed' && stage.state !== 'not_applicable');
+  const initialStep = params.get('step');
+  const openStep = initialStep === '' || activities.some((activity) => activity.id === initialStep) ? initialStep : next?.id;
+  const blocked = activities.filter((activity) => activity.status === 'blocked');
+  const reviewNext = nextAction?.action === 'review';
+  const canReview = !adaptive || me.workspace.role !== 'member';
+  const complete = summary.percent === 100 && !current;
+  return <div className="mx-auto max-w-4xl space-y-7 px-4 py-6 sm:px-8 sm:py-8">
+    <Card className="overflow-hidden rounded-xl">
+      <div className="space-y-4 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-blue-700 dark:text-blue-300">{current ? stageTitle(current) : 'Project Journey'}</p>
+            <h2 className="mt-1 break-words text-xl font-semibold sm:text-2xl">{nextLabel?.title ?? (complete ? 'Journey complete' : current ? 'Finish the work in this stage' : 'Add work to your Journey')}</h2>
+            {nextLabel && <p className="mt-1 break-words text-sm text-zinc-600 dark:text-zinc-300">{nextAction?.reason || nextLabel.description}</p>}
+          </div>
+          {(next || current) && <Button icon={<ArrowRight className="h-4 w-4" aria-hidden="true" />} onClick={() => {
+            if (next) goTo(next.id, true);
+            else if (current) goTo(current.id, false);
+          }}>{reviewNext ? canReview ? 'Open review' : 'View review' : nextAction?.action === 'revise' ? 'Review changes' : next ? 'Continue' : 'View stage work'}</Button>}
         </div>
-        {active && <Button icon={<ArrowRight className="h-4 w-4" />} onClick={() => {
-          if (next) open(next.id);
-          else setHistory(active.id);
-          requestAnimationFrame(() => document.getElementById(next?.id ?? active.id)?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
-        }}>Continue</Button>}
+        <div>
+          <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
+            <label htmlFor="journey-progress" className="font-medium">Journey progress</label>
+            <span className="text-zinc-600 dark:text-zinc-300">{summary.percent}% · {summary.stagesCompleted} of {summary.stagesTotal} stages</span>
+          </div>
+          <progress id="journey-progress" className="block h-2 w-full overflow-hidden rounded-full accent-blue-600" max={100} value={summary.percent} />
+        </div>
       </div>
-      <div className="flex items-center gap-3">
-        <progress className="h-3 w-full accent-blue-600" max={100} value={summary.percent} aria-label="Journey progress" />
-        <span className="text-sm font-semibold">{summary.percent}%</span>
+      <div className="space-y-3 border-t border-zinc-200 bg-zinc-50 px-5 py-4 text-sm dark:border-zinc-800 dark:bg-zinc-900 sm:px-6">
+        {blocked.length > 0 && <details open={blocked.length < 4}>
+          <summary className="cursor-pointer font-semibold">Blockers ({blocked.length})</summary>
+          <ul className="mt-1 space-y-1">
+            {blocked.map((activity) => <li key={activity.id} className="break-words">
+              <button className="font-medium text-blue-700 underline dark:text-blue-300" type="button" onClick={() => goTo(activity.id, true)}>{stepLabel(activity).title}</button>
+              <span className="text-zinc-600 dark:text-zinc-400"> · {activity.blockedReason || 'This step is blocked.'}</span>
+            </li>)}
+          </ul>
+        </details>}
+        <details>
+          <summary className="cursor-pointer font-semibold">Product readiness
+            <span className="ml-2 font-normal text-zinc-600 dark:text-zinc-400">
+              {summary.readiness?.state === 'ready' ? 'All required checks satisfied' : summary.readiness?.state === 'not_ready' ? `${summary.readiness.checksSatisfied} of ${summary.readiness.checksTotal} required checks satisfied` : 'Insufficient evidence'}
+            </span>
+          </summary>
+          {summary.readiness?.blockers.length ? <ul className="mt-2 space-y-2">
+            {summary.readiness.blockers.map((blocker) => <li key={`${blocker.activityId}-${blocker.reason}`} className="break-words">
+              <button className="font-medium text-blue-700 underline dark:text-blue-300" type="button" onClick={() => goTo(blocker.activityId, true)}>{blocker.title}</button>
+              <span className="text-zinc-600 dark:text-zinc-400"> · {blocker.reason}</span>
+            </li>)}
+          </ul> : <p className="mt-2 text-zinc-600 dark:text-zinc-400">
+            {summary.readiness?.state === 'ready' ? 'Your saved work meets the readiness requirements for this Journey.' : 'Readiness is based on saved requirements, tests, and required deliverables.'}
+          </p>}
+        </details>
       </div>
     </Card>
-    <section aria-label="Development path" className="space-y-7">
-      {stages.map(stage => {
-        const upcoming = active && stage.position > active.position;
-        const title = stageTitles[stage.name] ?? stage.name;
+    <JourneyAdaptation projectId={projectId} />
+    <section aria-label="Development path" className="relative isolate space-y-8 before:absolute before:bottom-7 before:left-[1.3rem] before:top-6 before:-z-10 before:w-0.5 before:bg-blue-100 md:before:left-1/2 md:before:-translate-x-1/2 dark:before:bg-blue-950">
+      {stages.map((stage) => {
+        const active = stage.id === current?.id;
+        const title = stageTitle(stage);
+        const state = stage.state === 'not_applicable' ? 'Not applicable'
+          : stage.state === 'completed' ? 'Complete' : active ? 'Current stage'
+          : stage.totalUnits === 0 ? 'No steps yet' : 'Upcoming';
+        const legacyLocked = !adaptive && Boolean(current && stage.position > current.position);
         return <section key={stage.id} id={stage.id} className="scroll-m-4 space-y-2" aria-label={title}>
-          <div className="flex flex-wrap items-center gap-x-3">
-            <h2 className="text-lg font-semibold">{title}</h2>
-            <span className="text-xs text-zinc-500">{stage.state === 'completed' ? 'Complete' : stage.totalUnits === 0 ? 'No steps yet' : upcoming ? 'Upcoming' : 'Current stage'}</span>
+          <div className="pl-12 md:flex md:justify-center md:pl-0">
+            <div className="inline-block max-w-sm rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2 md:text-center dark:border-zinc-800 dark:bg-zinc-950">
+              <h2 className="break-words text-base font-semibold">{title}</h2>
+              <p className={cx('text-xs', active ? 'font-semibold text-blue-700 dark:text-blue-300' : 'text-zinc-600 dark:text-zinc-400')}>{state}</p>
+              {stage.description && <p className="mt-1 break-words text-sm text-zinc-600 dark:text-zinc-400">{stage.description}</p>}
+            </div>
           </div>
-          {upcoming && <p className="text-sm text-zinc-500">Finish {stageTitles[active.name] ?? active.name} to open this stage.</p>}
-          <ol className="space-y-2 border-l-2 border-blue-100 pl-3 dark:border-blue-950 sm:pl-5">
-            {stage.activities.map(activity => {
-              const step = stepLabel(activity);
-              const done = activity.status === 'completed';
-              const locked = upcoming && !done;
-              const current = activity.id === next?.id;
-              const expanded = !locked && activity.id === openStep;
-              const blocked = activity.waitingOn.length > 0 || activity.status === 'blocked';
-              return <li key={activity.id} id={activity.id} className={cx('scroll-m-4 rounded-xl border bg-white dark:bg-zinc-900', current ? 'border-blue-400 dark:border-blue-700' : 'border-zinc-200 dark:border-zinc-800')}>
-                <button type="button" disabled={locked} aria-expanded={expanded} aria-current={current ? 'step' : undefined} className="flex w-full items-center gap-3 p-3 text-left disabled:opacity-70" onClick={() => open(expanded ? '' : activity.id)}>
-                  <span className={cx('flex h-9 w-9 shrink-0 items-center justify-center rounded-full', done ? 'bg-emerald-100 text-emerald-800' : current ? 'bg-blue-600 text-white' : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300')}>
-                    {done ? <Check className="h-4 w-4" /> : locked || blocked ? <Lock className="h-4 w-4" /> : <ArrowRight className="h-4 w-4" />}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block font-semibold">{step.title}</span>
-                    <span className="block text-sm text-zinc-600 dark:text-zinc-300">{step.description}</span>
-                    {(done || current || blocked || step.optional) && <span className="block text-xs text-zinc-500">{done ? activity.skipped ? 'Skipped' : 'Done' : blocked ? activity.waitingOn.length ? 'Finish ' + activity.waitingOn.map(item => item.title).join(', ') : activity.blockedReason || 'Blocked' : current ? 'Up next' : 'Optional'}</span>}
-                  </span>
-                </button>
-                {expanded && <StepWork key={activity.id} projectId={projectId} activity={activity} />}
-              </li>;
-            })}
+          <ol className="space-y-2">
+            {stage.activities.map((activity, index) => <PathStep
+              key={activity.id}
+              projectId={projectId}
+              activity={activity}
+              alternate={index % 2 !== 0}
+              selected={activity.id === openStep}
+              recommended={activity.id === next?.id}
+              locked={legacyLocked && activity.status !== 'completed'}
+              onSelect={() => open(activity.id === openStep ? '' : activity.id)}
+            />)}
           </ol>
-          {(!upcoming || stage.totalUnits === 0) && <details open={history === stage.id ? true : undefined} className="text-sm">
-            <summary className="cursor-pointer px-3 py-2 font-medium text-zinc-600 dark:text-zinc-300" onClick={() => {
+          {(!legacyLocked || stage.totalUnits === 0) && <details open={history === stage.id ? true : undefined} className="ml-12 rounded-md text-sm md:ml-0 md:text-center">
+            <summary id={`records-${stage.id}`} className="cursor-pointer px-3 py-2 font-medium text-zinc-600 dark:text-zinc-300" onClick={() => {
               if (history === stage.id) setHistory(null);
-            }}>Project history and step details</summary>
-            <HistoryWork projectId={projectId} projectKey={projectKey} stage={stage} allActivities={stepIds} />
+            }}>Project history and step details{stage.issues.length ? ` (${stage.issues.length} team tasks)` : ''}</summary>
+            <div className="rounded-xl bg-zinc-50 text-left dark:bg-zinc-950">
+              <HistoryWork projectId={projectId} projectKey={projectKey} stage={stage} allActivities={activities} adaptive={adaptive} onStep={(id) => goTo(id, true)} />
+            </div>
           </details>}
         </section>;
       })}
     </section>
-    <details className="text-sm">
+    {canReview && <details className="text-sm">
       <summary className="cursor-pointer font-medium">Customize this path</summary>
       <AddStage projectId={projectId} />
-    </details>
+    </details>}
   </div>;
+}
+
+function stageTitle(stage: JourneyStageView) {
+  return stageTitles[stage.name] ?? stage.name;
+}
+
+const pathStates = {
+  completed: { label: 'Done', icon: Check, tone: 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300' },
+  available: { label: 'Available', icon: Circle, tone: 'border-blue-200 bg-white text-blue-700 dark:border-blue-900 dark:bg-zinc-900 dark:text-blue-300' },
+  in_progress: { label: 'In progress', icon: ArrowRight, tone: 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-300' },
+  in_review: { label: 'Under review', icon: Clock3, tone: 'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-900 dark:bg-violet-950 dark:text-violet-300' },
+  needs_revision: { label: 'Needs revision', icon: RotateCcw, tone: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300' },
+  locked: { label: 'Locked', icon: Lock, tone: 'border-zinc-200 bg-zinc-100 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400' },
+  skipped: { label: 'Skipped', icon: Minus, tone: 'border-zinc-200 bg-zinc-100 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400' }
+} as const;
+
+function PathStep({ projectId, activity, alternate, selected, recommended, locked, onSelect }: {
+  projectId: string;
+  activity: JourneyActivity;
+  alternate: boolean;
+  selected: boolean;
+  recommended: boolean;
+  locked: boolean;
+  onSelect: () => void;
+}) {
+  const { title, description, optional } = stepLabel(activity);
+  const state = activity.skipped ? 'skipped'
+    : locked ? 'locked'
+    : activity.state ?? (activity.waitingOn.length > 0 || activity.status === 'blocked' ? 'locked'
+      : activity.status === 'not_started' ? 'available' : activity.status);
+  const { label, icon: Icon, tone } = pathStates[state];
+  return <li id={activity.id} className="scroll-m-4">
+    <button
+      id={`open-step-${activity.id}`}
+      type="button"
+      aria-expanded={selected}
+      aria-controls={selected ? `work-${activity.id}` : undefined}
+      aria-current={recommended ? 'step' : undefined}
+      onClick={onSelect}
+      className="group grid w-full grid-cols-[2.75rem_minmax(0,1fr)] items-start gap-2 rounded-xl text-left focus-visible:outline-2 focus-visible:outline-blue-500 md:grid-cols-[minmax(0,1fr)_3.75rem_minmax(0,1fr)] md:gap-3"
+    >
+      <span className={cx(
+        'col-start-1 row-start-1 mt-1 flex size-11 items-center justify-center rounded-full border motion-safe:transition-colors md:col-start-2 md:justify-self-center',
+        tone,
+        recommended && 'ring-2 ring-blue-500 ring-offset-2 dark:ring-offset-zinc-950',
+      )}><Icon className="size-[18px]" aria-hidden="true" /></span>
+      <span className={cx(
+        'col-start-2 row-start-1 min-w-0 rounded-xl border bg-white px-3 py-2 motion-safe:transition-colors dark:bg-zinc-900',
+        alternate ? 'md:col-start-3' : 'md:col-start-1',
+        recommended || selected ? 'border-blue-400 dark:border-blue-700' : 'border-zinc-200 dark:border-zinc-800',
+        state === 'locked' ? 'text-zinc-600 dark:text-zinc-400' : 'group-hover:border-blue-300 dark:group-hover:border-blue-700',
+      )}>
+        <span className="flex items-start justify-between gap-2">
+          <span className="break-words font-semibold [overflow-wrap:anywhere]">{title}</span>
+          <ChevronDown aria-hidden="true" className={cx('mt-0.5 size-4 shrink-0 text-zinc-500 motion-safe:transition-transform', selected && 'rotate-180')} />
+        </span>
+        {state !== 'locked' && description && <span className="mt-0.5 block break-words text-sm text-zinc-600 dark:text-zinc-400">{description}</span>}
+        <span className="mt-0.5 block text-xs text-zinc-600 dark:text-zinc-400">{label}{optional && !activity.skipped && ' · Optional'}</span>
+      </span>
+    </button>
+    {selected && <div id={`work-${activity.id}`} className="relative ml-[3.25rem] mt-2 rounded-xl border border-zinc-200 bg-white motion-safe:animate-rise md:ml-0 dark:border-zinc-800 dark:bg-zinc-900">
+      <StepWork key={activity.id} projectId={projectId} activity={activity} locked={state === 'locked'} />
+    </div>}
+  </li>;
 }
 
 function AddStage({ projectId }: { projectId: string }) {

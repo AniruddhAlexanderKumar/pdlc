@@ -6,7 +6,7 @@ export type ProjectDesign = { id: string; kind: 'diagram' | 'sketch' | 'model'; 
 export type WorkRecord = {
   id: string;
   activityId: string;
-  kind: 'note' | 'requirement' | 'part' | 'test' | 'change' | 'file' | 'diagram' | 'sketch' | 'model' | 'model' | 'release';
+  kind: 'note' | 'research' | 'requirement' | 'budget' | 'part' | 'test' | 'change' | 'decision' | 'file' | 'diagram' | 'sketch' | 'model' | 'release';
   label: string;
   data: Record<string, unknown>;
   versions: FileVersion[];

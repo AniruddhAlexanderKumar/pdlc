@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DesignDetail, DesignDocument, DesignRevision, DiagramSource, ModelSource } from '@sv/shared';
 import { get, post, put } from '../api/client';
+import { journeyKeys } from '../api/projectJourney';
 import { recordsKey } from '../api/journeyRecords';
 import { useSession } from '../api/hooks';
 import { DesignProjectBar, ProjectContextBar } from '../components/journey/ProjectContextBar';
@@ -43,7 +44,10 @@ export function DesignEditorPage(){
    qc.setQueryData(['design',me.workspace.id,id], saved);
    void qc.invalidateQueries({queryKey:['designs',me.workspace.id]});
    void qc.invalidateQueries({queryKey:['design-revisions',me.workspace.id,id]});
-   if (projectId) void qc.invalidateQueries({queryKey:recordsKey(projectId)});
+   if (projectId) {
+     void qc.invalidateQueries({ queryKey: recordsKey(projectId) });
+     void qc.invalidateQueries({ queryKey: journeyKeys.project(projectId) });
+   }
  }} workspaceId={me.workspace.id}/></>;
 }
 

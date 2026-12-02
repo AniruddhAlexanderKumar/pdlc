@@ -4,6 +4,7 @@ import { useBlocker } from 'react-router';
 import { makeModelStl } from '@sv/cad-core';
 import type { DesignDetail, DesignRevision, ModelSource } from '@sv/shared';
 import { get, post, put } from '../api/client';
+import { journeyKeys } from '../api/projectJourney';
 import { recordsKey } from '../api/journeyRecords';
 import { StlViewer } from '../cad/StlViewer';
 import { Button, Card, Input, Select } from '../components/ui';
@@ -46,7 +47,10 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
     setSummary('');
     qc.setQueryData(['design', workspaceId, document.id], next);
     void qc.invalidateQueries({ queryKey: historyKey });
-    if (document.projectId) void qc.invalidateQueries({ queryKey: recordsKey(document.projectId) });
+    if (document.projectId) {
+      void qc.invalidateQueries({ queryKey: recordsKey(document.projectId) });
+      void qc.invalidateQueries({ queryKey: journeyKeys.project(document.projectId) });
+    }
   }
 
   const save = useMutation({

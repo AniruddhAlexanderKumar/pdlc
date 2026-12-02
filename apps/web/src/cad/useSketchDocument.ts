@@ -1,7 +1,10 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {useBlocker} from 'react-router';
 import {solveSketch,startHistory,type CadDetail,type Sketch,type SketchHistory} from '@sv/cad-core';
 import {ApiError,get,put} from '../api/client';
+import { recordsKey } from '../api/journeyRecords';
+import { journeyKeys } from '../api/projectJourney';
 import {contentFingerprint,rebaseHistory} from './sketch-model';
 
 type Draft={baseRevision:number;name:string;source:Sketch};
@@ -9,6 +12,7 @@ type SaveStatus='saved'|'unsaved'|'saving'|'error'|'conflict';
 function readDraft(key:string,id:string):Draft|null {try{const raw=sessionStorage.getItem(key);if(!raw)return null;const d=JSON.parse(raw) as Draft;if(!d||typeof d.name!=='string'||!Number.isInteger(d.baseRevision)||d.source?.id!==id||d.source.revision!==d.baseRevision||!solveSketch(d.source).sketch)return null;return d}catch{return null}}
 /** Single-flight saves; revision conflicts and uncertain network outcomes never overwrite server data. */
 export function useSketchDocument(initial:CadDetail,workspaceId:string,userId:string){
+ const qc = useQueryClient();
  const key=`sv:cad-draft:${userId}:${workspaceId}:${initial.document.id}`;
  const [document,setDocument]=useState(initial.document),[name,setName]=useState(initial.document.name),[history,setHistory]=useState<SketchHistory>(()=>startHistory(initial.source));
  const [baseRevision,setBaseRevision]=useState(initial.document.headRevision),[ack,setAck]=useState(()=>contentFingerprint(initial.document.name,initial.source));
@@ -22,7 +26,13 @@ export function useSketchDocument(initial:CadDetail,workspaceId:string,userId:st
   try{const draft:Draft={baseRevision,name,source:{...history.current,revision:baseRevision}};sessionStorage.setItem(key,JSON.stringify(draft));setStorageWarning(false)}catch{setStorageWarning(true)}
  },[dirty,recovery,key,baseRevision,name,history.current]);
  const removeDraft=useCallback(()=>{try{sessionStorage.removeItem(key)}catch{setStorageWarning(true)}},[key]);
- const finish=useCallback((d:CadDetail)=>{setDocument(d.document);setBaseRevision(d.document.headRevision);setName(d.document.name);setHistory(h=>rebaseHistory(h,d.source));setAck(contentFingerprint(d.document.name,d.source));setStatus('saved');setMessage('');setAttempts(0);removeDraft();},[removeDraft]);
+ const finish=useCallback((d:CadDetail)=>{
+  setDocument(d.document);setBaseRevision(d.document.headRevision);setName(d.document.name);setHistory(h=>rebaseHistory(h,d.source));setAck(contentFingerprint(d.document.name,d.source));setStatus('saved');setMessage('');setAttempts(0);removeDraft();
+  if (d.document.projectId) {
+    void qc.invalidateQueries({ queryKey: recordsKey(d.document.projectId) });
+    void qc.invalidateQueries({ queryKey: journeyKeys.project(d.document.projectId) });
+  }
+ },[removeDraft,qc]);
  const save=useCallback(async()=>{
   const current=live.current;if(saving.current||!initial.document.canEdit||!current.dirty||current.recovery||current.status==='conflict')return;
   const captured:Draft={name:current.name.trim(),baseRevision:current.baseRevision,source:{...current.history.current,revision:current.baseRevision}};

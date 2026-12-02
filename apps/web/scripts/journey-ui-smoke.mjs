@@ -32,23 +32,77 @@ try {
   await page.goto(base);
   const consent = page.getByRole('button', { name: 'Essential only' });
   if (await consent.isVisible()) await consent.click();
-  await page.getByRole('button', { name: 'Create a project', exact: true }).click();
-  await page.getByLabel('Project name').fill('Desk light');
-  await page.getByRole('button', { name: 'Create project', exact: true }).click();
-  await page.getByRole('heading', { name: 'Describe your idea' }).waitFor();
-  const projectId = new URL(page.url()).searchParams.get('project');
-  assert(projectId);
-  const projectPath = `/journeys/projects/${projectId}`;
   const api = async (path, method = 'GET', data) => {
     const result = await page.request.fetch(base + '/api' + path, { method, data, headers: { origin: base } });
     assert(result.ok(), `${method} ${path} ${result.status()} ${await result.text()}`);
     return result.json();
   };
+
+  await page.getByRole('button', { name: 'Create a project', exact: true }).click();
+  const onboarding = page.getByRole('dialog');
+  await onboarding.getByLabel('What are you building?').fill('A standalone reading lamp for students sharing a room.');
+  assert.equal(await onboarding.locator('input, textarea, select').count(), 1);
+  await onboarding.getByRole('button', { name: 'Continue', exact: true }).click();
+  await onboarding.getByLabel('What kind of product is it?').selectOption('physical');
+  await onboarding.getByRole('button', { name: 'Add goals, experience or resources' }).click();
+  await onboarding.getByLabel('What is your estimated budget?').fill('₹3,000');
+  await onboarding.getByRole('button', { name: 'Preview my Journey' }).click();
+  await onboarding.getByRole('heading', { name: 'Review your proposed Journey' }).waitFor();
+  const physicalStages = await onboarding.getByRole('list', { name: 'Proposed stages' }).locator(':scope > li > details > summary').allTextContents();
+  assert.equal(physicalStages.length, 9);
+  assert.equal((await api('/projects')).length, 0);
+  await onboarding.getByLabel('Project name').fill('Adaptive lamp');
+  await onboarding.getByRole('button', { name: 'Approve and create project' }).click();
+  await page.getByRole('heading', { name: /Adaptive lamp/ }).waitFor();
+  const adaptiveId = new URL(page.url()).searchParams.get('project');
+  assert(adaptiveId);
+  const adaptiveJourney = await api(`/journeys/projects/${adaptiveId}`);
+  assert.deepEqual(adaptiveJourney.stages.map(stage => stage.name), physicalStages);
+  const lockedActivity = adaptiveJourney.stages[1].activities[0];
+  const completion = await page.request.patch(base + `/api/journeys/activities/${lockedActivity.id}`, {
+    headers: { origin: base },
+    data: { status: 'completed' }
+  });
+  assert.equal(completion.ok(), false, 'locked activity must not complete via HTTP');
+  const mobileSize = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+  assert(mobileSize[0] <= mobileSize[1], String(mobileSize));
+
+  await page.getByRole('button', { name: 'Journey updates' }).click();
+  await page.getByLabel('Describe the change').fill('We can borrow the equipment, so we have more budget for materials.');
+  await page.getByRole('button', { name: 'Preview impact' }).click();
+  await page.getByText('Journey update ready for review.').waitFor();
+  await page.getByRole('button', { name: 'Approve update' }).click();
+  await page.getByText('Journey update applied.').waitFor();
+  assert.equal((await api(`/journeys/projects/${adaptiveId}/adaptations`)).version, 2);
+
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.goto(base + '/projects?create=1');
+  await onboarding.getByLabel('What are you building?').fill('A web app for students to share reading lists.');
+  await onboarding.getByRole('button', { name: 'Continue', exact: true }).click();
+  assert.equal(await onboarding.getByLabel('What kind of product is it?').inputValue(), 'software');
+  await onboarding.getByRole('button', { name: 'Preview my Journey' }).click();
+  await onboarding.getByRole('heading', { name: 'Review your proposed Journey' }).waitFor();
+  const softwareStages = await onboarding.getByRole('list', { name: 'Proposed stages' }).locator(':scope > li > details > summary').allTextContents();
+  assert.equal(softwareStages.length, 9);
+  assert.notDeepEqual(softwareStages, physicalStages);
+  assert.equal((await api('/projects')).length, 1, 'a preview must not create a project');
+
+  // Keep exercising the existing lifecycle and CAD behavior on a legacy journey.
+  const legacy = await api('/projects', 'POST', { name: 'Desk light', key: 'DESKLIGHT', template: 'hardware' });
+  const projectId = legacy.id;
+  const projectPath = `/journeys/projects/${projectId}`;
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.goto(base + `/?project=${projectId}`);
+  await page.getByRole('heading', { name: 'Describe your idea' }).waitFor();
   const nav = page.getByRole('navigation', { name: 'Main', exact: true });
   assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Journey','Design Studio','AI Assistant']);
   await page.getByRole('link', { name: 'Ask AI', exact: true }).click();
   await page.getByRole('heading', { name: 'AI Assistant', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Summarise this journey', exact: true }).click();
+  const [answer] = await Promise.all([
+    page.waitForResponse(response => /\/assistant\/conversations\/[^/]+\/messages$/.test(response.url())),
+    page.getByRole('button', { name: 'Summarise this journey', exact: true }).click()
+  ]);
+  assert.equal(answer.status(), 201, await answer.text());
   await page.getByRole('heading', { name: 'Journey progress · 0%', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Show conversations', exact: true }).click();
   await page.getByRole('button', { name: 'Summarise this journey', exact: true }).waitFor();
@@ -84,7 +138,11 @@ try {
   const checklist = async (title, text) => {
     const row = await open(title);
     await row.getByLabel('Requirement', { exact: true }).fill(text);
-    await row.getByRole('button', { name: 'Add requirement' }).click();
+    const [saved] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith(projectPath + '/records') && response.request().method() === 'POST'),
+      row.getByRole('button', { name: 'Add requirement' }).click()
+    ]);
+    assert.equal(saved.status(), 201, await saved.text());
     await row.getByLabel(`Status for ${text}`).selectOption('Done');
     await done(row);
   };

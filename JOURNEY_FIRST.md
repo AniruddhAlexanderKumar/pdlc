@@ -1,169 +1,70 @@
-# Journey-first Product Model
+# Project Journey
 
-The authenticated workspace opens on **Journey**. The primary navigation uses a horizontal switcher with three destinations.
+**Journey** opens on the selected project. **AI Assistant** and **Design Studio** use that project and can open from a specific step.
 
-| Destination | Route | Role |
+| Destination | Route | What you can do |
 |---|---|---|
-| Journey | `/` | Shows the current project, its next step, completion progress and earlier work. Step tools save notes, requirements, files, parts, tests, reviews, changes and releases. |
-| Design Studio | `/designs` | Lists the selected project's designs, creates editable 3D models and diagrams, and links the work to Journey steps. CADit STL exports and existing files can be saved as versions on that step. |
-| AI Assistant | `/assistant` | Ask project questions, open past conversations, and review suggested changes. |
+| Journey | `/` | Review the recommended step, see readiness checks, and open work, evidence, discussion and review in context. |
+| AI Assistant | `/assistant` | Get guidance and draft a task, requirement or document. Open a draft in Journey updates to review and submit it. |
+| Design Studio | `/designs` | Create, revise and link designs, attach files, and return to the same Journey step. |
 
-Journey and Design Studio share a project switcher. The assistant uses the selected project for new conversations. Historical stage settings, tasks and records are under **Project history and step details**. Direct links to older tools continue to resolve; account settings and workspace tools remain available from the workspace menu.
+## Start a project
 
-## 2. The per-project Journey
+Choose **New project** and describe what you’re building. Confirm the product category and answer the questions that are relevant to you. You can leave unknown answers blank. Review the proposed stage names and work, edit the project name if needed and select **Approve and create project**.
 
-### 2.1 Model
+The built-in templates cover physical consumer products, software, electronics and IoT, mechanical products, research and education, and other or hybrid projects. They use nine lifecycle stages from discovery to improvement, with category-specific names, tasks and evidence. Onboarding uses the starting stage, audience, budget, resources, goals and experience where supplied. The server validates the whole plan, including the dependency order. The optional model can suggest a project name, stage descriptions and explanations. The template defines dependencies and completion rules.
 
-Each workspace project owns **one independent Journey** (`journey_stages`, `journey_activities`,
-`journey_activity_dependencies`, `journey_artifact_links` in migration
-`apps/server/src/db/migrations/037_journey_first.ts`):
+The API stores each preview for 24 hours under its originating user and workspace. Creating the project consumes that preview and inserts the project, stages, activities and dependencies in one transaction. Existing projects retain their Journey and saved work. Existing clients can still create projects with the earlier templates.
 
-- **Stages** — an ordered lifecycle path (e.g. hardware: Discover & Define → … → Launch & Operate).
-  Stages come from a template when the project is created and can be extended with custom stages
-  (`POST /journeys/projects/:id/stages`).
-- **Activities** — the work inside a stage, kinds: `requirement`, `design`, `research`, `analysis`,
-  `prototype`, `test`, `manufacture`, `build`, `decision`, `review`, `approval`, `risk`,
-  `milestone`, `deliverable`, `learning`, `other`. Each has status
-  (`todo | in_progress | blocked | completed`), optional blocker reason, assignee, due date,
-  review state (`none | pending | approved | changes_requested`), progress notes and checklist.
-- **Tasks/issues** — issues remain the task system; they now carry `stage_id` so a stage shows its
-  tasks alongside its activities. Issue statuses map to journey units (`Done`/`Completed` count as
-  complete; `Blocked` blocks the stage; `In Progress` is work in flight).
-- **Dependencies** — activities can depend on other activities (`waitingOn`); cycles are rejected.
-- **Artifact links** — activities link to tasks, diagrams, sketches and documents
-  (`journey_artifact_links`); designs accept `journeyActivityId` and CAD documents accept
-  `projectId` + `journeyActivityId`.
-- **Reviews/approvals** — review-kind activities support request → approve/changes workflows;
-  approving completes the activity.
+## Work through the path
 
-### 2.2 Progress is computed from real state
+Open a circular node to see its instructions, effort, expected work and an example. A node can be locked, available, in progress, under review, completed or in need of revision. The top of the page shows the current stage, completion percentage, a recommended step and its blockers. Completed steps stay available to revisit.
 
-`deriveJourneyView` in `packages/shared/src/projectJourney.ts` (unit-tested in
-`projectJourney.test.ts`) computes everything server-side from stored rows — there is no stored
-or fake progress:
+An adaptive step can require a written response, research, a requirement, a budget, a design or prototype, an uploaded file, a test or a decision. The server checks dependencies and evidence before completion. For a step that needs approval, submit the work for review. Owners and admins can approve or request revisions. Optional adaptive steps can be marked not applicable with a reason. Assignees can work on their assigned steps, and workspace owners and admins can manage assignments. Discussion and activity revisions are visible in the milestone workspace.
 
-- A stage's **units** = its activities + its issues.
-- **Percent** = completed units / total units (stage and overall journey).
-- Stage **state**: all units done → `completed`; first not-done stage → `active`
-  (→ `blocked` when it has blocked work); the rest → `upcoming`.
-- Journey **summary**: counts (stages, activities, issues, completed/blocked), `blockers`,
-  `pendingApprovals` (review activities awaiting action), `nextAction` (first actionable activity,
-  skipping blocked/waiting work), and `upcomingMilestones` (next 3 incomplete milestones by due date).
+Journey completion counts applicable activities and stage-linked tasks. Readiness reports saved evidence and open mandatory checks separately. The next-action rules consider dependencies, blockers, priority, reviews and changes requested. The resulting recommendation is derived from current records.
 
-### 2.3 Seeding and backfill
+## Review changes as the project develops
 
-- `POST /api/projects` accepts `template: hardware | software | service | research | general`
-  (recorded on the project as `template`). Creating a project seeds its journey immediately via
-  `ensureProjectJourney` (`apps/server/src/services/journey-first.ts`).
-- **Migration 037 inserts no rows.** Existing projects get their journey lazily on first
-  `GET /journeys/projects/:id` (or first open of the Journey page), using the recommended
-  general-purpose template (or the project's `template` when set). Existing records — products,
-  issues, designs, documents, permissions — are untouched; issues only gain an optional
-  `stage_id` (nullable), and design/CAD documents gain nullable link columns.
-- `requireCurrentMigrations()` fails closed: the migration is registered in
-  `apps/server/src/db/migrate.ts` alongside the rest, so deploys cannot run a schema that is
-  missing the journey tables.
+Open **Journey updates** to report a budget or resource change, requirement edit, new feature, technical problem, customer feedback, market change, failed test or revised goal. Select a saved requirement to preview edits to its title or details. A proposal shows its rationale, affected steps, related work and suggested follow-up. The impact check follows the related step's downstream dependencies and includes linked records and designs.
 
-### 2.4 Isolation and permissions
+A workspace owner or admin applies a proposal after review. Approved updates add a follow-up step and preserve completed work and evidence. Editing a requirement saves earlier versions alongside the approved revision. The proposal records its decision and applied Journey version. A stale proposal needs a fresh review if the Journey or affected work changed before approval.
 
-Every `/api/journeys` handler resolves the target project first and verifies current-workspace
-membership — a foreign workspace gets `404` for reads *and* writes (covered by
-`apps/server/scripts/journey-smoke.mjs`). Journey data never crosses workspace boundaries, and the
-selected project context (`sv-selected-project` in localStorage, mirrored in `?project=`) is scoped
-per workspace.
+## Use evidence and designs
 
-## 3. API surface (`/api/journeys`)
+**Open Design Studio** carries the project and step into the existing studio. Models and diagrams can be created for the step. Saved designs with content or uploaded files can satisfy relevant completion checks. Explicit links in step records capture a design revision. A release captures its reviewed design source, file versions, parts and recorded test results.
 
-Mounted in `apps/server/src/app.ts`; implementation in `apps/server/src/routes/journeys.ts`
-(+ `services/journey-first.ts`). See `ROUTE_AND_API_INVENTORY.md` for the endpoint table.
-Highlights:
+Design Studio supports built-in editable diagrams and basic 3D models, version history and STL exports. The optional CADit iframe uses a real external connection and can attach received STL exports to a step. The built-in editors and file uploads are available if CADit is unavailable. Sketch documents use the existing experimental feature configuration.
 
-- `GET /projects/:projectId` — full journey view (summary + stages with units/issues/activities/
-  dependencies/artifacts).
-- Stages: `POST /projects/:id/stages`, `PATCH /stages/:stageId`.
-- Activities: `POST /projects/:id/activities`, `PATCH|DELETE /activities/:id`.
-- Reviews: `POST /activities/:id/review` with `{action: request|approve|changes, note?}`.
-- Dependencies: `POST /activities/:id/dependencies`, `DELETE …/:dependsOnId`.
-- Links: `POST /activities/:id/link`, `DELETE /activities/:id/link/:type/:artifactId`.
-- `GET /projects/:projectId/members` — assignee options.
+Share a Journey step with `/?project=<id>&step=<id>`, open step-specific AI help at `/assistant?project=<id>&step=<id>`, or open the corresponding Design Studio context at `/designs?project=<id>&step=<id>`.
 
-Related endpoints outside the journey router: `POST /projects` (`template`),
-`POST /projects/:id/issues` (`stageId`), `POST /designs` (`projectId`, `journeyActivityId`),
-`GET /designs?projectId=`, `POST|GET /cad-documents` (`projectId`, `journeyActivityId`).
+## API and persistence
 
-### AI Assistant integration
-
-`apps/server/src/services/assistant-mcp.ts` exposes three MCP tools the assistant can propose and
-execute against the **current** project context only:
-
-- `get_project_journey` — read the journey/summary for the addressed project.
-- `create_journey_activity` — add an activity to a stage.
-- `update_journey_activity` — change status/blocker/due/review fields.
-
-`routes/assistant.ts` injects journey context (template, percent, next action, blockers, pending
-approvals) into the prompt and rewrites project deep links as `/?project=<id>` /
-`/assistant?project=<id>`. The web Assistant page (`apps/web/src/pages/Assistant.tsx`) reads
-`?project`/`?prompt` deep links once on mount, keeps the shared project context in sync, and offers
-journey-first starter prompts ("Summarise this journey", "What should I work on next?", …).
-
-## 4. Frontend map
-
-| Area | Files |
+| Operation | Endpoint |
 |---|---|
-| Journey page | `apps/web/src/pages/Journey.tsx` (header + selector + summary cards + stage path + contextual footer) |
-| Stage detail (in place) | `apps/web/src/components/journey/StageDetail.tsx` — activities, tasks/issues, approvals, blockers, dependencies, linked artifacts, add forms |
-| Project selector / creation | `components/journey/ProjectSelector.tsx`, `components/journey/NewProjectModal.tsx` (key + name + type → recommended lifecycle) |
-| Shared project context | `lib/projectContext.ts` (`sv-selected-project`, workspace-scoped), `lib/useProjectParam.ts` (`?project=` ↔ context), `components/journey/ProjectContextBar.tsx` |
-| API client | `apps/web/src/api/projectJourney.ts` |
-| Journey-aware pages | `pages/Assistant.tsx`, `pages/StudioHome.tsx`, `pages/CadDocuments.tsx`, `pages/CaditStudio.tsx`, `pages/DesignStudio.tsx` |
-| Navigation | `components/Layout.tsx` — `NAV` (3 destinations) + `SECONDARY_NAV` (Explore) + New-project buttons |
+| Preview a plan | `POST /api/projects/journey-preview` |
+| Activate the approved preview | `POST /api/projects` with `proposalId` |
+| Read a project Journey and its summary | `GET /api/journeys/projects/:projectId` |
+| Update or review a step | `PATCH /api/journeys/activities/:id` or `POST /api/journeys/activities/:id/review` |
+| Mark an optional step not applicable or comment | `POST /api/journeys/activities/:id/skip` or `POST /api/journeys/activities/:id/comments` |
+| Read or save step records | `GET` or `POST /api/journeys/projects/:projectId/records` |
+| Propose an edit or read requirement revisions | `PATCH /api/journeys/projects/:projectId/records/:recordId` or `GET …/:recordId/revisions` |
+| List, propose or decide a Journey change | `GET` or `POST /api/journeys/projects/:projectId/adaptations`, `POST …/:proposalId/approve` or `POST …/:proposalId/reject` |
 
-Deep-link contract: `/?project=<id>` is the shareable Journey URL; `/assistant?project=&prompt=`
-deep-links into a conversation; Design Studio pages use `?project=`/`?projectId=` and keep the same
-context. All three stay in sync through `sv-selected-project`.
+The active stack is React/Vite, Express and PostgreSQL through Kysely. The schema and templates live in `packages/shared/src/adaptiveJourney*.ts`. The server services in `apps/server/src/services` generate and activate the approved plan, load the view, enforce progression, and store adaptation snapshots. Changes to the same project's evidence and Journey are serialized under a project-row lock. The API authorizes the project in the caller's current workspace and verifies project ownership of referenced steps, records and designs. Collaboration uses the workspace's existing membership and role model.
 
-## 5. Verification performed
+The additive Kysely migrations are `040_adaptive_journey` for the profile, step policies and onboarding previews, `041_journey_progression` for skip reasons, required dependencies, activity history and new evidence types, and `042_journey_adaptations` for versioned proposals and requirement revisions. See [deployment instructions](DEPLOYMENT.md#deploying-the-solution-velocity-workspace).
 
-- `npm run typecheck` (root, all workspaces) — pass.
-- `npm test` (root, all workspaces) — pass, including the new shared journey tests
-  (`packages/shared/src/projectJourney.test.ts`, 6 cases) and the existing web/server suites.
-- `npm run build` — pass (Vite web bundle + server bundle).
-- Migrations: `npm run migrate` applies `037_journey_first` on a fresh PostgreSQL and on a copy of
-  an existing database (`founders_boundary_test`), no data loss.
-- API smoke: `npm run journey-smoke --workspace @sv/server` — 35 checks covering seeding,
-  progress-from-state, tasks, approvals, blockers, dependencies, custom stages, artifact links,
-  design filtering and cross-workspace isolation.
-- Browser smoke: `node apps/web/scripts/journey-ui-smoke.mjs` — journey landing, exactly three
-  primary destinations, stage detail, project switching and creation, mobile layout without
-  horizontal overflow (screenshots in `.data/screenshots/`).
-- Regression smokes re-run against the branch: `design-studio`, `founders-boundary`,
-  `studio-home-integration`, `studio-home-browser`, `cadit-browser`, `design-autosave-integration`,
-  `project-workflow` — all pass.
+## Local verification
 
-## 6. Acceptance criteria mapping
+Use a disposable PostgreSQL database and local API/web processes as described in the README.
 
-| Criterion | Where satisfied |
-|---|---|
-| Exactly 3 primary destinations | `Layout.tsx` `NAV` = Journey / AI Assistant / Design Studio; asserted by `journey-ui-smoke` |
-| Journey is the default landing page | `/` → `JourneyPage` in `main.tsx`; post-login redirect → `/` |
-| Project selector + creation at top of Journey | `JourneyHeader` (`ProjectSelector`, `New project`) |
-| One Journey per project, independent | `journey_*` tables keyed by `project_id`; lazy per-project seeding |
-| Progress from actual states | `deriveJourneyView` (shared, unit-tested) — no stored/fake percentages |
-| Multi-project switching without leakage | workspace-scoped handlers + `sv-selected-project` context + 404 isolation smoke |
-| Artifacts linked to project & Journey | `stage_id` on issues, `journeyActivityId` on designs/CAD docs, artifact links |
-| AI Assistant project-context-aware | journey context in prompt, MCP tools, deep links, journey chip/starters |
-| Design Studio project-linked | context bars, `?projectId=` filters, create-under-project |
-| Existing data/functionality preserved | nullable columns only, no drops, secondary nav keeps every old destination |
-| Safe migrations | registered in `migrate.ts`, `requireCurrentMigrations` fails closed, verified up/down-free apply |
-| Responsive desktop + mobile | mobile bottom nav with the same 3 destinations; overflow-checked in smoke |
+```bash
+npm run typecheck
+npm test
+npm run build
+npm run journey-smoke --workspace @sv/server
+node apps/web/scripts/journey-ui-smoke.mjs
+```
 
-
-## Step records and releases
-
-Migration `038_journey_records` adds step records, append-only file versions and a nullable skip timestamp. It leaves the existing Journey rows and designs in place. The UI labels seeded steps in plain language without renaming the stored records. The project path presents one unfinished stage at a time and completed steps stay openable. The skip endpoint is restricted to the optional hardware and software risk steps.
-
-`/api/journeys/projects/:projectId/records` provides the step records and available designs. A stage can reference a design already linked to another stage through its step without copying the design. Files are read by version ID. The release preview shows the current design and file versions with the parts and tests. Saving checks that the preview still matches and captures the design source, exact file version IDs and copies of the parts and tests. The saved release can be downloaded as JSON and its files opened from Journey.
-
-Run the browser workflow against a disposable local stack with `CHROMIUM_PATH=/usr/bin/chromium node apps/web/scripts/journey-ui-smoke.mjs`. The browser exercises a mobile viewport, file fallback, project isolation and release history.
-
-Create a 3D model in Design Studio by choosing a box, cylinder or triangular prism and entering dimensions in millimetres. The model remains editable in the project. Each saved version can be restored or downloaded as STL. A saved release links to the STL for the captured model version. The built-in editor stays available when the optional CADit editor cannot connect.
+The browser script accepts a local Chromium executable through `CHROMIUM_PATH`. It covers onboarding and the Journey on desktop and narrow viewports. See [AI provider configuration](AI_ASSISTANT.md) and [CADit setup and verification scope](docs/cadit-design-studio.md).

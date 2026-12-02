@@ -7,6 +7,7 @@ import { db, type Db } from '../db/index.js';
 import { badRequest, conflict, forbidden, notFound, parse, route, shortText, uuid } from '../lib/http.js';
 import { makeModelStl } from '@sv/cad-core';
 import { diagramSourceSchema, modelSourceSchema } from '../services/design-validation.js';
+import { invalidateJourneyReview, lockJourneyProject } from '../services/journey-progression.js';
 import { param } from './util.js';
 
 export const designsRouter = Router();
@@ -19,6 +20,13 @@ async function getDocument(executor:Db, a:AuthContext, id:string, lock=false) {
     FROM design_documents d LEFT JOIN users u ON u.id=d.owner_id WHERE d.id=${id}::uuid AND d.workspace_id=${a.workspaceId}::uuid ${lock ? sql`FOR UPDATE OF d` : sql``}`.execute(executor);
   if (!result.rows[0]) throw notFound('Design');
   return result.rows[0];
+}
+async function lockDocument(executor: Db, actor: AuthContext, id: string) {
+  const context = await getDocument(executor, actor, id);
+  if (context.project_id) await lockJourneyProject(executor, actor.workspaceId, context.project_id);
+  const row = await getDocument(executor, actor, id, true);
+  if (row.project_id !== context.project_id) throw conflict('This design was linked to a project. Refresh before saving.');
+  return row;
 }
 async function detail(executor:Db, a:AuthContext, row:Row):Promise<DesignDetail<DiagramSource | ModelSource>> {
   const revision=await sql<{source:DiagramSource | ModelSource}>`SELECT source FROM design_revisions WHERE document_id=${row.id}::uuid AND revision=${row.head_revision}`.execute(executor);
@@ -54,6 +62,7 @@ designsRouter.post('/',route(async(req,res)=>{
    if(projectId&&projectId!==r.rows[0].project_id)throw badRequest('Journey activity belongs to a different project');
    projectId=r.rows[0].project_id;
   }
+  if (projectId) await lockJourneyProject(trx, a.workspaceId, projectId);
   const inserted=await sql<{id:string}>`INSERT INTO design_documents(workspace_id,owner_id,project_id,product_id,journey_activity_id,title,kind) VALUES(${a.workspaceId}::uuid,${a.userId}::uuid,${projectId}::uuid,${b.productId}::uuid,${b.journeyActivityId}::uuid,${b.title},${b.kind}) RETURNING id`.execute(trx);
   const id=inserted.rows[0].id;
   const initial = b.kind === 'model'
@@ -72,10 +81,11 @@ designsRouter.get('/:id/revisions',route(async(req,res)=>{
 designsRouter.put('/:id',route(async(req,res)=>{
  const a=auth(req),id=parse(uuid,param(req,'id')),b=parse(saveInput,req.body);
  const out=await db.transaction().execute(async trx=>{
-  const row=await getDocument(trx,a,id,true);assertEdit(row,a);if(row.head_revision!==b.expectedRevision)throw conflict('This design changed in another session. Your unsaved changes are still in this tab; copy them before reloading.');
+  const row=await lockDocument(trx,a,id);assertEdit(row,a);if(row.head_revision!==b.expectedRevision)throw conflict('This design changed in another session. Your unsaved changes are still in this tab; copy them before reloading.');
   const next=row.head_revision+1;
   await sql`INSERT INTO design_revisions(document_id,revision,source,author_id,summary) VALUES(${id}::uuid,${next},${JSON.stringify(readSource(row.kind,b.source))}::jsonb,${a.userId}::uuid,${b.summary})`.execute(trx);
   await sql`UPDATE design_documents SET head_revision=${next},updated_at=now() WHERE id=${id}::uuid`.execute(trx);
+  if (row.project_id && row.journey_activity_id) await invalidateJourneyReview(trx, row.journey_activity_id, row.project_id, a.userId);
   return detail(trx,a,await getDocument(trx,a,id));
  });res.json(out);
 }));
@@ -83,11 +93,12 @@ designsRouter.post('/:id/revisions/:revision/restore',route(async(req,res)=>{
  const a=auth(req),id=parse(uuid,param(req,'id')), revision=parse(z.coerce.number().int().positive(),param(req,'revision'));
  const b=parse(z.object({expectedRevision:z.number().int().positive()}).strict(),req.body);
  const out=await db.transaction().execute(async trx=>{
-  const row=await getDocument(trx,a,id,true);assertEdit(row,a);if(row.head_revision!==b.expectedRevision)throw conflict('This design changed in another session. Reload before restoring.');
+  const row=await lockDocument(trx,a,id);assertEdit(row,a);if(row.head_revision!==b.expectedRevision)throw conflict('This design changed in another session. Reload before restoring.');
   const old=await sql<{source:unknown}>`SELECT source FROM design_revisions WHERE document_id=${id}::uuid AND revision=${revision}`.execute(trx);if(!old.rows[0])throw notFound('Revision');
   const source=readSource(row.kind,old.rows[0].source),next=row.head_revision+1;
   await sql`INSERT INTO design_revisions(document_id,revision,source,author_id,summary) VALUES(${id}::uuid,${next},${JSON.stringify(source)}::jsonb,${a.userId}::uuid,${`Restored revision ${revision}`})`.execute(trx);
   await sql`UPDATE design_documents SET head_revision=${next},updated_at=now() WHERE id=${id}::uuid`.execute(trx);
+  if (row.project_id && row.journey_activity_id) await invalidateJourneyReview(trx, row.journey_activity_id, row.project_id, a.userId);
   return detail(trx,a,await getDocument(trx,a,id));
  });res.json(out);
 }));

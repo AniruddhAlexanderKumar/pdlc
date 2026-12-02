@@ -3,10 +3,12 @@ import { Router, raw } from 'express';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { auth } from '../auth/session.js';
-import { db } from '../db/index.js';
+import { db, type Db } from '../db/index.js';
 import { badRequest, notFound, parse, route, shortText, uuid } from '../lib/http.js';
 import { requireActivityOfProject, requireProject } from '../services/journey-first.js';
 import { journeyReleaseContents, listJourneyDesigns, listJourneyRecords } from '../services/journey-records.js';
+import { appendJourneyRevision, assertCanDoJourneyWork, invalidateJourneyReview, lockJourneyProject, requireJourneyAvailable } from '../services/journey-progression.js';
+import type { AuthContext } from '../auth/session.js';
 import { param } from './util.js';
 
 export const journeyRecordsRouter = Router();
@@ -15,10 +17,11 @@ const label = shortText(200).min(1);
 const details = shortText(4000);
 const recordInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('note'), text: details.min(1) }),
-  z.object({ kind: z.literal('requirement'), label, state: z.enum(['To do','In progress','Done']) }),
+  z.object({ kind: z.literal('requirement'), label, text: details.optional(), state: z.enum(['To do','In progress','Done']) }),
   z.object({ kind: z.literal('part'), label, quantity: z.number().positive().max(1e9), text: details }),
-  z.object({ kind: z.literal('test'), label, text: details.min(1), fix: details, fixed: z.boolean() }),
+  z.object({ kind: z.literal('test'), label, text: details.min(1), fix: details, fixed: z.boolean(), outcome: z.enum(['passed', 'failed', 'inconclusive']).optional() }),
   z.object({ kind: z.literal('change'), label, text: details.min(1) }),
+  z.object({ kind: z.enum(['research', 'budget', 'decision']), label, text: details.min(1) }),
   z.object({ kind: z.enum(['diagram','sketch','model']), designId: uuid }),
 ]);
 
@@ -28,34 +31,63 @@ journeyRecordsRouter.get(base, route(async (req, res) => {
   res.json({ records: await listJourneyRecords(project.id), designs: await listJourneyDesigns(project.id, actor.workspaceId) });
 }));
 
+async function activityForEvidence(trx: Db, actor: AuthContext, projectId: string, activityId: string) {
+  await lockJourneyProject(trx, actor.workspaceId, projectId);
+  const activity = await requireActivityOfProject(activityId, projectId, trx);
+  if (activity.completion_policy) {
+    assertCanDoJourneyWork(actor, activity, true);
+    await requireJourneyAvailable(trx, activity, false);
+  }
+  return activity;
+}
+
 journeyRecordsRouter.post(base, route(async (req, res) => {
   const actor = auth(req);
-  const project = await requireProject(actor.workspaceId, parse(uuid, param(req, 'projectId')));
+  const projectId = parse(uuid, param(req, 'projectId'));
   const { activityId, recordId } = parse(z.object({ activityId: uuid, recordId: uuid.optional() }), req.body);
-  await requireActivityOfProject(activityId, project.id);
   const data = parse(recordInput, req.body);
-  let name = 'Step notes';
-  if ('label' in data) name = data.label;
-  if ('designId' in data) {
-    const design = (await listJourneyDesigns(project.id, actor.workspaceId))
-      .find(item => item.id === data.designId && item.kind === data.kind);
-    if (!design) throw notFound('Design');
-    name = design.id;
-  }
-  if (recordId) {
-    const updated = await sql`
-      UPDATE journey_records SET label=${name}, data=${JSON.stringify(data)}::jsonb, updated_at=now()
-      WHERE id=${recordId}::uuid AND project_id=${project.id}::uuid AND activity_id=${activityId}::uuid AND kind=${data.kind}
-      RETURNING id
-    `.execute(db);
-    if (!updated.rows.length) throw notFound('Record');
-  } else {
-    await sql`
-      INSERT INTO journey_records (project_id, activity_id, kind, label, data)
-      VALUES (${project.id}::uuid,${activityId}::uuid,${data.kind},${name},${JSON.stringify(data)}::jsonb)
-      ON CONFLICT (activity_id, kind, label) DO UPDATE SET data=excluded.data, updated_at=now()
-    `.execute(db);
-  }
+  await db.transaction().execute(async trx => {
+    const activity = await activityForEvidence(trx, actor, projectId, activityId);
+    let name = 'label' in data ? data.label : 'Step notes';
+    let payload: typeof data | (typeof data & { revision: number }) = data;
+    if ('designId' in data) {
+      const design = (await listJourneyDesigns(projectId, actor.workspaceId, trx))
+        .find(item => item.id === data.designId && item.kind === data.kind);
+      if (!design) throw notFound('Design');
+      name = design.id;
+      payload = { ...data, revision: design.revision };
+    }
+    if (activity.completion_policy && data.kind === 'test' && !data.outcome) {
+      throw badRequest('Record whether the test passed, failed, or is inconclusive.');
+    }
+
+    const key = recordId ? sql`id=${recordId}::uuid` : sql`label=${name}`;
+    const { rows } = await sql<{ id: string; label: string; data: Record<string, unknown> }>`
+      SELECT id, label, data FROM journey_records WHERE ${key}
+      AND project_id=${projectId}::uuid AND activity_id=${activityId}::uuid AND kind=${data.kind}
+    `.execute(trx);
+    const previous = rows[0];
+    if (recordId && !previous) throw notFound('Record');
+    if (data.kind === 'requirement' && previous) {
+      const savedText = typeof previous.data.text === 'string' ? previous.data.text : undefined;
+      if (name !== previous.label || (data.text !== undefined && data.text !== (savedText ?? ''))) {
+        throw badRequest('Use Journey updates to propose a change to this requirement.');
+      }
+      payload = { ...data, text: savedText };
+    }
+    if (previous) {
+      await sql`UPDATE journey_records SET label=${name}, data=${JSON.stringify(payload)}::jsonb, updated_at=now()
+        WHERE id=${previous.id}::uuid`.execute(trx);
+    } else {
+      await sql`INSERT INTO journey_records (project_id, activity_id, kind, label, data)
+        VALUES (${projectId}::uuid,${activityId}::uuid,${data.kind},${name},${JSON.stringify(payload)}::jsonb)`.execute(trx);
+    }
+    await invalidateJourneyReview(trx, activityId, projectId, actor.userId);
+    if (activity.completion_policy) await appendJourneyRevision(trx, {
+      projectId, activityId, actorId: actor.userId, action: 'evidence_saved',
+      detail: `Saved ${data.kind} evidence.`, evidence: { previous: previous ?? null, saved: payload }
+    });
+  });
   res.status(201).json({ ok: true });
 }));
 
@@ -70,9 +102,9 @@ journeyRecordsRouter.post(base + '/release', route(async (req, res) => {
   const actor = auth(req);
   const project = await requireProject(actor.workspaceId, parse(uuid, param(req, 'projectId')));
   const body = parse(z.object({ activityId: uuid, label, snapshot: z.string().length(64) }), req.body);
-  const activity = await requireActivityOfProject(body.activityId, project.id);
-  if (activity.kind !== 'milestone') throw badRequest('Choose a release milestone');
-  await db.transaction().setIsolationLevel('repeatable read').execute(async trx => {
+  await db.transaction().execute(async trx => {
+    const activity = await activityForEvidence(trx, actor, project.id, body.activityId);
+    if (activity.kind !== 'milestone') throw badRequest('Choose a release milestone');
     const waiting = await trx.selectFrom('journey_dependencies as d')
       .innerJoin('journey_activities as a', 'a.id', 'd.depends_on_id')
       .where('d.activity_id', '=', activity.id).where('a.status', '!=', 'completed')
@@ -95,6 +127,7 @@ journeyRecordsRouter.post(base + '/release', route(async (req, res) => {
       ON CONFLICT DO NOTHING RETURNING id
     `.execute(trx);
     if (!inserted.rows.length) throw badRequest('A release with that name already exists on this step');
+    await invalidateJourneyReview(trx, activity.id, project.id, actor.userId);
   });
   res.status(201).json({ ok: true });
 }));
@@ -107,11 +140,12 @@ function stableSnapshot(snapshot: unknown) {
 journeyRecordsRouter.post(base + '/files/:activityId', raw({ type: 'application/octet-stream', limit: '10mb', inflate: false }), route(async (req, res) => {
   const actor = auth(req);
   const project = await requireProject(actor.workspaceId, parse(uuid, param(req, 'projectId')));
-  const activity = await requireActivityOfProject(parse(uuid, param(req, 'activityId')), project.id);
+  const activityId = parse(uuid, param(req, 'activityId'));
   const query = parse(z.object({ filename: label, recordId: uuid.optional() }), req.query);
   if (/[\x00-\x1f\x7f]/.test(query.filename)) throw badRequest('Choose a file with a valid name');
   if (!Buffer.isBuffer(req.body) || !req.body.length) throw badRequest('Choose a non-empty file');
   await db.transaction().execute(async trx => {
+    const activity = await activityForEvidence(trx, actor, project.id, activityId);
     const record = query.recordId
       ? await sql<{ id: string }>`SELECT id FROM journey_records WHERE id=${query.recordId}::uuid
           AND project_id=${project.id}::uuid AND activity_id=${activity.id}::uuid AND kind='file' FOR UPDATE`.execute(trx)
@@ -119,8 +153,13 @@ journeyRecordsRouter.post(base + '/files/:activityId', raw({ type: 'application/
           VALUES (${project.id}::uuid,${activity.id}::uuid,'file',${query.filename})
           ON CONFLICT (activity_id,kind,label) DO UPDATE SET updated_at=now() RETURNING id`.execute(trx);
     if (!record.rows[0]) throw notFound('File');
-    await sql`INSERT INTO journey_file_versions (record_id,filename,bytes)
-      VALUES (${record.rows[0].id}::uuid,${query.filename},${req.body})`.execute(trx);
+    const saved = await sql<{ id: string }>`INSERT INTO journey_file_versions (record_id,filename,bytes)
+      VALUES (${record.rows[0].id}::uuid,${query.filename},${req.body}) RETURNING id`.execute(trx);
+    await invalidateJourneyReview(trx, activity.id, project.id, actor.userId);
+    if (activity.completion_policy) await appendJourneyRevision(trx, {
+      projectId: project.id, activityId, actorId: actor.userId, action: 'evidence_saved',
+      detail: `Uploaded ${query.filename}.`, evidence: { versionId: saved.rows[0].id }
+    });
   });
   res.status(201).json({ ok: true });
 }));

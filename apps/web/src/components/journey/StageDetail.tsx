@@ -30,6 +30,7 @@ import {
   type Project
 } from '@sv/shared';
 import { get, patch, post } from '../../api/client';
+import { useSession } from '../../api/hooks';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   useActivityDependency,
@@ -88,13 +89,19 @@ export function StageDetail({
   projectId,
   projectKey,
   stage,
-  allActivities
+  allActivities,
+  adaptive,
+  onStep
 }: {
   projectId: string;
   projectKey: string;
   stage: JourneyStageView;
   allActivities: JourneyActivity[];
+  adaptive: boolean;
+  onStep: (id: string) => void;
 }) {
+  const me = useSession();
+  const canConfigure = !adaptive || me.workspace.role !== 'member';
   const toast = useToast();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -204,6 +211,9 @@ export function StageDetail({
           {stage.activities.map((activity) => {
             const Icon = KIND_ICONS[activity.kind] ?? ClipboardList;
             const ready = activity.waitingOn.length === 0;
+            const guided = Boolean(activity.completionPolicy);
+            const canEdit = canConfigure || !activity.assigneeId || activity.assigneeId === me.user.id;
+            const canDelete = !guided && (!adaptive || !activity.history?.length);
             return (
               <li key={activity.id} className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/60">
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -247,22 +257,23 @@ export function StageDetail({
 
                 {/* Controls */}
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                  {activity.status === 'not_started' && (
+                  {guided && <Button size="sm" variant="secondary" onClick={() => onStep(activity.id)}>Open step workspace</Button>}
+                  {!guided && canEdit && activity.status === 'not_started' && (
                     <Button size="sm" variant="secondary" icon={<Play className="h-3.5 w-3.5" />} disabled={!ready || updateActivity.isPending} onClick={() => mutateActivity(activity.id, { status: 'in_progress' }, 'Started')}>
                       Start
                     </Button>
                   )}
-                  {activity.status !== 'completed' && (
+                  {!guided && canEdit && ready && activity.status !== 'completed' && activity.status !== 'blocked' && (
                     <Button size="sm" variant="secondary" icon={<CheckCircle2 className="h-3.5 w-3.5" />} disabled={updateActivity.isPending} onClick={() => mutateActivity(activity.id, { status: 'completed' }, 'Completed')}>
                       Mark complete
                     </Button>
                   )}
-                  {activity.status === 'completed' && (
+                  {canEdit && activity.status === 'completed' && (
                     <Button size="sm" variant="secondary" icon={<RotateCcw className="h-3.5 w-3.5" />} disabled={updateActivity.isPending} onClick={() => mutateActivity(activity.id, { status: 'not_started' })}>
                       Reopen
                     </Button>
                   )}
-                  {activity.status !== 'blocked' && activity.status !== 'completed' && (
+                  {canEdit && activity.status !== 'blocked' && activity.status !== 'completed' && activity.reviewState !== 'pending' && (
                     <Button
                       size="sm"
                       variant="secondary"
@@ -277,17 +288,17 @@ export function StageDetail({
                       Block
                     </Button>
                   )}
-                  {activity.status === 'blocked' && (
+                  {canEdit && activity.status === 'blocked' && (
                     <Button size="sm" variant="secondary" icon={<Play className="h-3.5 w-3.5" />} disabled={updateActivity.isPending} onClick={() => mutateActivity(activity.id, { status: 'not_started', blockedReason: '' }, 'Unblocked')}>
                       Unblock
                     </Button>
                   )}
-                  {activity.reviewState !== 'pending' && activity.reviewState !== 'approved' && activity.status !== 'completed' && (
+                  {!guided && canEdit && activity.reviewState !== 'pending' && activity.reviewState !== 'approved' && activity.status !== 'completed' && (
                     <Button size="sm" variant="secondary" disabled={review.isPending} onClick={() => review.mutate({ activityId: activity.id, action: 'request' }, { onSuccess: () => toast.success('Review requested'), onError: (error) => fail(error, 'Could not request review') })}>
                       Request review
                     </Button>
                   )}
-                  {activity.reviewState === 'pending' && (
+                  {!guided && canConfigure && activity.reviewState === 'pending' && (
                     <>
                       <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ activityId: activity.id, action: 'approve' }, { onSuccess: () => toast.success('Approved'), onError: (error) => fail(error, 'Could not approve') })}>
                         <Check className="mr-1 inline h-3.5 w-3.5" /> Approve
@@ -316,7 +327,7 @@ export function StageDetail({
                       aria-label={`Assign ${activity.title}`}
                       className="h-8 max-w-[9rem] text-xs"
                       value={activity.assigneeId ?? ''}
-                      disabled={updateActivity.isPending}
+                      disabled={!canConfigure || updateActivity.isPending}
                       onChange={(event) => mutateActivity(activity.id, { assigneeId: event.target.value || null })}
                     >
                       <option value="">Unassigned</option>
@@ -334,7 +345,7 @@ export function StageDetail({
                       aria-label={`Due date for ${activity.title}`}
                       className="h-8 w-[8.5rem] text-xs"
                       value={activity.dueAt ? activity.dueAt.slice(0, 10) : ''}
-                      disabled={updateActivity.isPending}
+                      disabled={!canEdit || updateActivity.isPending}
                       onChange={(event) => setDue(activity, event.target.value)}
                     />
                   </label>
@@ -344,7 +355,7 @@ export function StageDetail({
                       aria-label={`Priority for ${activity.title}`}
                       className="h-8 max-w-[6.5rem] text-xs"
                       value={activity.priority}
-                      disabled={updateActivity.isPending}
+                      disabled={!canEdit || updateActivity.isPending}
                       onChange={(event) => mutateActivity(activity.id, { priority: event.target.value })}
                     >
                       {ISSUE_PRIORITIES.map((priority) => (
@@ -354,7 +365,7 @@ export function StageDetail({
                       ))}
                     </Select>
                   </label>
-                  <button
+                  {canConfigure && canDelete && <button
                     type="button"
                     className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40 disabled:opacity-50"
                     disabled={deleteActivity.isPending}
@@ -364,11 +375,11 @@ export function StageDetail({
                     }}
                   >
                     <Trash2 className="h-3.5 w-3.5" /> Delete
-                  </button>
+                  </button>}
                 </div>
 
                 {/* Dependencies */}
-                <div className="mt-2 flex flex-wrap items-center gap-2">
+                {canConfigure && <div className="mt-2 flex flex-wrap items-center gap-2">
                   <label className="flex items-center gap-1.5 text-xs text-zinc-500">
                     <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
                     Depends on
@@ -380,7 +391,7 @@ export function StageDetail({
                     >
                       <option value="">Choose activity…</option>
                       {allActivities
-                        .filter((other) => other.id !== activity.id)
+                        .filter((other) => other.id !== activity.id && !(activity.dependencies ?? activity.waitingOn).some((dependency) => dependency.id === other.id))
                         .map((other) => (
                           <option key={other.id} value={other.id}>
                             {other.title}
@@ -410,8 +421,9 @@ export function StageDetail({
                   {allActivities
                     .filter((other) => other.id !== activity.id)
                     .map((other) => {
-                      const depends = allActivities.find((a) => a.id === activity.id)?.waitingOn.some((w) => w.id === other.id);
-                      return depends ? (
+                      const dependency = (activity.dependencies ?? activity.waitingOn).find((item) => item.id === other.id);
+                      if (dependency?.required) return <span key={other.id} className="text-xs text-zinc-600 dark:text-zinc-400">{other.title} · Required</span>;
+                      return dependency ? (
                         <button
                           key={other.id}
                           type="button"
@@ -428,7 +440,7 @@ export function StageDetail({
                         </button>
                       ) : null;
                     })}
-                </div>
+                </div>}
 
                 {/* Linked Design Studio artefacts */}
                 {(activity.artifacts.length > 0 || artifacts.length > 0) && (
@@ -436,25 +448,25 @@ export function StageDetail({
                     {activity.artifacts.map((artifact) => (
                       <span key={artifact.id} className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] dark:border-zinc-700 dark:bg-zinc-800">
                         <Link2 className="h-3 w-3 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-                        <button type="button" className="font-medium text-blue-700 hover:underline dark:text-blue-300" onClick={() => navigate(artifact.url)}>
+                        <button type="button" className="font-medium text-blue-700 hover:underline dark:text-blue-300" onClick={() => navigate(`${artifact.url}?project=${projectId}&step=${activity.id}`)}>
                           {artifact.title}
                         </button>
-                        <button
+                        {!me.demo && <button
                           type="button"
                           aria-label={`Send ${artifact.title} to AI Assistant`}
                           title="Analyse in AI Assistant"
                           className="text-zinc-400 hover:text-blue-600"
                           onClick={() =>
                             navigate(
-                              `/assistant?prompt=${encodeURIComponent(
+                              `/assistant?project=${projectId}&step=${activity.id}&prompt=${encodeURIComponent(
                                 `Analyse the design "${artifact.title}" (${artifact.type}) in the context of the ${stage.name} stage of project ${projectKey}. What should I check or improve?`
                               )}`
                             )
                           }
                         >
                           <Send className="h-3 w-3" />
-                        </button>
-                        <button
+                        </button>}
+                        {canEdit && <button
                           type="button"
                           aria-label={`Unlink ${artifact.title}`}
                           className="text-zinc-400 hover:text-rose-600"
@@ -465,10 +477,10 @@ export function StageDetail({
                           }}
                         >
                           <X className="h-3 w-3" />
-                        </button>
+                        </button>}
                       </span>
                     ))}
-                    {artifacts.length > 0 && (
+                    {canEdit && artifacts.length > 0 && (
                       <label className="flex items-center gap-1.5 text-xs text-zinc-500">
                         Attach design
                         <Select
@@ -503,7 +515,7 @@ export function StageDetail({
           })}
         </ul>
 
-        <form onSubmit={addActivity} className="mt-3 flex flex-wrap items-end gap-3">
+        {canConfigure && <form onSubmit={addActivity} className="mt-3 flex flex-wrap items-end gap-3">
           <label className="min-w-[12rem] flex-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">
             New activity
             <Input
@@ -528,7 +540,7 @@ export function StageDetail({
           <Button type="submit" size="sm" icon={<Plus className="h-4 w-4" />} loading={createActivity.isPending} disabled={!newTitle.trim()}>
             Add activity
           </Button>
-        </form>
+        </form>}
       </section>
 
       {/* Tasks (project issues) attached to this stage */}

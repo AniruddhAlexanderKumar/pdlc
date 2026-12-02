@@ -1,135 +1,272 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
+import { Sparkles } from 'lucide-react';
 import type { JourneyActivity } from '@sv/shared';
 import { get, post } from '../../api/client';
 import { recordsKey, recordsPath, uploadJourneyFile, useJourneyRecords, type ReleaseContents, type WorkRecord } from '../../api/journeyRecords';
-import { useActivityReview, useUpdateActivity } from '../../api/projectJourney';
+import { journeyKeys, useActivityReview, useUpdateActivity } from '../../api/projectJourney';
+import { useSession } from '../../api/hooks';
 import { Button, Input, Select, Textarea } from '../ui';
 import { stepLabel } from './stepLabels';
 
 const linkStyle = 'font-medium text-blue-700 underline dark:text-blue-300';
 const listStyle = 'space-y-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-700';
 
-export function StepWork({ projectId, activity }: { projectId: string; activity: JourneyActivity }) {
+const writtenTools = ['note', 'research', 'requirement', 'budget', 'part', 'test', 'change', 'decision'];
+const reviewStatusText = {
+  none: 'Send your work to a reviewer when it is ready.',
+  pending: 'Waiting for approval.',
+  approved: 'Approved.',
+  changes_requested: 'Changes requested.'
+};
+
+export function StepWork({ projectId, activity, locked = false }: { projectId: string; activity: JourneyActivity; locked?: boolean }) {
+  const me = useSession();
   const step = stepLabel(activity);
+  const policy = activity.completionPolicy;
   const data = useJourneyRecords(projectId);
   const records = data.data?.records.filter(record => record.activityId === activity.id) ?? [];
   const qc = useQueryClient();
-  const refresh = () => qc.invalidateQueries({ queryKey: recordsKey(projectId) });
+  const refreshJourney = () => qc.invalidateQueries({ queryKey: journeyKeys.project(projectId) });
   const save = useMutation({
     mutationFn: (body: Record<string, unknown>) => post(recordsPath(projectId), { activityId: activity.id, ...body }),
-    onSuccess: refresh
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: recordsKey(projectId) }), refreshJourney()])
   });
   const skip = useMutation({
-    mutationFn: () => post(`/journeys/activities/${activity.id}/skip`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['project-journey', projectId] })
+    mutationFn: (reason?: string) => post(`/journeys/activities/${activity.id}/skip`, reason ? { reason } : undefined),
+    onSuccess: refreshJourney
   });
   const status = useUpdateActivity(projectId);
   const review = useActivityReview(projectId);
   const [reviewNote, setReviewNote] = useState('');
+  const [skipReason, setSkipReason] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
-  const completed = activity.status === 'completed';
-  const hold = !completed && (activity.waitingOn.length > 0 || activity.status === 'blocked');
-  const canFinish = step.tool === 'release'
-    ? records.some(record => record.kind === 'release')
-    : step.tool === 'design'
-      ? activity.artifacts.length > 0 || records.some(record => ['file','diagram','sketch','model'].includes(record.kind))
-      : records.some(record => record.kind === step.tool);
+  const completed = activity.state ? activity.state === 'completed' : activity.status === 'completed';
+  const denied = Boolean(policy && me.workspace.role === 'member' && activity.assigneeId && activity.assigneeId !== me.user.id);
+  const hold = locked || (!completed && (activity.waitingOn.length > 0 || activity.status === 'blocked'));
+  const pendingReview = activity.reviewState === 'pending';
+  const canWrite = !hold && !denied && (!policy || !pendingReview);
+  const reviewRequired = policy?.reviewRequired || step.tool === 'review';
+  const canReview = !policy || me.workspace.role !== 'member';
+  const missingEvidence = activity.missingEvidence ?? [];
+  const canFinish = policy ? missingEvidence.length === 0
+    : step.tool === 'release' ? records.some(record => record.kind === 'release')
+    : step.tool === 'design' ? activity.artifacts.length > 0 || records.some(record => ['file', 'diagram', 'sketch', 'model'].includes(record.kind))
+    : records.some(record => record.kind === step.tool);
+  const needDesign = step.tool === 'design' || step.tool === 'prototype';
+  const filesOpen = needDesign || step.tool === 'file' || step.tool === 'research';
   const changes = records.filter(record => record.kind === 'change');
+  const error = save.error ?? status.error ?? review.error ?? skip.error;
 
-  if (data.isError) return <p role="alert">{data.error.message}</p>;
-  if (!data.data) return <p>Loading step work…</p>;
+  function handleReview(action: 'request' | 'approve' | 'changes') {
+    review.mutate({ activityId: activity.id, action, note: reviewNote }, { onSuccess: () => setReviewNote('') });
+  }
 
-  return <div className="space-y-4 border-t border-zinc-200 p-4 text-sm dark:border-zinc-800">
-    {activity.waitingOn.length > 0 && <p>Finish {activity.waitingOn.map(item => item.title).join(', ')} first.</p>}
-    {activity.status === 'blocked' && <p>{activity.blockedReason || 'Clear the blocker in Project history to continue.'}</p>}
-    {step.tool === 'review' && <div className="space-y-2">
-      <p>{activity.reviewState === 'pending' ? 'Waiting for approval.' : activity.reviewState === 'changes_requested' ? 'Changes requested.' : activity.reviewState === 'approved' ? 'Approved.' : 'Ready when your work is.'}</p>
-      {activity.reviewNote && <p className="whitespace-pre-wrap">{activity.reviewNote}</p>}
-      {!completed && !hold && <>
-        <label className="block">Review notes <Textarea maxLength={1000} value={reviewNote} onChange={event => setReviewNote(event.target.value)} /></label>
-        <div className="flex flex-wrap gap-2">
-          {activity.reviewState === 'pending' ? <>
-            <Button loading={review.isPending} onClick={() => review.mutate({ activityId: activity.id, action: 'approve', note: reviewNote })}>Approve</Button>
-            <Button variant="secondary" disabled={!reviewNote.trim() || review.isPending} onClick={() => review.mutate({ activityId: activity.id, action: 'changes', note: reviewNote })}>Request changes</Button>
-          </> : <Button loading={review.isPending} onClick={() => review.mutate({ activityId: activity.id, action: 'request', note: reviewNote })}>Ask for approval</Button>}
-        </div>
+  return <div className="min-w-0 space-y-5 p-4 text-sm sm:p-5">
+    <StepGuidance activity={activity} />
+    {!me.demo && <Link className="inline-flex min-h-8 items-center gap-1.5 font-medium text-blue-700 underline underline-offset-4 dark:text-blue-300" to={`/assistant?project=${projectId}&step=${activity.id}`}>
+      <Sparkles className="size-4" aria-hidden="true" /> Help me with this
+    </Link>}
+    {activity.waitingOn.length > 0 && <p className="break-words rounded-md bg-zinc-100 p-3 dark:bg-zinc-800">Finish {activity.waitingOn.map(item => item.title).join(', ')} first.</p>}
+    {activity.status === 'blocked' && <p className="break-words rounded-md bg-zinc-100 p-3 dark:bg-zinc-800">{activity.blockedReason || 'Clear the blocker in Project history to continue.'}</p>}
+    {hold && !activity.waitingOn.length && activity.status !== 'blocked' && <p>Finish the current stage to open this step.</p>}
+    {denied && <p>This step is assigned to {activity.assigneeName ?? 'another team member'}.</p>}
+    {activity.skipped && activity.skipReason && <p className="break-words"><strong>Marked not applicable</strong> · {activity.skipReason}</p>}
+    {policy && activity.state === 'available' && canWrite && <Button size="sm" variant="secondary" loading={status.isPending} onClick={() => status.mutate({ activityId: activity.id, status: 'in_progress' })}>Start work</Button>}
+    {needDesign && canWrite && !me.demo && <Link className="inline-flex min-h-10 items-center rounded-md bg-[#16598d] px-4 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500" to={`/designs?project=${projectId}&step=${activity.id}`}>Open Design Studio</Link>}
+    {data.isError ? <div role="alert">
+      <p>{data.error.message}</p>
+      <Button className="mt-2" variant="secondary" size="sm" onClick={() => void data.refetch()}>Retry loading work</Button>
+    </div> : !data.data ? <p role="status">Loading saved work…</p> : <>
+      {step.tool === 'release' && <ReleasePanel projectId={projectId} activityId={activity.id} releases={records.filter(record => record.kind === 'release')} disabled={!canWrite} />}
+      {writtenTools.includes(step.tool) && <div className="space-y-2">
+        {records.filter(record => record.kind === step.tool && (step.tool !== 'note' || !canWrite)).map(record => <div key={record.id} className={listStyle}>
+          <p className="break-words font-semibold">{record.label}</p>
+          {record.kind === 'part' && <p>Quantity {String(record.data.quantity)}</p>}
+          {typeof record.data.text === 'string' && <p className="whitespace-pre-wrap break-words">{record.data.text}</p>}
+          {record.kind === 'requirement' && <Select aria-label={`Status for ${record.label}`} disabled={!canWrite || save.isPending} value={String(record.data.state)} onChange={event => save.mutate({ ...record.data, recordId: record.id, state: event.target.value })}>
+            <option>To do</option><option>In progress</option><option>Done</option>
+          </Select>}
+          {record.kind === 'test' && typeof record.data.outcome === 'string' && <p>Outcome · {testOutcomes[record.data.outcome] ?? record.data.outcome}</p>}
+          {record.kind === 'test' && Boolean(record.data.fix) && <label className="flex items-start gap-2">
+            <input type="checkbox" disabled={!canWrite || save.isPending} checked={Boolean(record.data.fixed)} onChange={event => save.mutate({ ...record.data, recordId: record.id, fixed: event.target.checked })} />
+            <span>{record.data.fixed ? 'Fixed' : 'Open fix'} · {String(record.data.fix)}</span>
+          </label>}
+          {record.kind === 'part' && canWrite && <Button variant="secondary" size="sm" onClick={() => setEditing(editing === record.id ? null : record.id)}>{editing === record.id ? 'Cancel edit' : 'Edit part'}</Button>}
+          {record.kind === 'test' && policy && canWrite && <Button variant="secondary" size="sm" onClick={() => setEditing(editing === record.id ? null : record.id)}>{editing === record.id ? 'Cancel retest' : 'Record a retest'}</Button>}
+          {editing === record.id && canWrite && <RecordForm key={record.id} kind={record.kind} record={record} adaptive={Boolean(policy)} pending={save.isPending} onSave={body => save.mutate(body, { onSuccess: () => setEditing(null) })} />}
+        </div>)}
+        {editing === null && canWrite && <RecordForm kind={step.tool} adaptive={Boolean(policy)} record={records.find(record => record.kind === 'note' && step.tool === 'note')} pending={save.isPending} onSave={(body, done) => save.mutate(body, { onSuccess: done })} />}
+      </div>}
+      <details open={filesOpen || undefined} className={listStyle}>
+        <summary className="cursor-pointer font-semibold">Files and designs</summary>
+        <StepFiles projectId={projectId} activity={activity} disabled={!canWrite} />
+      </details>
+      {step.tool !== 'change' && (changes.length > 0 || (canWrite && !policy)) && <details className={listStyle}>
+        <summary className="cursor-pointer font-semibold">Reviews and changes</summary>
+        {changes.map(record => <p key={record.id} className="break-words"><strong>{record.label}</strong> · {String(record.data.text)}</p>)}
+        {canWrite && !policy && <RecordForm kind="change" pending={save.isPending} onSave={(body, done) => save.mutate(body, { onSuccess: done })} />}
+      </details>}
+      {reviewRequired && <div className="space-y-2">
+        <p className="font-medium">{reviewStatusText[activity.reviewState]}</p>
+        {activity.reviewNote && <p className="whitespace-pre-wrap break-words">{activity.reviewNote}</p>}
+        {!completed && !hold && (pendingReview ? canReview : !denied) && <>
+          <label className="block">Review notes <Textarea maxLength={1000} value={reviewNote} onChange={event => setReviewNote(event.target.value)} /></label>
+          <div className="flex flex-wrap gap-2">
+            {pendingReview ? <>
+              <Button loading={review.isPending} onClick={() => handleReview('approve')}>Approve</Button>
+              <Button variant="secondary" disabled={!reviewNote.trim() || review.isPending} onClick={() => handleReview('changes')}>Request changes</Button>
+            </> : <Button loading={review.isPending} disabled={Boolean(policy && !canFinish) || save.isPending} onClick={() => handleReview('request')}>Ask for approval</Button>}
+          </div>
+        </>}
+      </div>}
+      {!completed && !hold && !denied && <>
+        {missingEvidence.length > 0 && <div className="text-zinc-700 dark:text-zinc-300">
+          <p className="font-medium">Still needed</p>
+          <ul className="list-disc space-y-1 pl-5">
+            {missingEvidence.map(message => <li key={message}>{message}</li>)}
+          </ul>
+        </div>}
+        {!reviewRequired && <div className="flex flex-wrap items-start gap-2">
+          {!canFinish && !policy && !step.optional && <p className="w-full text-xs text-zinc-500">Save your work on this step to mark it done.</p>}
+          <Button disabled={!canFinish || save.isPending || skip.isPending} loading={status.isPending} onClick={() => status.mutate({ activityId: activity.id, status: 'completed' })}>Mark step done</Button>
+        </div>}
+        {step.optional && !pendingReview && (policy ? <details className={listStyle}>
+          <summary className="cursor-pointer font-semibold">Mark as not applicable</summary>
+          <form className="space-y-2" onSubmit={event => { event.preventDefault(); skip.mutate(skipReason.trim()); }}>
+            <label className="block">Why does this step not apply?<Textarea required maxLength={1000} value={skipReason} onChange={event => setSkipReason(event.target.value)} /></label>
+            <Button type="submit" variant="secondary" disabled={!skipReason.trim() || status.isPending || save.isPending} loading={skip.isPending}>Save reason and skip</Button>
+          </form>
+        </details> : <Button variant="secondary" loading={skip.isPending} disabled={status.isPending || save.isPending} onClick={() => skip.mutate(undefined)}>Skip optional step</Button>)}
       </>}
-    </div>}
-    {step.tool === 'design' && <Link className="inline-flex min-h-10 items-center rounded-md bg-[#16598d] px-4 font-semibold text-white" to={`/designs?project=${projectId}&step=${activity.id}`}>Open Design Studio</Link>}
-    {step.tool === 'release' && <ReleasePanel projectId={projectId} activityId={activity.id} releases={records.filter(record => record.kind === 'release')} disabled={hold} />}
-    {step.tool === 'part' && <h3 className="font-semibold">Parts and materials</h3>}
-    {step.tool === 'requirement' && <h3 className="font-semibold">What it needs to do</h3>}
-    {step.tool === 'test' && <h3 className="font-semibold">Tests and fixes</h3>}
-    {['note','requirement','part','test','change'].includes(step.tool) && <>
-      {records.filter(record => record.kind === step.tool && record.kind !== 'note').map(record => <div key={record.id} className={listStyle}>
-        <p className="break-words font-semibold">{record.label}</p>
-        {record.kind === 'part' && <p>Quantity {String(record.data.quantity)}</p>}
-        {typeof record.data.text === 'string' && <p className="whitespace-pre-wrap break-words">{record.data.text}</p>}
-        {record.kind === 'requirement' && <Select aria-label={`Status for ${record.label}`} disabled={save.isPending} value={String(record.data.state)} onChange={event => save.mutate({ ...record.data, recordId: record.id, state: event.target.value })}>
-          <option>To do</option><option>In progress</option><option>Done</option>
-        </Select>}
-        {record.kind === 'test' && Boolean(record.data.fix) && <label className="flex items-start gap-2">
-          <input type="checkbox" disabled={save.isPending} checked={Boolean(record.data.fixed)} onChange={event => save.mutate({ ...record.data, recordId: record.id, fixed: event.target.checked })} />
-          <span>{record.data.fixed ? 'Fixed' : 'Open fix'} · {String(record.data.fix)}</span>
-        </label>}
-        {record.kind === 'part' && <Button variant="secondary" size="sm" onClick={() => setEditing(editing === record.id ? null : record.id)}>{editing === record.id ? 'Cancel edit' : 'Edit part'}</Button>}
-        {editing === record.id && <RecordForm key={record.id} kind="part" record={record} pending={save.isPending} onSave={body => save.mutate(body, { onSuccess: () => setEditing(null) })} />}
-      </div>)}
-      {editing === null && <RecordForm kind={step.tool} record={records.find(record => record.kind === 'note')} pending={save.isPending} onSave={(body, done) => save.mutate(body, { onSuccess: done })} />}
     </>}
-    <details open={step.tool === 'design' ? true : undefined} className={listStyle}>
-      <summary className="cursor-pointer font-semibold">Files and designs</summary>
-      <StepFiles projectId={projectId} activity={activity} />
-    </details>
-    {step.tool !== 'change' && <details className={listStyle}>
-      <summary className="cursor-pointer font-semibold">Reviews and changes</summary>
-      {changes.map(record => <p key={record.id} className="break-words"><strong>{record.label}</strong> · {String(record.data.text)}</p>)}
-      <RecordForm kind="change" pending={save.isPending} onSave={(body, done) => save.mutate(body, { onSuccess: done })} />
-    </details>}
-    {!completed && !hold && step.tool !== 'review' && <div className="flex flex-wrap gap-2">
-      {!canFinish && !step.optional && <p className="w-full text-xs text-zinc-500">Save your work on this step to mark it done.</p>}
-      <Button variant="secondary" disabled={!canFinish || save.isPending || skip.isPending} loading={status.isPending} onClick={() => status.mutate({ activityId: activity.id, status: 'completed' })}>Mark step done</Button>
-      {step.optional && <Button variant="secondary" loading={skip.isPending} disabled={status.isPending || save.isPending} onClick={() => skip.mutate()}>Skip optional step</Button>}
-    </div>}
-    {(save.error || status.error || review.error || skip.error) && <p role="alert">{(save.error || status.error || review.error || skip.error)?.message}</p>}
+    {activity.comments && <TaskDiscussion projectId={projectId} activity={activity} />}
+    {(activity.dependencies?.length || activity.history?.length) ? <details className={listStyle}>
+      <summary className="cursor-pointer font-semibold">Dependencies and revision history</summary>
+      {Boolean(activity.dependencies?.length) && <ul className="space-y-1">
+        {activity.dependencies?.map(dependency => <li key={dependency.id} className="break-words">{dependency.title} · {dependency.status === 'completed' ? 'Done' : 'Still open'}</li>)}
+      </ul>}
+      {Boolean(activity.history?.length) && <ol className="space-y-2">
+        {activity.history?.map((entry, index) => <li key={`${entry.createdAt}-${index}`} className="break-words">
+          <p>{entry.detail}</p>
+          <p className="text-xs text-zinc-500">{entry.actorName ?? 'System'} · <time dateTime={entry.createdAt}>{new Date(entry.createdAt).toLocaleString()}</time></p>
+        </li>)}
+      </ol>}
+    </details> : null}
+    {error && <p role="alert" className="break-words text-rose-700 dark:text-rose-300">{error.message}</p>}
   </div>;
 }
 
-function RecordForm({ kind, record, pending, onSave }: {
-  kind: string; record?: WorkRecord; pending: boolean;
+function StepGuidance({ activity }: { activity: JourneyActivity }) {
+  const policy = activity.completionPolicy;
+  if (!policy) return <p className="break-words">{stepLabel(activity).description}</p>;
+  return <div className="min-w-0 space-y-3 break-words">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600 dark:text-zinc-300">
+      <span>About {policy.effortMinutes} min</span>
+      {activity.assigneeName && <span className="break-words">Assigned to {activity.assigneeName}</span>}
+      {(activity.priority === 'High' || activity.priority === 'Critical') && <span>{activity.priority} priority</span>}
+    </div>
+    <div>
+      <h3 className="font-semibold">What to do</h3>
+      <ol className="mt-1 list-decimal space-y-1 break-words pl-5 text-zinc-700 dark:text-zinc-300">
+        {policy.instructions.map((instruction, index) => <li key={index}>{instruction}</li>)}
+      </ol>
+    </div>
+    <div>
+      <h3 className="font-semibold">To finish this step</h3>
+      <p className="mt-1 break-words text-zinc-700 dark:text-zinc-300">{policy.criteria}</p>
+    </div>
+    <details className={listStyle}>
+      <summary className="cursor-pointer font-semibold">Why it matters and an example</summary>
+      <p className="break-words">{policy.why}</p>
+      <p className="break-words"><strong>Example</strong> · {policy.example}</p>
+    </details>
+  </div>;
+}
+
+function TaskDiscussion({ projectId, activity }: { projectId: string; activity: JourneyActivity }) {
+  const [text, setText] = useState('');
+  const qc = useQueryClient();
+  const add = useMutation({
+    mutationFn: () => post(`/journeys/activities/${activity.id}/comments`, { text: text.trim() }),
+    onSuccess: () => {
+      setText('');
+      return qc.invalidateQueries({ queryKey: journeyKeys.project(projectId) });
+    }
+  });
+  return <details className={listStyle}>
+    <summary className="cursor-pointer font-semibold">Team comments{activity.comments?.length ? ` (${activity.comments.length})` : ''}</summary>
+    {activity.comments?.map(comment => <div key={comment.id} className="space-y-1 break-words border-b border-zinc-200 pb-2 dark:border-zinc-800">
+      <p className="whitespace-pre-wrap">{comment.text}</p>
+      <p className="text-xs text-zinc-500">{comment.authorName ?? 'Team member'} · <time dateTime={comment.createdAt}>{new Date(comment.createdAt).toLocaleString()}</time></p>
+    </div>)}
+    <form className="space-y-2" onSubmit={event => { event.preventDefault(); if (text.trim()) add.mutate(); }}>
+      <label className="block">Comment<Textarea maxLength={1000} required value={text} onChange={event => setText(event.target.value)} /></label>
+      <Button type="submit" size="sm" variant="secondary" disabled={!text.trim()} loading={add.isPending}>Post comment</Button>
+      {add.error && <p role="alert">{add.error.message}</p>}
+    </form>
+  </details>;
+}
+
+const recordLabels: Record<string, { name?: string; details?: string; action: string }> = {
+  note: { details: 'Step notes', action: 'Save notes' },
+  research: { name: 'Source or interview', details: 'What did you learn?', action: 'Save research' },
+  requirement: { name: 'Requirement', action: 'Add requirement' },
+  budget: { name: 'Budget item', details: 'Amount, currency, and what it covers', action: 'Save budget item' },
+  part: { name: 'Part or material name', details: 'Notes (optional)', action: 'Add part' },
+  test: { name: 'What did you test?', details: 'What happened?', action: 'Record test' },
+  change: { name: 'What changed?', details: 'Why did it change?', action: 'Record change' },
+  decision: { name: 'What did you decide?', details: 'Why did you decide this?', action: 'Save decision' }
+};
+const testOutcomes: Record<string, string> = { passed: 'Passed', failed: 'Failed', inconclusive: 'Inconclusive' };
+
+function RecordForm({ kind, record, pending, adaptive, onSave }: {
+  kind: string; record?: WorkRecord; pending: boolean; adaptive?: boolean;
   onSave: (body: Record<string, unknown>, done: () => void) => void;
 }) {
   const [label, setLabel] = useState(record?.label ?? '');
-  const [text, setText] = useState(String(record?.data.text ?? ''));
+  const [text, setText] = useState(kind === 'test' ? '' : String(record?.data.text ?? ''));
   const [quantity, setQuantity] = useState(String(record?.data.quantity ?? 1));
   const [fix, setFix] = useState('');
+  const [outcome, setOutcome] = useState('');
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    onSave({ kind, recordId: record?.id, label, text, quantity: Number(quantity), fix, fixed: false, state: 'To do' }, () => {
-      if (kind !== 'note' && !record) { setLabel(''); setText(''); setQuantity('1'); setFix(''); }
+    onSave({ kind, recordId: record?.id, label, text, quantity: Number(quantity), fix, fixed: false, state: 'To do', ...(outcome ? { outcome } : {}) }, () => {
+      if (kind !== 'note' && !record) {
+        setLabel('');
+        setText('');
+        setQuantity('1');
+        setFix('');
+        setOutcome('');
+      }
     });
   };
-  const name = kind === 'part' ? 'Part or material name' : kind === 'test' ? 'What did you test?' : kind === 'change' ? 'What changed?' : 'Requirement';
-  const details = kind === 'part' ? 'Notes (optional)' : kind === 'test' ? 'What happened?' : kind === 'change' ? 'Why did it change?' : 'Step notes';
-  const action = kind === 'part' ? record ? 'Save part' : 'Add part' : kind === 'test' ? 'Record test' : kind === 'requirement' ? 'Add requirement' : kind === 'change' ? 'Record change' : 'Save notes';
+  const labels = recordLabels[kind];
   return <form onSubmit={submit} className="space-y-2">
-    {kind !== 'note' && <label className="block">{name}<Input required maxLength={200} value={label} onChange={event => setLabel(event.target.value)} /></label>}
+    {labels.name && <label className="block">{labels.name}<Input required maxLength={200} value={label} onChange={event => setLabel(event.target.value)} /></label>}
     {kind === 'part' && <label className="block max-w-32">Quantity<Input required type="number" min="0.000001" max={1e9} step="any" value={quantity} onChange={event => setQuantity(event.target.value)} /></label>}
-    {kind !== 'requirement' && <label className="block">{details}<Textarea required={kind !== 'part'} maxLength={4000} value={text} onChange={event => setText(event.target.value)} /></label>}
+    {labels.details && <label className="block">{labels.details}<Textarea required={kind !== 'part'} maxLength={4000} value={text} onChange={event => setText(event.target.value)} /></label>}
+    {kind === 'test' && adaptive && <label className="block">Outcome<Select required value={outcome} onChange={event => setOutcome(event.target.value)}>
+      <option value="">Choose the outcome</option>
+      {Object.entries(testOutcomes).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+    </Select></label>}
     {kind === 'test' && <label className="block">What needs fixing? (optional)<Input maxLength={4000} value={fix} onChange={event => setFix(event.target.value)} /></label>}
-    <Button type="submit" size="sm" loading={pending}>{action}</Button>
+    <Button type="submit" size="sm" loading={pending}>{kind === 'part' && record ? 'Save part' : kind === 'test' && record ? 'Save retest' : labels.action}</Button>
   </form>;
 }
 
-export function StepFiles({ projectId, activity }: { projectId: string; activity: JourneyActivity }) {
+export function StepFiles({ projectId, activity, disabled }: { projectId: string; activity: JourneyActivity; disabled?: boolean }) {
   const qc = useQueryClient();
   const query = useJourneyRecords(projectId);
   const records = query.data?.records.filter(record => record.activityId === activity.id) ?? [];
+  const refresh = () => Promise.all([
+    qc.invalidateQueries({ queryKey: recordsKey(projectId) }),
+    qc.invalidateQueries({ queryKey: journeyKeys.project(projectId) })
+  ]);
   const upload = useMutation({
     mutationFn: ({ file, recordId }: { file: File; recordId?: string }) => uploadJourneyFile(projectId, activity.id, file, recordId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: recordsKey(projectId) })
+    onSuccess: refresh
   });
   const link = useMutation({
     mutationFn: (id: string) => {
@@ -137,7 +274,7 @@ export function StepFiles({ projectId, activity }: { projectId: string; activity
       if (!design) throw new Error('Choose a design from this project');
       return post(recordsPath(projectId), { activityId: activity.id, kind: design.kind, designId: id });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: recordsKey(projectId) })
+    onSuccess: refresh
   });
   const linkedIds = new Set([...activity.artifacts.map(item => item.id), ...records.filter(record => ['diagram','sketch','model'].includes(record.kind)).map(record => record.label)]);
   const linked = query.data?.designs.filter(item => linkedIds.has(item.id)) ?? [];
@@ -150,19 +287,20 @@ export function StepFiles({ projectId, activity }: { projectId: string; activity
       event.target.value = '';
     }} />
   </label>;
-  return <div className="space-y-3">
+  return <div className="min-w-0 space-y-3 break-words">
     {linked.map(design => <p key={design.id}><Link className={linkStyle} to={designUrl(design.kind, design.id, projectId, activity.id)}>{design.label}</Link> · Version {design.revision}</p>)}
-    {activity.artifacts.filter(item => !linked.some(design => design.id === item.id)).map(item => <p key={item.id}><Link className={linkStyle} to={item.url}>{item.title}</Link></p>)}
+    {activity.artifacts.filter(item => !linked.some(design => design.id === item.id)).map(item => <p key={item.id}><Link className={linkStyle} to={designUrl(item.type, item.id, projectId, activity.id)}>{item.title}</Link></p>)}
     {records.filter(record => record.kind === 'file').map(record => <div key={record.id} className={listStyle}>
       <a className={linkStyle} href={`/api${recordsPath(projectId)}/files/${record.versions[0]?.id}`}>{record.label}</a>
       <details><summary className="cursor-pointer">File versions ({record.versions.length})</summary>
         {record.versions.map((version, index) => <p key={version.id}><a className={linkStyle} href={`/api${recordsPath(projectId)}/files/${version.id}`}>Version {record.versions.length - index} · {version.filename}</a></p>)}
-        {uploadInput('Save a new file version', record.id)}
+        {!disabled && uploadInput('Save a new file version', record.id)}
       </details>
     </div>)}
-    {uploadInput('Attach an existing file')}
-    <p className="text-xs text-zinc-500">Up to 10 MB per file.</p>
-    {available.length > 0 && <label className="block">Link a design
+    {!disabled && <>{uploadInput('Attach an existing file')}
+      <p className="text-xs text-zinc-500">Up to 10 MB per file.</p>
+    </>}
+    {!disabled && available.length > 0 && <label className="block">Link a design
       <Select value="" disabled={link.isPending} onChange={event => event.target.value && link.mutate(event.target.value)}>
         <option value="">Choose a project design</option>
         {available.map(design => <option key={design.id} value={design.id}>{design.label}</option>)}

@@ -38,6 +38,7 @@ function CaditStudio() {
   const journey = useProjectJourney(projectId);
   const activities = journey.data?.stages.flatMap(stage => stage.activities) ?? [];
   const step = activities.find(activity => activity.id === params.get('step'))
+    ?? activities.find(activity => stepLabel(activity).tool === 'design' && activity.state !== 'locked')
     ?? activities.find(activity => stepLabel(activity).tool === 'design')
     ?? activities[0];
   const records = useJourneyRecords(projectId);
@@ -62,7 +63,10 @@ function CaditStudio() {
   const saveExport = useMutation({
     mutationFn: ({ projectId, activityId, file }: { projectId: string; activityId: string; file: File }) =>
       uploadJourneyFile(projectId, activityId, file),
-    onSuccess: (_result, variables) => qc.invalidateQueries({ queryKey: recordsKey(variables.projectId) })
+    onSuccess: (_result, variables) => Promise.all([
+      qc.invalidateQueries({ queryKey: recordsKey(variables.projectId) }),
+      qc.invalidateQueries({ queryKey: journeyKeys.project(variables.projectId) })
+    ])
   });
   useEffect(() => {
     if (projectId && projectId !== selected) select(projectId);

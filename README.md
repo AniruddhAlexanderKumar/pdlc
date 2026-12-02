@@ -1,13 +1,12 @@
 # Solution Velocity
 
-A gamified product development lifecycle (PDLC) workspace. Teams move each product through
-**Tell us → Track it → Improve it**:
+Solution Velocity guides students, founders and teams from a product idea to launch and improvement. The workspace opens on **Journey**, with **AI Assistant** and **Design Studio** alongside it.
 
-1. **Tell us**: answer short question decks for each lifecycle stage (Idea → Research → Planning → Design → Prototype → Testing → Launch → Improvement). Answers earn XP, fill the stage quest, and give the insight engine context.
-2. **Track it**: a bill of materials from a shared materials library, labour, packaging and overhead, a selling price, and live unit cost, profit and margin.
-3. **Improve it**: suggestions such as a cheaper supplier quote, a price that hits your target margin, the biggest cost driver, overdue tasks, or "ready for the next stage". Apply one with a click.
+1. **Start a project.** Describe what you’re building, add any useful context and review the proposed Journey before activating it. Physical products, software, electronics, mechanical projects, research and hybrid ideas get different steps.
+2. **Follow the next step.** Open a milestone to see what to do, why it matters and what to save. Attach work, ask for review and see the difference between Journey completion and readiness checks.
+3. **Review changes as you learn.** Preview the impact of a revised requirement, budget or other change. Approved updates add a follow-up step and keep the earlier work in project history.
 
-Gamification is what keeps it simple: XP, levels, per-stage quests, a product health grade (A–D), badges, daily streaks and a team leaderboard.
+Design Studio saves editable diagrams and 3D models with revision history and links them to the relevant step. AI Assistant can explain a step or help draft work for review. The product tools also include question decks, a bill of materials, supplier quotes and costing. See the [Journey guide](JOURNEY_FIRST.md).
 
 ---
 
@@ -31,7 +30,7 @@ apps/
     src/auth/      password hashing, sessions, CSRF origin check
     src/db/        Kysely schema + migrations (run automatically on boot)
     src/routes/    auth, products, materials/suppliers, workspace/team, game
-    src/services/  XP ledger, insight provider (AI seam), sample data
+    src/services/  Journey generation, progression, adaptations, assistant context, product insights
   web/           React app
 packages/
   shared/        domain logic + unit tests
@@ -89,7 +88,7 @@ In a second terminal, start the API and the web app. Migrations apply automatica
 npm run dev
 ```
 
-Open http://localhost:5173 and create an account. The first account can always be created, even when sign-up is turned off. On the empty dashboard, **Explore with sample products** loads a demo workspace.
+Open [the local app](http://localhost:5173) and create an account. Open **Journey** and choose **New project** to review a plan for your idea. The separate product tools retain their existing registration and product onboarding flow.
 
 ### Checks
 
@@ -99,6 +98,7 @@ npm run typecheck
 
 ```bash
 npm test
+npm run build
 ```
 
 The open-registration flow can be exercised against a disposable local server and
@@ -110,10 +110,12 @@ OPEN_REG_TEST_DB=postgres://velocity:velocity@localhost:5433/velocity \
 npm run open-registration-smoke --workspace @sv/server
 ```
 
-The API smoke test needs the dev server running and creates throwaway users:
+The following checks require a running local app and a disposable PostgreSQL database. The browser script uses Playwright Chromium or the executable supplied in `CHROMIUM_PATH`.
 
 ```bash
 npm run smoke --workspace @sv/server
+npm run journey-smoke --workspace @sv/server
+node apps/web/scripts/journey-ui-smoke.mjs
 ```
 
 ---
@@ -168,7 +170,7 @@ Then start it under systemd, pm2 or similar:
 npm start
 ```
 
-The server applies pending migrations on start (with a lock, so several instances can boot at once). To run them separately:
+The server applies pending migrations on start under a database lock. For a separate migration job, run the command below before startup and set `MIGRATIONS_ON_STARTUP=false` on the app. Apply Journey migrations `040` through `042` together with this release. See [deployment details](DEPLOYMENT.md#deploying-the-solution-velocity-workspace).
 
 ```bash
 npm run migrate
@@ -185,7 +187,9 @@ npm run migrate
 | `SESSION_TTL_DAYS`    | `30`                    | Sessions slide forward while in use.                                        |
 | `DATABASE_POOL_MAX`   | `10`                    |                                                                             |
 | `LOG_LEVEL`           | `info`                  | JSON logs to stdout. Cookies and passwords are redacted.                    |
-| `INSIGHTS_PROVIDER`   | `rules`                 | `ai` once an AI provider is implemented (see below).                        |
+| `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | Local model defaults | Optional OpenAI-compatible Journey preview guidance and other model features. The preview uses built-in templates when the provider is unavailable. |
+| `INSIGHTS_PROVIDER`   | `rules`                 | Set to `ai` to enable optional model-written explanations for proposed Journey changes. |
+| `ASSISTANT_AI_ENABLED` | Disabled                | Turn on AI Assistant generation with a configured provider. Saved Journey summaries work with generation disabled. See [AI Assistant setup](AI_ASSISTANT.md). |
 
 ### Operations
 

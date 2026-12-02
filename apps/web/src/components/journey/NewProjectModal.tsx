@@ -1,159 +1,304 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { FolderKanban, Sparkles } from 'lucide-react';
-import { JOURNEY_TEMPLATES, journeyTemplate, type JourneyTemplateId, type Project } from '@sv/shared';
-import { get, post } from '../../api/client';
-import { stageTitles } from './stepLabels';
-import { setSelectedProjectId } from '../../lib/projectContext';
+import {
+  ADAPTIVE_CATEGORIES,
+  ADAPTIVE_CATEGORY_LABELS,
+  ADAPTIVE_LIFECYCLE,
+  inferAdaptiveCategory,
+  type AdaptiveJourneyProposal,
+  type AdaptiveLifecycle,
+  type AdaptiveProfile,
+  type Project
+} from '@sv/shared';
+import { ApiError, get, post } from '../../api/client';
 import { useSession } from '../../api/hooks';
+import { setSelectedProjectId } from '../../lib/projectContext';
 import { Button, Field, Input, Modal, Select, Textarea } from '../ui';
 import { useToast } from '../Toast';
 
-const TYPE_LABELS: Record<JourneyTemplateId, { type: string; blurb: string }> = {
-  hardware: { type: 'Hardware product', blurb: 'Physical product: requirements, design, prototype, validation.' },
-  software: { type: 'Software product', blurb: 'Discovery, design, build, test and release.' },
-  research: { type: 'Research study', blurb: 'Proposal, background, experiments, analysis, report.' },
-  general: { type: 'General project', blurb: 'Flexible initiate, plan, execute, review lifecycle.' }
+type Step = 'idea' | 'context' | 'review';
+type ProfileContext = Omit<AdaptiveProfile, 'idea'>;
+const titles: Record<Step, string> = {
+  idea: 'What are you building?',
+  context: 'Tell us a little about your project',
+  review: 'Review your proposed Journey'
+};
+const developmentStages: Record<AdaptiveLifecycle, string> = {
+  discover: 'I have an idea',
+  validate: 'I’m checking that people need it',
+  plan: 'I’m planning what to build',
+  design: 'I’m working on a design',
+  prototype: 'I’m building an early version',
+  test: 'I’m testing an early version',
+  deliver: 'I’m preparing to make or deploy it',
+  launch: 'I’m getting ready to launch',
+  improve: 'It’s already launched'
 };
 
-/**
- * Create a project from Journey. The chosen project type recommends the
- * lifecycle template; the preview shows the stages that will be created, and
- * every stage stays editable afterwards.
- */
-export function NewProjectModal({ onClose }: { onClose: () => void }) {
+export function NewProjectModal({
+  onClose,
+  onCreated
+}: {
+  onClose: () => void;
+  onCreated?: (project: Project) => void;
+}) {
   const me = useSession();
   const qc = useQueryClient();
   const toast = useToast();
   const navigate = useNavigate();
+  const formId = useId();
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const contextHeading = useRef<HTMLParagraphElement>(null);
+  const ideaInput = useRef<HTMLTextAreaElement>(null);
+  const [step, setStep] = useState<Step>('idea');
+  const [idea, setIdea] = useState('');
+  const [context, setContext] = useState<ProfileContext>({});
+  const [categoryEdited, setCategoryEdited] = useState(false);
   const [name, setName] = useState('');
-  const [keyEdited, setKeyEdited] = useState(false);
-  const [key, setKey] = useState('');
-  const [description, setDescription] = useState('');
-  const [template, setTemplate] = useState<JourneyTemplateId>('hardware');
-  const existing = useQuery({ queryKey: ['projects'], queryFn: () => get<Project[]>('/projects') });
+  const [customKey, setCustomKey] = useState<string | null>(null);
+  const [showDetails, setShowDetails] = useState(false);
+  const [proposal, setProposal] = useState<AdaptiveJourneyProposal | null>(null);
 
-  const create = useMutation({
-    mutationFn: () => post<Project>('/projects', { key, name: name.trim(), description: description.trim(), template }),
-    onSuccess: async (project) => {
-      await qc.invalidateQueries({ queryKey: ['projects'] });
-      setSelectedProjectId(me.workspace.id, project.id);
-      toast.success(`Project ${project.key} created — its Journey is ready`);
-      onClose();
-      navigate(`/?project=${project.id}`);
-    },
-    onError: (error) => toast.error(error instanceof Error ? error.message : 'Could not create project')
+  const existing = useQuery({ queryKey: ['projects'], queryFn: () => get<Project[]>('/projects') });
+  const key = customKey ?? suggestKey(name, existing.data ?? []);
+  const validKey = /^[A-Z][A-Z0-9]{1,9}$/.test(key);
+
+  const preview = useMutation({
+    mutationFn: (_keepName: boolean) => post<AdaptiveJourneyProposal>('/projects/journey-preview', {
+      ...context,
+      idea: idea.trim(),
+      audience: context.audience?.trim() || undefined,
+      objective: context.objective?.trim() || undefined,
+      experience: context.experience?.trim() || undefined,
+      resources: context.resources?.trim() || undefined,
+      budget: context.budget?.trim() || undefined
+    }),
+    onSuccess: (draft, keepName) => {
+      setProposal(draft);
+      if (!keepName) {
+        setName(draft.plan.name);
+        setCustomKey(null);
+      }
+      setStep('review');
+    }
   });
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (name.trim() && key) create.mutate();
-  };
+  const create = useMutation({
+    mutationFn: (proposalId: string) => post<Project>('/projects', { proposalId, name: name.trim(), key }),
+    onSuccess: (project) => {
+      qc.setQueryData<Project[]>(['projects'], (cached) => [
+        project,
+        ...(cached ?? []).filter((item) => item.id !== project.id)
+      ]);
+      void qc.invalidateQueries({ queryKey: ['projects'] });
+      setSelectedProjectId(me.workspace.id, project.id);
+      toast.success(`Project ${project.key} created. Your Journey is ready.`);
+      if (onCreated) onCreated(project);
+      else {
+        onClose();
+        navigate(`/?project=${project.id}`);
+      }
+    }
+  });
 
-  const preview = journeyTemplate(template);
+  const busy = preview.isPending || create.isPending;
+  const close = useCallback(() => {
+    if (!busy) onClose();
+  }, [busy, onClose]);
+
+  useEffect(() => {
+    if (step === 'idea') ideaInput.current?.focus();
+    if (step === 'context') contextHeading.current?.focus();
+    if (step === 'review') reviewHeading.current?.focus();
+  }, [step]);
+
+  function updateContext<K extends keyof ProfileContext>(field: K, value: ProfileContext[K]) {
+    setContext((previous) => ({ ...previous, [field]: value }));
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    if (step === 'idea' && idea.trim()) {
+      if (!categoryEdited) updateContext('category', inferAdaptiveCategory(idea));
+      setStep('context');
+    }
+    if (step === 'context') preview.mutate(false);
+    if (step === 'review' && proposal && name.trim() && validKey && !proposalUnavailable) create.mutate(proposal.proposalId);
+  }
+
+  function goBack() {
+    create.reset();
+    preview.reset();
+    setStep(step === 'review' ? 'context' : 'idea');
+  }
+
+  const proposalUnavailable = create.error instanceof ApiError && create.error.code === 'journey_proposal_unavailable';
+  const error = step === 'idea' ? null : preview.error ?? create.error;
+  const canSubmit = step === 'idea' ? Boolean(idea.trim()) : step === 'review' ? Boolean(name.trim() && validKey && !proposalUnavailable) : true;
+  const label = step === 'idea' ? 'Continue' : step === 'context' ? 'Preview my Journey' : 'Approve and create project';
 
   return (
     <Modal
-      title="New project"
-      subtitle="Every project gets its own Journey. Pick the type that fits — we'll set up a suggested lifecycle."
-      onClose={onClose}
-      size="lg"
+      title={titles[step]}
+      onClose={close}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
+          <Button variant="secondary" onClick={step === 'idea' ? close : goBack} disabled={busy}>
+            {step === 'idea' ? 'Cancel' : 'Back'}
           </Button>
-          <Button onClick={submit} loading={create.isPending} disabled={!name.trim() || !key} icon={<Sparkles className="h-4 w-4" />}>
-            Create project
-          </Button>
+          {proposalUnavailable
+            ? <Button onClick={() => preview.mutate(true, { onSuccess: () => create.reset() })} loading={preview.isPending}>Refresh proposal</Button>
+            : <Button type="submit" form={formId} loading={busy} disabled={!canSubmit}>{label}</Button>}
         </>
       }
     >
-      <form onSubmit={submit} className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Project name" htmlFor="new-project-name">
-            <Input
-              id="new-project-name"
-              required
-              maxLength={120}
-              value={name}
-              onChange={(event) => {
-                const value = event.target.value;
-                setName(value);
-                if (!keyEdited) {
-                  let candidate = value
-                    .toUpperCase()
-                    .replace(/[^A-Z0-9]/g, '')
-                    .replace(/^[^A-Z]+/, '')
-                    .slice(0, 8);
-                  if (candidate.length === 1) candidate += 'X';
-                  if (!candidate) candidate = 'PR';
-                  const used = new Set(existing.data?.map((p) => p.key) ?? []);
-                  let base = candidate;
-                  let n = 2;
-                  while (used.has(candidate) && n < 100) candidate = `${base.slice(0, 8)}${n++}`;
-                  setKey(candidate);
-                }
-              }}
-              placeholder="e.g. Solar water purifier"
-            />
-          </Field>
-          <Field label="Project key" htmlFor="new-project-key" hint="Used for task keys, e.g. PURIF-1.">
-            <Input
-              id="new-project-key"
-              required
-              minLength={2}
-              maxLength={10}
-              pattern="[A-Za-z][A-Za-z0-9]{1,9}"
-              value={key}
-              onChange={(event) => {
-                setKeyEdited(true);
-                setKey(event.target.value.toUpperCase());
-              }}
-              placeholder="PURIF"
-              autoCapitalize="characters"
-            />
-          </Field>
-        </div>
-        <Field label="Description" htmlFor="new-project-description">
+      <form id={formId} onSubmit={submit} className="space-y-4" aria-busy={busy}>
+        {step === 'idea' && (
           <Textarea
-            id="new-project-description"
-            rows={2}
+            ref={ideaInput}
+            aria-label={titles.idea}
             maxLength={2000}
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            placeholder="What is this project working toward?"
+            rows={4}
+            value={idea}
+            onChange={(event) => setIdea(event.target.value)}
+            placeholder="For example, I’m building a reading light for students who share a room."
           />
-        </Field>
-        <Field label="Project type" htmlFor="new-project-type" hint="This picks a starting path for your project.">
-          <Select id="new-project-type" value={template} onChange={(event) => setTemplate(event.target.value as JourneyTemplateId)}>
-            {JOURNEY_TEMPLATES.map((id) => (
-              <option key={id} value={id}>
-                {TYPE_LABELS[id].type}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">{TYPE_LABELS[template].blurb}</p>
-        <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-4 dark:border-blue-900/60 dark:bg-blue-950/40">
-          <p className="flex items-center gap-2 text-sm font-semibold text-blue-900 dark:text-blue-200">
-            <FolderKanban className="h-4 w-4" aria-hidden="true" />
-            Your starting path
-          </p>
-          <p className="mt-1 text-xs text-blue-800 dark:text-blue-300">{preview.description}</p>
-          <ol className="mt-3 flex flex-wrap gap-1.5">
-            {preview.stages.map((stage, index) => (
-              <li
-                key={stageTitles[stage.name] ?? stage.name}
-                className="rounded-full border border-blue-200 bg-white px-2.5 py-1 text-xs font-medium text-blue-900 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-100"
+        )}
+
+        {step === 'context' && (
+          <>
+            <p ref={contextHeading} tabIndex={-1} className="text-sm text-zinc-600 dark:text-zinc-300">
+              Share what you know. You can leave any answer blank.
+            </p>
+            <Field label="What kind of product is it?" htmlFor={`${formId}-category`}>
+              <Select
+                id={`${formId}-category`}
+                value={context.category ?? ''}
+                disabled={busy}
+                onChange={(event) => {
+                  setCategoryEdited(true);
+                  const category = ADAPTIVE_CATEGORIES.find((option) => option === event.target.value);
+                  updateContext('category', category);
+                }}
               >
-                {index + 1}. {stageTitles[stage.name] ?? stage.name}
-              </li>
-            ))}
-          </ol>
-        </div>
+                <option value="">I’m not sure</option>
+                {ADAPTIVE_CATEGORIES.map((option) => <option key={option} value={option}>{ADAPTIVE_CATEGORY_LABELS[option]}</option>)}
+              </Select>
+            </Field>
+            <Field label="Who will use it?" htmlFor={`${formId}-audience`}>
+              <Input
+                id={`${formId}-audience`}
+                maxLength={400}
+                value={context.audience ?? ''}
+                disabled={busy}
+                placeholder="For example, students sharing a room"
+                onChange={(event) => updateContext('audience', event.target.value)}
+              />
+            </Field>
+            <Field label="How far along are you?" htmlFor={`${formId}-stage`}>
+              <Select
+                id={`${formId}-stage`}
+                value={context.stage ?? ''}
+                disabled={busy}
+                onChange={(event) => updateContext('stage', ADAPTIVE_LIFECYCLE.find((option) => option === event.target.value))}
+              >
+                <option value="">I’m not sure</option>
+                {ADAPTIVE_LIFECYCLE.map((option) => <option key={option} value={option}>{developmentStages[option]}</option>)}
+              </Select>
+            </Field>
+
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-ml-3"
+              onClick={() => setShowDetails((previous) => !previous)}
+              disabled={busy}
+              aria-expanded={showDetails}
+              aria-controls={`${formId}-details`}
+            >
+              {showDetails ? 'Hide extra details' : 'Add goals, experience or resources'}
+            </Button>
+            {showDetails && (
+              <div id={`${formId}-details`} className="grid gap-4 sm:grid-cols-2">
+                {([
+                  { key: 'objective', label: 'What do you want to achieve?', placeholder: 'For example, create a working demo', maxLength: 400 },
+                  { key: 'experience', label: 'What have you built before?', placeholder: 'For example, this is my first project', maxLength: 400 },
+                  { key: 'resources', label: 'What resources can you use?', placeholder: 'For example, a school workshop', maxLength: 400 },
+                  { key: 'budget', label: 'What is your estimated budget?', placeholder: 'For example, ₹3,000 or $50', maxLength: 120 }
+                ] as const).map((field) => (
+                  <Field key={field.key} label={field.label} htmlFor={`${formId}-${field.key}`}>
+                    <Input
+                      id={`${formId}-${field.key}`}
+                      value={context[field.key] ?? ''}
+                      disabled={busy}
+                      maxLength={field.maxLength}
+                      placeholder={field.placeholder}
+                      onChange={(event) => updateContext(field.key, event.target.value)}
+                    />
+                  </Field>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+
+        {step === 'review' && proposal && (
+          <>
+            <h3 ref={reviewHeading} tabIndex={-1} className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">
+              {proposal.plan.profile.category ? ADAPTIVE_CATEGORY_LABELS[proposal.plan.profile.category] : 'Your development path'}
+            </h3>
+            <Field label="Project name" htmlFor={`${formId}-name`}>
+              <Input id={`${formId}-name`} required maxLength={120} value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
+            </Field>
+            <details className="text-sm text-zinc-600 dark:text-zinc-300">
+              <summary className="w-fit cursor-pointer">Project key · {key || 'Choose a key'}</summary>
+              <div className="mt-2">
+                <Field label="Project key" htmlFor={`${formId}-key`} hint="Used to identify work, for example LIGHT-1.">
+                  <Input
+                    id={`${formId}-key`}
+                    required
+                    minLength={2}
+                    maxLength={10}
+                    pattern="[A-Z][A-Z0-9]{1,9}"
+                    value={key}
+                    disabled={busy}
+                    onChange={(event) => setCustomKey(event.target.value.toUpperCase())}
+                  />
+                </Field>
+              </div>
+            </details>
+            <ol aria-label="Proposed stages" className="space-y-2 border-l border-slate-200 pl-3 dark:border-zinc-700">
+              {proposal.plan.stages.map((stage) => (
+                <li key={stage.key}>
+                  <details className="rounded-md bg-slate-50 px-3 py-2 dark:bg-zinc-800/60">
+                    <summary className="cursor-pointer text-sm font-semibold">{stage.name}</summary>
+                    <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">{stage.description}</p>
+                    <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+                      {stage.activities.map((activity) => <li key={activity.key}>{activity.title}</li>)}
+                    </ul>
+                  </details>
+                </li>
+              ))}
+            </ol>
+            {proposal.source === 'ai' && <p className="text-xs text-zinc-500">AI drafted this plan. Review the stages before approving.</p>}
+          </>
+        )}
+        {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error.message}</p>}
       </form>
     </Modal>
   );
+}
+
+function suggestKey(name: string, projects: readonly Project[]) {
+  const letters = name.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^[^A-Z]+/, '').slice(0, 8);
+  const base = letters.length === 1 ? `${letters}X` : letters || 'PR';
+  const used = new Set(projects.map((project) => project.key));
+  let key = base;
+  for (let index = 2; used.has(key); index++) {
+    const suffix = String(index);
+    key = `${base.slice(0, 10 - suffix.length)}${suffix}`;
+  }
+  return key;
 }

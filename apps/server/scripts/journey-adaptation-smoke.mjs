@@ -1,0 +1,161 @@
+// Run against a disposable local server and PostgreSQL database.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+const server = new URL(process.env.SMOKE_URL ?? 'http://localhost:4000');
+assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(server.hostname), 'Use a local disposable test service');
+const origin = process.env.SMOKE_ORIGIN ?? 'http://localhost:5173';
+const run = randomUUID().slice(0, 8);
+const password = `Journey-${randomUUID()}9`;
+
+function client() {
+  let cookie = '';
+  return async (method, path, body, expected) => {
+    const response = await fetch(new URL(`/api${path}`, server), {
+      method, headers: { 'content-type': 'application/json', origin, cookie }, body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    const setCookie = response.headers.get('set-cookie');
+    if (setCookie) cookie = setCookie.split(';')[0];
+    const data = await response.json();
+    if (expected !== undefined) assert.equal(response.status, expected, `${method} ${path}: ${JSON.stringify(data)}`);
+    return { status: response.status, data };
+  };
+}
+
+const owner = client();
+await owner('POST', '/auth/register', {
+  name: 'Adaptation Owner', email: `adapt-${run}@example.com`, password, workspaceName: 'Adaptation Lab', acceptedTerms: true
+}, 201);
+const { data: project } = await owner('POST', '/projects', { key: 'ADAPT', name: 'Handheld tester', template: 'hardware' }, 201);
+const root = `/journeys/projects/${project.id}`;
+const { data: journey } = await owner('GET', root, undefined, 200);
+const firstStage = journey.stages[0].id;
+const secondStage = journey.stages[1].id;
+
+const { data: plan } = await owner('POST', `${root}/activities`, { kind: 'requirement', title: 'Choose dimensions', stageId: firstStage }, 201);
+const { data: design } = await owner('POST', `${root}/activities`, { kind: 'deliverable', title: 'Draw enclosure', stageId: secondStage }, 201);
+const { data: test } = await owner('POST', `${root}/activities`, { kind: 'deliverable', title: 'Test enclosure fit', stageId: secondStage }, 201);
+const activity = item => `/journeys/activities/${item.id}`;
+await owner('POST', `${activity(design)}/dependencies`, { dependsOnId: plan.id }, 201);
+await owner('POST', `${activity(test)}/dependencies`, { dependsOnId: design.id }, 201);
+await owner('POST', `${root}/records`, { activityId: plan.id, kind: 'requirement', label: 'Width below 50 mm', state: 'Done' }, 201);
+let { data: records } = await owner('GET', `${root}/records`, undefined, 200);
+const requirement = records.records.find(item => item.activityId === plan.id && item.kind === 'requirement');
+await owner('PATCH', activity(plan), { status: 'completed' }, 200);
+
+const { data: draw } = await owner('POST', '/designs', { title: 'Enclosure drawing', projectId: project.id, productId: null }, 201);
+await owner('POST', `${activity(design)}/link`, { artifactType: 'diagram', artifactId: draw.document.id }, 201);
+await owner('POST', `${root}/records`, { activityId: design.id, kind: 'note', text: 'Recorded design evidence' }, 201);
+await owner('PATCH', activity(design), { status: 'completed' }, 200);
+
+const { data: proposal } = await owner('PATCH', `${root}/records/${requirement.id}`, {
+  label: 'Width below 45 mm', text: 'Measure across the widest point.', reason: 'New mounting bracket'
+}, 201);
+assert.equal(proposal.status, 'pending');
+assert.deepEqual(proposal.affectedActivities.map(item => item.id), [plan.id, design.id, test.id]);
+assert.equal(proposal.affectedActivities.find(item => item.id === design.id).requiresReview, true);
+assert.ok(proposal.relatedRecords.some(item => item.id === draw.document.id && item.revision === 1));
+assert.ok(proposal.relatedRecords.some(item => item.kind === 'note'));
+({ data: records } = await owner('GET', `${root}/records`, undefined, 200));
+assert.equal(records.records.find(item => item.id === requirement.id).label, 'Width below 50 mm');
+
+const { data: invite } = await owner('POST', '/workspace/invites', { role: 'member' }, 201);
+const member = client();
+await member('POST', '/auth/register', {
+  name: 'Adaptation Member', email: `adapt-member-${run}@example.com`, password, inviteToken: invite.url.split('/join/')[1], acceptedTerms: true
+}, 201);
+await member('POST', `${root}/adaptations/${proposal.id}/approve`, {}, 403);
+
+const other = client();
+await other('POST', '/auth/register', {
+  name: 'Other Owner', email: `adapt-other-${run}@example.com`, password, workspaceName: 'Other Lab', acceptedTerms: true
+}, 201);
+await other('GET', `${root}/adaptations`, undefined, 404);
+await other('PATCH', `${root}/records/${requirement.id}`, { label: 'Foreign change' }, 404);
+
+const { data: otherProject } = await owner('POST', '/projects', { key: 'OTHER', name: 'Another product', template: 'software' }, 201);
+const otherRoot = `/journeys/projects/${otherProject.id}`;
+await owner('POST', `${otherRoot}/adaptations`, { kind: 'requirement', description: 'Use foreign data', recordId: requirement.id }, 404);
+const { data: isolated } = await owner('GET', `${otherRoot}/adaptations`, undefined, 200);
+assert.deepEqual(isolated.proposals, []);
+
+const { data: stale } = await owner('POST', `${root}/adaptations`, { kind: 'budget', description: 'Budget reduced' }, 201);
+assert.equal(stale.source, 'rules');
+const { data: approved } = await owner('POST', `${root}/adaptations/${proposal.id}/approve`, {}, 200);
+assert.equal(approved.appliedVersion, 2);
+await owner('POST', `${root}/adaptations/${stale.id}/approve`, {}, 409);
+await owner('POST', `${root}/adaptations/${stale.id}/reject`, {}, 200);
+const { data: updated } = await owner('GET', root, undefined, 200);
+const activities = updated.stages.flatMap(stage => stage.activities);
+assert.equal(activities.find(item => item.id === design.id).status, 'completed');
+assert.ok(activities.find(item => item.id === design.id).artifacts.some(item => item.id === draw.document.id));
+assert.ok(activities.some(item => item.id === approved.addedActivityId));
+assert.ok(updated.summary.readiness.blockers.some(item => item.activityId === approved.addedActivityId));
+await owner('PATCH', `/journeys/activities/${approved.addedActivityId}`, { status: 'completed' }, 400);
+
+({ data: records } = await owner('GET', `${root}/records`, undefined, 200));
+assert.equal(records.records.find(item => item.id === requirement.id).label, 'Width below 45 mm');
+assert.ok(records.records.some(item => item.activityId === design.id && item.data.text === 'Recorded design evidence'));
+const { data: history } = await owner('GET', `${root}/records/${requirement.id}/revisions`, undefined, 200);
+assert.deepEqual(history.revisions.map(item => item.label), ['Width below 45 mm', 'Width below 50 mm']);
+assert.equal(history.revisions[0].proposalId, proposal.id);
+
+const { data: first } = await owner('POST', `${root}/adaptations`, { kind: 'market', description: 'Students now need this' }, 201);
+const { data: second } = await owner('POST', `${root}/adaptations`, { kind: 'objective', description: 'Deliver a pilot', activityId: test.id }, 201);
+const decisions = await Promise.all([first, second].map(item => owner('POST', `${root}/adaptations/${item.id}/approve`, {})));
+assert.deepEqual(decisions.map(item => item.status).sort(), [200, 409]);
+const { data: proposals } = await owner('GET', `${root}/adaptations`, undefined, 200);
+assert.equal(proposals.version, 3);
+assert.equal(proposals.proposals.filter(item => item.status === 'approved').length, 2);
+console.log('PASS adaptive Journey impact, evidence preservation, permissions, project isolation, revisions, and concurrent approvals');
+
+const { data: draft } = await owner('POST', '/projects/journey-preview', {
+  idea: 'An app for borrowing tools', category: 'software', resources: 'Students with laptops'
+}, 201);
+const { data: adaptive } = await owner('POST', '/projects', {
+  key: 'TOOLS', name: 'Tool library', proposalId: draft.proposalId
+}, 201);
+const adaptiveRoot = `/journeys/projects/${adaptive.id}`;
+const { data: adaptiveJourney } = await owner('GET', adaptiveRoot, undefined, 200);
+const [discover, validate, planning, designing] = adaptiveJourney.stages;
+const discovery = discover.activities[0];
+const research = validate.activities[0];
+const [requirements, budget] = planning.activities;
+const designTask = designing.activities[0];
+const addRecord = (task, evidence, status = 201) => owner('POST', `${adaptiveRoot}/records`, { activityId: task.id, ...evidence }, status);
+const complete = (task, status = 200) => owner('PATCH', activity(task), { status: 'completed' }, status);
+await addRecord(research, { kind: 'research', label: 'Interview notes', text: 'Two volunteers borrowed tools weekly.' }, 400);
+await complete(discovery, 400);
+await addRecord(discovery, { kind: 'note', text: 'Volunteers need a way to check which tools are available.' });
+await complete(discovery);
+await addRecord(research, { kind: 'research', label: 'Interview notes', text: 'Two volunteers borrowed tools weekly.' });
+await complete(research);
+await addRecord(requirements, { kind: 'requirement', label: 'Show available tools', state: 'Done', text: 'Compare the app against the current inventory.' });
+await complete(requirements);
+await addRecord(budget, { kind: 'budget', label: 'Initial budget', text: 'Use existing laptops and USD 20 for hosting.' });
+await complete(budget);
+const { data: diagram } = await owner('POST', '/designs', { title: 'Tool screen', projectId: adaptive.id, productId: null }, 201);
+await addRecord(designTask, { kind: 'diagram', designId: diagram.document.id });
+await complete(designTask, 400);
+await owner('PUT', `/designs/${diagram.document.id}`, {
+  expectedRevision: 1,
+  source: { ...diagram.source, nodes: [{ id: randomUUID(), label: 'Available tools', x: 0, y: 0 }] }
+}, 200);
+await complete(designTask, 400);
+await addRecord(designTask, { kind: 'diagram', designId: diagram.document.id });
+await complete(designTask);
+const { data: completed } = await owner('GET', adaptiveRoot, undefined, 200);
+assert.ok(completed.summary.percent > 0 && completed.summary.percent < 100);
+assert.equal(completed.summary.readiness.state, 'not_ready');
+
+const { data: chat } = await owner('POST', '/assistant/conversations', { projectId: adaptive.id }, 201);
+await owner('POST', `/assistant/conversations/${chat.id}/messages`, {
+  content: 'What do I need to do for this step?', activityId: design.id
+}, 404);
+await owner('POST', `/assistant/conversations/${chat.id}/messages`, {
+  content: 'What do I need to do for this step?', activityId: designTask.id
+}, 201);
+const { data: conversation } = await owner('GET', `/assistant/conversations/${chat.id}`, undefined, 200);
+assert.match(conversation.messages.at(-1).content, /Saved Journey step/);
+assert.ok(conversation.messages.at(-1).sources.some(source => source.url.includes(`step=${designTask.id}`)));
+console.log('PASS evidence gates, locked writes, pinned design revisions, readiness and scoped Assistant fallback');

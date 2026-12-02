@@ -10,6 +10,7 @@
  * stores a cached percentage that could drift from the records.
  */
 import type { IssuePriority, IssueStatus } from './projects.js';
+import type { AdaptiveCompletionPolicy, AdaptiveProfile } from './adaptiveJourney.js';
 
 // ── Vocabulary ──────────────────────────────────────────────────────────────
 
@@ -26,7 +27,8 @@ export const JOURNEY_REVIEW_STATES = ['none', 'pending', 'approved', 'changes_re
 export type JourneyReviewState = (typeof JOURNEY_REVIEW_STATES)[number];
 
 /** How a stage reads on the path: done, current, needs attention, or locked behind earlier work. */
-export type JourneyStageState = 'completed' | 'active' | 'blocked' | 'upcoming';
+export type JourneyStageState = 'completed' | 'active' | 'blocked' | 'upcoming' | 'not_applicable';
+export type JourneyTaskState = 'locked' | 'available' | 'in_progress' | 'in_review' | 'completed' | 'needs_revision';
 
 export const JOURNEY_ACTIVITY_KIND_LABELS: Record<JourneyActivityKind, string> = {
   requirement: 'Requirement',
@@ -292,6 +294,7 @@ export interface JourneyWaitingOn {
   id: string;
   title: string;
   status: JourneyActivityStatus;
+  required?: boolean;
 }
 
 export interface JourneyArtifact {
@@ -299,6 +302,14 @@ export interface JourneyArtifact {
   id: string;
   title: string;
   url: string;
+  revision?: number;
+}
+
+export interface JourneyActivityHistory {
+  action: string;
+  actorName: string | null;
+  createdAt: string;
+  detail: string;
 }
 
 export interface JourneyActivity {
@@ -319,10 +330,17 @@ export interface JourneyActivity {
   reviewNote: string;
   completedAt: string | null;
   skipped?: boolean;
+  skipReason?: string | null;
+  completionPolicy?: AdaptiveCompletionPolicy | null;
+  missingEvidence?: string[];
+  state?: JourneyTaskState;
+  history?: JourneyActivityHistory[];
+  comments?: { id: string; text: string; authorName: string | null; createdAt: string }[];
   createdAt: string;
   updatedAt: string;
   /** Incomplete activities this one depends on — none means it is ready to start. */
   waitingOn: JourneyWaitingOn[];
+  dependencies?: JourneyWaitingOn[];
   /** Design Studio artefacts linked to this activity. */
   artifacts: JourneyArtifact[];
 }
@@ -357,6 +375,8 @@ export interface JourneyNextAction {
   stageName: string;
   title: string;
   kind: JourneyActivityKind;
+  action?: 'work' | 'review' | 'revise';
+  reason?: string;
 }
 
 export interface JourneyMilestone {
@@ -375,6 +395,14 @@ export interface JourneySummary {
   pendingApprovals: number;
   nextAction: JourneyNextAction | null;
   upcomingMilestones: JourneyMilestone[];
+  readiness?: JourneyReadiness;
+}
+
+export interface JourneyReadiness {
+  state: 'insufficient_data' | 'not_ready' | 'ready';
+  checksTotal: number;
+  checksSatisfied: number;
+  blockers: { activityId: string; title: string; reason: string }[];
 }
 
 export interface ProjectJourneyView {
@@ -385,6 +413,7 @@ export interface ProjectJourneyView {
     template: JourneyTemplateId;
     templateLabel: string;
     description: string;
+    adaptiveProfile?: AdaptiveProfile | null;
   };
   stages: JourneyStageView[];
   summary: JourneySummary;
@@ -404,10 +433,11 @@ export interface JourneyStageInput {
  * blocked work. Everything after that is upcoming.
  */
 export function deriveJourneyView(input: {
-  journey: { id: string; projectId: string; name: string; template: JourneyTemplateId };
+  journey: { id: string; projectId: string; name: string; template: JourneyTemplateId; adaptiveProfile?: AdaptiveProfile | null };
   stages: JourneyStageInput[];
   activities: JourneyActivity[];
   issues: JourneyIssue[];
+  openRequirements?: JourneyReadiness['blockers'];
 }): ProjectJourneyView {
   const template = journeyTemplate(input.journey.template);
   const ordered = [...input.stages].sort((a, b) => a.position - b.position);
@@ -424,12 +454,16 @@ export function deriveJourneyView(input: {
       .filter((a) => a.stageId === stage.id)
       .sort((a, b) => a.position - b.position);
     const issues = input.issues.filter((i) => i.stageId === stage.id);
-    const stageBlockers = activities.filter((a) => a.status === 'blocked').length;
-    const done = activities.filter((a) => a.status === 'completed').length + issues.filter((i) => i.status === 'Done').length;
-    const total = activities.length + issues.length;
+    const applicable = activities.filter((activity) => !input.journey.adaptiveProfile || !activity.skipped);
+    const stageBlockers = applicable.filter((activity) => activity.status === 'blocked').length;
+    const doneActivities = applicable.filter(isJourneyActivityComplete).length;
+    const done = doneActivities + issues.filter((i) => i.status === 'Done').length;
+    const total = applicable.length + issues.length;
     const complete = total > 0 && done === total;
+    const notApplicable = total === 0 && activities.length > 0;
     let state: JourneyStageState;
-    if (complete) state = 'completed';
+    if (notApplicable) state = 'not_applicable';
+    else if (complete) state = 'completed';
     else if (!firstIncompleteSeen) {
       firstIncompleteSeen = true;
       state = stageBlockers > 0 ? 'blocked' : 'active';
@@ -438,8 +472,8 @@ export function deriveJourneyView(input: {
     totalUnits += total;
     completedUnits += done;
     blockers += stageBlockers;
-    activitiesTotal += activities.length;
-    activitiesCompleted += activities.filter((a) => a.status === 'completed').length;
+    activitiesTotal += applicable.length;
+    activitiesCompleted += doneActivities;
     pendingApprovals += activities.filter((a) => a.reviewState === 'pending').length;
 
     return {
@@ -457,22 +491,27 @@ export function deriveJourneyView(input: {
     };
   });
 
-  // The next concrete thing to do: first ready activity on the path. Blocked or
-  // waiting work is not a next action — the summary surfaces it as a blocker.
   let nextAction: JourneyNextAction | null = null;
   for (const stage of stages) {
-    for (const activity of stage.activities) {
-      if (activity.status === 'completed' || activity.status === 'blocked') continue;
-      if (activity.waitingOn.length > 0) continue;
-      nextAction = { activityId: activity.id, stageId: stage.id, stageName: stage.name, title: activity.title, kind: activity.kind };
-      break;
+    const available = stage.activities.filter((activity) =>
+      !isJourneyActivityComplete(activity) && !activity.skipped && activity.status !== 'blocked' && !activity.waitingOn.length
+    );
+    if (input.journey.adaptiveProfile) available.sort(compareJourneyActions);
+    const activity = available[0];
+    if (activity) {
+      const action = activity.reviewState === 'pending' ? 'review'
+        : activity.state === 'needs_revision' || activity.reviewState === 'changes_requested' ? 'revise' : 'work';
+      const reason = action === 'review' ? 'The work is ready for a workspace owner or admin to review.'
+        : action === 'revise' ? activity.reviewNote || activity.missingEvidence?.[0] || 'Update this work to address the requested changes.'
+        : activity.missingEvidence?.[0] ?? 'This step is available and advances your current work.';
+      nextAction = { activityId: activity.id, stageId: stage.id, stageName: stage.name, title: activity.title, kind: activity.kind, action, reason };
     }
     if (nextAction) break;
   }
 
   const upcomingMilestones: JourneyMilestone[] = stages
     .flatMap((stage) => stage.activities)
-    .filter((a) => a.kind === 'milestone' && a.status !== 'completed')
+    .filter((a) => a.kind === 'milestone' && !isJourneyActivityComplete(a) && !a.skipped)
     .sort((a, b) => {
       if (!a.dueAt && !b.dueAt) return 0;
       if (!a.dueAt) return 1;
@@ -490,15 +529,59 @@ export function deriveJourneyView(input: {
     },
     stages,
     summary: {
-      percent: totalUnits === 0 ? 0 : Math.round((completedUnits / totalUnits) * 100),
-      stagesTotal: stages.length,
+      percent: totalUnits === 0 ? 0 : Math.min(completedUnits === totalUnits ? 100 : 99, Math.round((completedUnits / totalUnits) * 100)),
+      stagesTotal: stages.filter((stage) => stage.state !== 'not_applicable').length,
       stagesCompleted: stages.filter((s) => s.state === 'completed').length,
       activitiesTotal,
       activitiesCompleted,
       blockers,
       pendingApprovals,
       nextAction,
-      upcomingMilestones
+      upcomingMilestones,
+      readiness: deriveReadiness(input.activities, input.openRequirements ?? [])
     }
+  };
+}
+
+function isJourneyActivityComplete(activity: JourneyActivity): boolean {
+  return activity.state ? activity.state === 'completed' : activity.status === 'completed';
+}
+
+const actionPriority: Record<IssuePriority, number> = { Critical: 0, High: 1, Medium: 2, Low: 3 };
+
+function compareJourneyActions(left: JourneyActivity, right: JourneyActivity): number {
+  const rank = (activity: JourneyActivity) => {
+    if (activity.reviewState === 'pending') return 0;
+    if (activity.state === 'needs_revision' || activity.reviewState === 'changes_requested') return 1;
+    if (activity.status === 'in_progress') return 2;
+    return 3;
+  };
+  return rank(left) - rank(right) || actionPriority[left.priority] - actionPriority[right.priority]
+    || (left.dueAt ?? '9999').localeCompare(right.dueAt ?? '9999') || left.position - right.position
+    || left.id.localeCompare(right.id);
+}
+
+function deriveReadiness(activities: JourneyActivity[], openRequirements: JourneyReadiness['blockers']): JourneyReadiness {
+  const required = activities.filter(({ completionPolicy: policy, skipped }) =>
+    policy && !policy.optional && !skipped
+      && (policy.reviewRequired || policy.readinessRequired || ['requirement', 'design', 'prototype', 'test', 'file'].includes(policy.evidence))
+  );
+  const blockers = [...openRequirements];
+  let satisfied = 0;
+  for (const activity of required) {
+    if (isJourneyActivityComplete(activity)) {
+      satisfied++;
+      continue;
+    }
+    const reason = activity.waitingOn.length ? 'Finish ' + activity.waitingOn.map((dependency) => dependency.title).join(', ') + ' first.'
+      : activity.blockedReason || activity.missingEvidence?.[0] || (activity.reviewState === 'pending'
+        ? 'Waiting for approval.' : 'Complete this required step.');
+    blockers.push({ activityId: activity.id, title: activity.title, reason });
+  }
+  return {
+    state: !required.length ? 'insufficient_data' : blockers.length ? 'not_ready' : 'ready',
+    checksTotal: required.length,
+    checksSatisfied: satisfied,
+    blockers
   };
 }
