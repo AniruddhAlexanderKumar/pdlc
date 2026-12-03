@@ -101,7 +101,8 @@ export function StageDetail({
   onStep: (id: string) => void;
 }) {
   const me = useSession();
-  const canConfigure = !adaptive || me.workspace.role !== 'member';
+  const team = me.workspace.mode === 'team';
+  const canConfigure = (!adaptive && !team) || me.workspace.role !== 'member';
   const toast = useToast();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -173,14 +174,17 @@ export function StageDetail({
       .catch((error: unknown) => fail(error, 'Could not create task'));
   };
 
-  const cycleIssueStatus = (issueId: string, current: string) => {
-    const next = current === 'Open' ? 'In Progress' : current === 'In Progress' ? 'Done' : 'Open';
-    patch(`/projects/${projectId}/issues/${issueId}`, { status: next })
-      .then(() => {
-        void qc.invalidateQueries({ queryKey: ['project-journey', projectId] });
-        void qc.invalidateQueries({ queryKey: ['projects'] });
-      })
+  const updateStageTask = (issueId: string, body: { status?: string; assigneeId?: string | null }) =>
+    patch(`/projects/${projectId}/issues/${issueId}`, body)
+      .then(() => Promise.all([
+        qc.invalidateQueries({ queryKey: ['project-journey', projectId] }),
+        qc.invalidateQueries({ queryKey: ['project-issues', projectId] })
+      ]))
       .catch((error: unknown) => fail(error, 'Could not update task'));
+
+  const cycleIssueStatus = (issueId: string, current: string) => {
+    const status = current === 'Open' ? 'In Progress' : current === 'In Progress' ? 'Done' : 'Open';
+    void updateStageTask(issueId, { status });
   };
 
   const mutateActivity = (activityId: string, body: Record<string, unknown>, success?: string) => {
@@ -212,7 +216,7 @@ export function StageDetail({
             const Icon = KIND_ICONS[activity.kind] ?? ClipboardList;
             const ready = activity.waitingOn.length === 0;
             const guided = Boolean(activity.completionPolicy);
-            const canEdit = canConfigure || !activity.assigneeId || activity.assigneeId === me.user.id;
+            const canEdit = !team || activity.assigneeId === me.user.id;
             const canDelete = !guided && (!adaptive || !activity.history?.length);
             return (
               <li key={activity.id} className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/60">
@@ -263,7 +267,7 @@ export function StageDetail({
                       Start
                     </Button>
                   )}
-                  {!guided && canEdit && ready && activity.status !== 'completed' && activity.status !== 'blocked' && (
+                  {!guided && canEdit && ready && (activity.kind !== 'approval' || activity.reviewState === 'approved') && activity.status !== 'completed' && activity.status !== 'blocked' && (
                     <Button size="sm" variant="secondary" icon={<CheckCircle2 className="h-3.5 w-3.5" />} disabled={updateActivity.isPending} onClick={() => mutateActivity(activity.id, { status: 'completed' }, 'Completed')}>
                       Mark complete
                     </Button>
@@ -562,6 +566,12 @@ export function StageDetail({
                 <span className="text-zinc-700 dark:text-zinc-300">{issue.summary}</span>
                 {issue.assigneeName && <span className="ml-2 text-xs text-zinc-500">· {issue.assigneeName}</span>}
               </span>
+              {team && canConfigure && <Select className="h-8 max-w-40 text-xs" aria-label={`Assign task ${issue.key}`}
+                value={issue.assigneeId ?? ''} disabled={members.isLoading}
+                onChange={event => void updateStageTask(issue.id, { assigneeId: event.target.value || null })}>
+                <option value="">Unassigned</option>
+                {members.data?.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+              </Select>}
               <button
                 type="button"
                 className={cx(
@@ -572,7 +582,8 @@ export function StageDetail({
                       ? 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
                       : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
                 )}
-                title="Click to advance status"
+                disabled={team && issue.assigneeId !== me.user.id}
+                title={team && issue.assigneeId !== me.user.id ? 'Only the assigned team member can change this status' : 'Click to advance status'}
                 onClick={() => cycleIssueStatus(issue.id, issue.status)}
               >
                 {issue.status}

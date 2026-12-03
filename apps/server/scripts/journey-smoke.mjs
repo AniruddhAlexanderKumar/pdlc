@@ -20,7 +20,7 @@ async function call(method, path, body) {
 const ok = (c, m) => { console.log((c ? 'PASS' : 'FAIL') + ' ' + m); if (!c) process.exitCode = 1; };
 
 const email = `j${Date.now()}@example.com`;
-let r = await call('POST', '/auth/register', { acceptedTerms: true, name: 'Journey User', email, password: pw, workspaceName: 'Journey Co' });
+let r = await call('POST', '/auth/register', { acceptedTerms: true, name: 'Journey User', email, password: pw, workspaceName: 'Journey Co', workspaceMode: 'solo' });
 ok(r.s === 201 && r.j.workspace.role === 'owner', 'register ' + r.s);
 
 // ── Project creation seeds its Journey from the chosen template ──────────────

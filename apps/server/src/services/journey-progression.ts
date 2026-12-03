@@ -54,10 +54,19 @@ export async function lockJourneyActivity(trx: Db, actor: AuthContext, id: strin
   return activity;
 }
 
-export function assertCanDoJourneyWork(actor: AuthContext, activity: { assignee_id: string | null }, adaptive: boolean) {
-  if (adaptive && actor.role === 'member' && activity.assignee_id && activity.assignee_id !== actor.userId) {
-    throw forbidden('Ask the person assigned to this step or a workspace owner or admin to update it');
-  }
+export function assertCanDoJourneyWork(actor: AuthContext, activity: { assignee_id: string | null }) {
+  if (actor.workspaceMode !== 'team') return;
+  if (!activity.assignee_id) throw forbidden('A workspace owner or admin must assign this work first');
+  if (activity.assignee_id !== actor.userId) throw forbidden('Only the assigned person can do this work');
+}
+
+export function canEditJourneyDesign(actor: AuthContext, design: {
+  journey_activity_id: string | null;
+  assignee_id: string | null;
+  owner_id: string | null;
+}) {
+  if (actor.workspaceMode === 'team' && design.journey_activity_id) return design.assignee_id === actor.userId;
+  return design.owner_id === actor.userId || actor.role !== 'member';
 }
 
 export function journeyCompletionPolicy(value: unknown): AdaptiveCompletionPolicy | null {

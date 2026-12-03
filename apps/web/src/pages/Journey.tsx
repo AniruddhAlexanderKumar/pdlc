@@ -190,7 +190,8 @@ function JourneyBody({ projectId, projectKey }: { projectId: string; projectKey:
   const openStep = initialStep === '' || activities.some((activity) => activity.id === initialStep) ? initialStep : next?.id;
   const blocked = activities.filter((activity) => activity.status === 'blocked');
   const reviewNext = nextAction?.action === 'review';
-  const canReview = !adaptive || me.workspace.role !== 'member';
+  const team = me.workspace.mode === 'team';
+  const canReview = (!adaptive && !team) || me.workspace.role !== 'member';
   const complete = summary.percent === 100 && !current;
   return <div className="mx-auto max-w-4xl space-y-7 px-4 py-6 sm:px-8 sm:py-8">
     <Card className="overflow-hidden rounded-xl">
@@ -201,10 +202,15 @@ function JourneyBody({ projectId, projectKey }: { projectId: string; projectKey:
             <h2 className="mt-1 break-words text-xl font-semibold sm:text-2xl">{nextLabel?.title ?? (complete ? 'Journey complete' : current ? 'Finish the work in this stage' : 'Add work to your Journey')}</h2>
             {nextLabel && <p className="mt-1 break-words text-sm text-zinc-600 dark:text-zinc-300">{nextAction?.reason || nextLabel.description}</p>}
           </div>
+          {team && next && <p className="text-sm text-zinc-600 dark:text-zinc-300">
+            {next.assigneeName ? `Assigned to ${next.assigneeName}` : 'Waiting for a team assignment'}
+          </p>}
           {(next || current) && <Button icon={<ArrowRight className="h-4 w-4" aria-hidden="true" />} onClick={() => {
             if (next) goTo(next.id, true);
             else if (current) goTo(current.id, false);
-          }}>{reviewNext ? canReview ? 'Open review' : 'View review' : nextAction?.action === 'revise' ? 'Review changes' : next ? 'Continue' : 'View stage work'}</Button>}
+          }}>{reviewNext ? canReview ? 'Open review' : 'View review' : team && next && !next.assigneeId && canReview ? 'Assign next step'
+            : team && next && next.assigneeId !== me.user.id ? 'View next step'
+            : nextAction?.action === 'revise' ? 'Review changes' : next ? 'Continue' : 'View stage work'}</Button>}
         </div>
         <div>
           <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-2 text-sm">

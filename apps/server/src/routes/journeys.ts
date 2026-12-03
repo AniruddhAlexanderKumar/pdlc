@@ -112,7 +112,7 @@ journeysRouter.post('/projects/:projectId/stages', route(async (req, res) => {
   const stage = await db.transaction().execute(async (trx) => {
     const project = await requireProject(actor.workspaceId, projectId, trx);
     await lockJourneyProject(trx, actor.workspaceId, projectId);
-    if (await journeyHasAdaptiveProfile(trx, projectId)) requireJourneyManager(actor);
+    if (actor.workspaceMode === 'team' || await journeyHasAdaptiveProfile(trx, projectId)) requireJourneyManager(actor);
     const journey = await ensureProjectJourney(trx, project, 'general', actor.userId);
     return trx.insertInto('journey_stages').values({
       journey_id: journey.id, project_id: project.id, name: body.name, description: body.description,
@@ -131,7 +131,7 @@ journeysRouter.patch('/stages/:stageId', route(async (req, res) => {
       .select('s.project_id').where('s.id', '=', stageId).where('p.workspace_id', '=', actor.workspaceId).executeTakeFirst();
     if (!current) throw notFound('Stage');
     await lockJourneyProject(trx, actor.workspaceId, current.project_id);
-    if (await journeyHasAdaptiveProfile(trx, current.project_id)) requireJourneyManager(actor);
+    if (actor.workspaceMode === 'team' || await journeyHasAdaptiveProfile(trx, current.project_id)) requireJourneyManager(actor);
     return trx.updateTable('journey_stages').where('id', '=', stageId).set({
       ...(body.name !== undefined ? { name: body.name } : {}),
       ...(body.description !== undefined ? { description: body.description } : {}),
@@ -149,7 +149,7 @@ journeysRouter.post('/projects/:projectId/activities', route(async (req, res) =>
     const project = await requireProject(actor.workspaceId, projectId, trx);
     await lockJourneyProject(trx, actor.workspaceId, projectId);
     const adaptive = await journeyHasAdaptiveProfile(trx, projectId);
-    if (adaptive) requireJourneyManager(actor);
+    if (adaptive || actor.workspaceMode === 'team') requireJourneyManager(actor);
     await ensureProjectJourney(trx, project, 'general', actor.userId);
     await requireStageOfProject(body.stageId, projectId, trx);
     await assertWorkspaceAssignee(actor.workspaceId, body.assigneeId, trx);
@@ -173,9 +173,14 @@ journeysRouter.patch('/activities/:activityId', route(async (req, res) => {
     const activity = await lockJourneyActivity(trx, actor, activityId);
     const projectId = activity.project_id;
     const policy = journeyCompletionPolicy(activity.completion_policy);
-    assertCanDoJourneyWork(actor, activity, Boolean(policy));
+    if (body.status !== undefined || body.blockedReason !== undefined) {
+      assertCanDoJourneyWork(actor, activity);
+      if (body.assigneeId !== undefined) assertCanDoJourneyWork(actor, { assignee_id: body.assigneeId });
+    } else if (actor.workspaceMode === 'team' && actor.role === 'member') {
+      throw forbidden('Only workspace owners and admins can configure team steps');
+    }
     if (body.assigneeId !== undefined) {
-      if (policy) requireJourneyManager(actor);
+      if (policy || actor.workspaceMode === 'team') requireJourneyManager(actor);
       await assertWorkspaceAssignee(actor.workspaceId, body.assigneeId, trx);
     }
     const blockedReason = body.blockedReason ?? activity.blocked_reason;
@@ -227,7 +232,7 @@ journeysRouter.delete('/activities/:activityId', route(async (req, res) => {
   await db.transaction().execute(async (trx) => {
     const activity = await lockJourneyActivity(trx, actor, activityId);
     const projectId = activity.project_id;
-    if (await journeyHasAdaptiveProfile(trx, projectId)) {
+    if (actor.workspaceMode === 'team' || await journeyHasAdaptiveProfile(trx, projectId)) {
       requireJourneyManager(actor);
       const saved = await sql<{ exists: boolean }>`
         SELECT EXISTS(
@@ -257,8 +262,10 @@ journeysRouter.post('/activities/:activityId/review', route(async (req, res) => 
     const activity = await lockJourneyActivity(trx, actor, activityId);
     const projectId = activity.project_id;
     const policy = journeyCompletionPolicy(activity.completion_policy);
-    if (policy && action !== 'request') requireJourneyManager(actor);
-    if (action === 'request') assertCanDoJourneyWork(actor, activity, Boolean(policy));
+    const team = actor.workspaceMode === 'team';
+    if ((policy || team) && action !== 'request') requireJourneyManager(actor);
+    if (action === 'request') assertCanDoJourneyWork(actor, activity);
+    if (team && !activity.assignee_id) throw forbidden('Assign this step before recording a review');
     if (policy && !policy.reviewRequired) throw badRequest('This step does not require approval');
     if (action === 'approve' || (policy && action === 'changes')) {
       if (activity.review_state !== 'pending') throw badRequest('Ask for approval before recording a decision');
@@ -276,7 +283,7 @@ journeysRouter.post('/activities/:activityId/review', route(async (req, res) => 
     } : {
       reviewed_by: actor.userId, reviewed_at: now,
       ...(action === 'approve' && (activity.kind === 'approval' || policy?.reviewRequired)
-        ? { status: 'completed' as const, completed_at: now } : {}),
+        ? team ? { status: 'in_progress' as const } : { status: 'completed' as const, completed_at: now } : {}),
       ...(action === 'changes' && (policy || activity.status === 'completed')
         ? { status: 'in_progress' as const, completed_at: null, skipped_at: null, skip_reason: null } : {})
     };
@@ -300,7 +307,7 @@ journeysRouter.post('/activities/:activityId/dependencies', route(async (req, re
   if (dependsOnId === activityId) throw badRequest('An activity cannot depend on itself');
   await db.transaction().execute(async (trx) => {
     const activity = await lockJourneyActivity(trx, actor, activityId);
-    if (activity.completion_policy) requireJourneyManager(actor);
+    if (activity.completion_policy || actor.workspaceMode === 'team') requireJourneyManager(actor);
     const target = await trx.selectFrom('journey_activities').select('title')
       .where('id', '=', dependsOnId).where('project_id', '=', activity.project_id).executeTakeFirst();
     if (!target) throw notFound('Activity to depend on');
@@ -331,7 +338,7 @@ journeysRouter.delete('/activities/:activityId/dependencies/:depId', route(async
   const dependsOnId = parse(uuid, param(req, 'depId'));
   await db.transaction().execute(async (trx) => {
     const activity = await lockJourneyActivity(trx, actor, activityId);
-    if (activity.completion_policy) requireJourneyManager(actor);
+    if (activity.completion_policy || actor.workspaceMode === 'team') requireJourneyManager(actor);
     const dependency = await trx.selectFrom('journey_dependencies as d')
       .innerJoin('journey_activities as a', 'a.id', 'd.depends_on_id')
       .select(['d.id', 'd.is_required', 'a.title'])
@@ -355,7 +362,7 @@ journeysRouter.post('/activities/:activityId/link', route(async (req, res) => {
   const body = parse(artifactInput, req.body);
   await db.transaction().execute(async (trx) => {
     const activity = await lockJourneyActivity(trx, actor, activityId);
-    assertCanDoJourneyWork(actor, activity, Boolean(activity.completion_policy));
+    assertCanDoJourneyWork(actor, activity);
     const sketch = body.artifactType === 'sketch';
     const table = sketch ? 'cad_documents' : 'design_documents';
     const typeFilter = sketch ? sql`AND archived_at IS NULL` : sql`AND kind=${body.artifactType}`;
@@ -383,7 +390,7 @@ journeysRouter.post('/activities/:activityId/unlink', route(async (req, res) => 
   const body = parse(artifactInput, req.body);
   await db.transaction().execute(async (trx) => {
     const activity = await lockJourneyActivity(trx, actor, activityId);
-    assertCanDoJourneyWork(actor, activity, Boolean(activity.completion_policy));
+    assertCanDoJourneyWork(actor, activity);
     const table = body.artifactType === 'sketch' ? 'cad_documents' : 'design_documents';
     const typeFilter = body.artifactType === 'sketch' ? sql`` : sql`AND kind=${body.artifactType}`;
     const updated = await sql<{ id: string; head_revision: number }>`
@@ -410,7 +417,7 @@ journeysRouter.post('/activities/:activityId/skip', route(async (req, res) => {
   await db.transaction().execute(async (trx) => {
     const activity = await lockJourneyActivity(trx, actor, activityId);
     const policy = journeyCompletionPolicy(activity.completion_policy);
-    assertCanDoJourneyWork(actor, activity, Boolean(policy));
+    assertCanDoJourneyWork(actor, activity);
     const legacyOptional = activity.kind === 'risk'
       && ['Log technical feasibility risks', 'Log integration and security risks'].includes(activity.title);
     if (!(policy?.optional ?? legacyOptional)) throw badRequest('This step is required');

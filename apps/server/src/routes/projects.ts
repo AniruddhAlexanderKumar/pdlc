@@ -11,9 +11,10 @@ import {
 } from '@sv/shared';
 import { auth, requireRole } from '../auth/session.js';
 import { db, type Db } from '../db/index.js';
-import { badRequest, notFound, parse, route, shortText, uuid } from '../lib/http.js';
+import { badRequest, forbidden, notFound, parse, route, shortText, uuid } from '../lib/http.js';
 import { param } from './util.js';
 import { projectInput, issueInput } from '../lib/record-validation.js';
+import { assertCanDoJourneyWork, lockJourneyProject } from '../services/journey-progression.js';
 import { ensureProjectJourney } from '../services/journey-first.js';
 import { activateAdaptiveJourney, consumeAdaptiveJourneyProposal, proposeAdaptiveJourney } from '../services/adaptive-journey.js';
 
@@ -300,6 +301,9 @@ projectsRouter.post(
       if (!project) throw notFound('Project');
       await assertWorkspaceAssignee(trx, actor.workspaceId, body.assigneeId);
       await assertStageOfProject(trx, projectId, body.stageId);
+      if (actor.workspaceMode === 'team' && body.stageId && actor.role === 'member') {
+        throw forbidden('Only workspace owners and admins can assign work to a Journey stage');
+      }
       const issue = await trx
         .insertInto('issues')
         .values({
@@ -336,29 +340,42 @@ projectsRouter.patch(
     const projectId = parse(uuid, param(req, 'projectId'));
     const issueId = parse(uuid, param(req, 'issueId'));
     const body = parse(issueUpdate, req.body);
-    const project = await findProject(db, actor.workspaceId, projectId);
-    if (!project) throw notFound('Project');
-    await assertWorkspaceAssignee(db, actor.workspaceId, body.assigneeId);
-    await assertStageOfProject(db, projectId, body.stageId);
+    await db.transaction().execute(async trx => {
+      await lockJourneyProject(trx, actor.workspaceId, projectId);
+      const issue = await trx.selectFrom('issues').select(['assignee_id', 'stage_id'])
+        .where('id', '=', issueId).where('project_id', '=', projectId).executeTakeFirst();
+      if (!issue) throw notFound('Issue');
+      if (actor.workspaceMode === 'team' && (issue.stage_id || body.stageId)) {
+        if (actor.role === 'member' && (body.assigneeId !== undefined || body.stageId !== undefined)) {
+          throw forbidden('Only workspace owners and admins can manage Journey assignments');
+        }
+        if (body.status !== undefined) {
+          assertCanDoJourneyWork(actor, issue);
+          if (body.assigneeId !== undefined) assertCanDoJourneyWork(actor, { assignee_id: body.assigneeId });
+        }
+      }
+      await assertWorkspaceAssignee(trx, actor.workspaceId, body.assigneeId);
+      await assertStageOfProject(trx, projectId, body.stageId);
 
-    const updates = {
-      ...(body.type !== undefined ? { type: body.type } : {}),
-      ...(body.status !== undefined ? { status: body.status } : {}),
-      ...(body.priority !== undefined ? { priority: body.priority } : {}),
-      ...(body.summary !== undefined ? { summary: body.summary } : {}),
-      ...(body.description !== undefined ? { description: body.description } : {}),
-      ...(body.labels !== undefined ? { labels: body.labels } : {}),
-      ...(body.assigneeId !== undefined ? { assignee_id: body.assigneeId } : {}),
-      ...(body.stageId !== undefined ? { stage_id: body.stageId } : {})
-    };
-    const updated = await db
-      .updateTable('issues')
-      .set({ ...updates, updated_at: new Date() })
-      .where('id', '=', issueId)
-      .where('project_id', '=', projectId)
-      .returning('id')
-      .executeTakeFirst();
-    if (!updated) throw notFound('Issue');
-    res.json(await toIssue(db, projectId, updated.id));
+      const updates = {
+        ...(body.type !== undefined ? { type: body.type } : {}),
+        ...(body.status !== undefined ? { status: body.status } : {}),
+        ...(body.priority !== undefined ? { priority: body.priority } : {}),
+        ...(body.summary !== undefined ? { summary: body.summary } : {}),
+        ...(body.description !== undefined ? { description: body.description } : {}),
+        ...(body.labels !== undefined ? { labels: body.labels } : {}),
+        ...(body.assigneeId !== undefined ? { assignee_id: body.assigneeId } : {}),
+        ...(body.stageId !== undefined ? { stage_id: body.stageId } : {})
+      };
+      const updated = await trx
+        .updateTable('issues')
+        .set({ ...updates, updated_at: new Date() })
+        .where('id', '=', issueId)
+        .where('project_id', '=', projectId)
+        .returning('id')
+        .executeTakeFirst();
+      if (!updated) throw notFound('Issue');
+    });
+    res.json(await toIssue(db, projectId, issueId));
   })
 );

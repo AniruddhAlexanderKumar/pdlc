@@ -93,13 +93,10 @@ jobs:
           FOUNDERS_SMOKE_URL: http://localhost:4000
           FOUNDERS_SMOKE_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/founders_boundary_test
           STUDIO_TEST_URL: http://localhost:5173
-          CADIT_TEST_URL: http://localhost:5173
         run: |
           set -euo pipefail
           export STUDIO_PLAYWRIGHT_MODULE="$GITHUB_WORKSPACE/node_modules/playwright-core/index.mjs"
-          export CADIT_PLAYWRIGHT_MODULE="$STUDIO_PLAYWRIGHT_MODULE"
           export STUDIO_CHROMIUM_MODULE="$GITHUB_WORKSPACE/apps/web/scripts/ci-chromium.mjs"
-          export CADIT_CHROMIUM_MODULE="$STUDIO_CHROMIUM_MODULE"
           node apps/server/dist/index.js > "$RUNNER_TEMP/sv-api.log" 2>&1 & api=$!
           npm run dev --workspace @sv/web -- --host 127.0.0.1 > "$RUNNER_TEMP/sv-web.log" 2>&1 & web=$!
           trap 'kill "$api" "$web" ${designer:-} ${embed:-} 2>/dev/null || true' EXIT
@@ -112,7 +109,6 @@ jobs:
           node apps/server/scripts/founders-boundary-smoke.mjs
           node apps/web/scripts/studio-home-integration-smoke.mjs
           node apps/web/scripts/studio-home-browser-smoke.mjs
-          node apps/web/scripts/cadit-browser-smoke.mjs
           node apps/server/scripts/journey-adaptation-smoke.mjs
           node apps/web/scripts/journey-ui-smoke.mjs
           # The product designer is a separate HTML entry with its own frame policy.

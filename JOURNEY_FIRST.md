@@ -20,7 +20,7 @@ The API stores each preview for 24 hours under its originating user and workspac
 
 Open a circular node to see its instructions, effort, expected work and an example. A node can be locked, available, in progress, under review, completed or in need of revision. The top of the page shows the current stage, completion percentage, a recommended step and its blockers. Completed steps stay available to revisit.
 
-An adaptive step can require a written response, research, a requirement, a budget, a design or prototype, an uploaded file, a test or a decision. The server checks dependencies and evidence before completion. Eligible notes, research, budgets and decisions can use **Save and finish step** to record the evidence and finish the step in a single transaction. **Go to next step** opens the next recommendation. For a step that needs approval, submit the work for review. Owners and admins can approve or request revisions. Optional adaptive steps can be marked not applicable with a reason. Assignees can work on their assigned steps, and workspace owners and admins can manage assignments. Discussion and activity revisions are visible in the milestone workspace.
+An adaptive step can require a written response, research, a requirement, a budget, a design or prototype, an uploaded file, a test or a decision. The server checks dependencies and evidence before completion. Eligible notes, research, budgets and decisions can use **Save and finish step** to record the evidence and finish the step in a single transaction. **Go to next step** opens the next recommendation. For a step that needs approval, submit the work for review. Owners and admins can approve or request revisions. Optional adaptive steps can be marked not applicable with a reason. In a team workspace, an owner or admin assigns each step from its workspace. Only the assignee can submit evidence, request review, skip an optional step, or finish the step. Approvals are recorded by an owner or admin. The assignee then finishes the approved step. Personal workspaces can finish steps without assigning them. Discussion and activity revisions are visible in the milestone workspace.
 
 Journey completion counts applicable activities and stage-linked tasks. Readiness reports saved evidence and open mandatory checks separately. The next-action rules consider dependencies, blockers, priority, reviews and changes requested. The resulting recommendation is derived from current records.
 
@@ -34,7 +34,7 @@ A workspace owner or admin applies a proposal after review. Approved updates add
 
 **Open Design Studio** carries the project and step into the existing studio. Models and diagrams can be created for the step. With no active design step selected, new work is saved to the project. Step-linked designs appear first when a step is selected. Saved designs with content or uploaded files can satisfy relevant completion checks. Explicit links in step records capture a design revision. A release captures its reviewed design source, file versions, parts and recorded test results.
 
-Design Studio supports built-in editable diagrams and basic 3D models, version history and STL exports. The optional CADit iframe uses a real external connection and can attach received STL exports to a step. The built-in editors and file uploads are available if CADit is unavailable. Sketch documents use the existing experimental feature configuration.
+Design Studio uses built-in editable diagrams and simple 3D models with version history and STL exports. The app serves the editors and stores the designs itself. Upload a file to use an existing artifact as Journey evidence. Native XY sketches use the existing experimental feature configuration. **Ask about this design** opens the Assistant with the selected project, step when applicable, and saved design revision. The Assistant links back to that exact design.
 
 Share a Journey step with `/?project=<id>&step=<id>`, open step-specific AI help at `/assistant?project=<id>&step=<id>`, or open the corresponding Design Studio context at `/designs?project=<id>&step=<id>`.
 
@@ -68,4 +68,4 @@ npm run journey-smoke --workspace @sv/server
 node apps/web/scripts/journey-ui-smoke.mjs
 ```
 
-The browser script accepts a local Chromium executable through `CHROMIUM_PATH`. It covers onboarding and the Journey on desktop and narrow viewports. See [AI provider configuration](AI_ASSISTANT.md) and [CADit setup and verification scope](docs/cadit-design-studio.md).
+The browser script accepts a local Chromium executable through `CHROMIUM_PATH`. It covers onboarding and the Journey on desktop and narrow viewports. See [AI provider configuration](AI_ASSISTANT.md) and [Design Studio and legacy Product CAD](docs/cadit-design-studio.md).

@@ -25,7 +25,7 @@ export function ProjectContextBar({ note }: { note?: string }) {
   );
 }
 
-export function DesignProjectBar({ projectId, stepId }: { projectId: string | null; stepId?: string | null }) {
+export function DesignProjectBar({ projectId, stepId, designId }: { projectId: string | null; stepId?: string | null; designId: string }) {
   const navigate = useNavigate();
   const params = new URLSearchParams();
   if (projectId) params.set('project', projectId);
@@ -33,5 +33,7 @@ export function DesignProjectBar({ projectId, stepId }: { projectId: string | nu
   return <div className="flex flex-wrap items-center gap-3 px-4 pt-4 md:px-6">
     <ProjectSelector compact selectedId={projectId} onSelect={id => navigate(`/designs?project=${id}`)} />
     <Link className="text-sm font-medium text-blue-700 underline dark:text-blue-300" to={projectId ? `/?${params}` : '/'}>Back to Journey</Link>
+    {projectId && <Link className="text-sm font-medium text-blue-700 underline dark:text-blue-300"
+      to={`/assistant?${params}&design=${designId}`}>Ask about this design</Link>}
   </div>;
 }

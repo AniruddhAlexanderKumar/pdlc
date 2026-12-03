@@ -226,7 +226,7 @@ export async function readJourneyView(workspaceId: string, projectId: string, ex
     executor
       .selectFrom('issues as i')
       .leftJoin('users as u', 'u.id', 'i.assignee_id')
-      .select(['i.id', 'i.stage_id', 'i.issue_number', 'i.summary', 'i.status', 'i.priority', 'u.name as assignee_name'])
+      .select(['i.id', 'i.stage_id', 'i.issue_number', 'i.summary', 'i.status', 'i.priority', 'i.assignee_id', 'u.name as assignee_name'])
       .where('i.project_id', '=', project.id)
       .where('i.stage_id', 'is not', null)
       .execute(),
@@ -299,6 +299,7 @@ export async function readJourneyView(workspaceId: string, projectId: string, ex
     summary: row.summary,
     status: row.status,
     priority: row.priority,
+    assigneeId: row.assignee_id,
     assigneeName: row.assignee_name
   }));
 

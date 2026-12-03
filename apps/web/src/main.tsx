@@ -45,7 +45,7 @@ import { CookieBanner } from './components/CookieBanner';
 import { safeReturnPath } from './lib/returnPath';
 import { useAnalyticsPageView } from './lib/analytics';
 
-const CaditStudioPage = lazy(() => import('./pages/CaditStudio').then(module => ({ default: module.CaditStudioPage })));
+const DesignStudioHomePage = lazy(() => import('./pages/DesignStudioHome').then(module => ({ default: module.DesignStudioHomePage })));
 const DesignStudioPage = lazy(() => import('./pages/DesignStudio').then(module => ({ default: module.DesignStudioPage })));
 const DesignEditorPage = lazy(() => import('./pages/DesignStudio').then(module => ({ default: module.DesignEditorPage })));
 
@@ -223,7 +223,7 @@ const router = createBrowserRouter([
               { path: '/dashboard', element: <DashboardPage /> },
               { path: '/products', element: <ProductsPage /> },
               { path: '/projects', element: <ProjectsPage /> },
-              { path: '/designs', element: <Suspense fallback={<Spinner label="Loading Design Studio" />}><CaditStudioPage /></Suspense> },
+              { path: '/designs', element: <Suspense fallback={<Spinner label="Loading Design Studio" />}><DesignStudioHomePage /></Suspense> },
               { path: '/designs/sketches', element: <StudioHomePage /> },
               { path: '/designs/diagrams', element: <Suspense fallback={<Spinner label="Loading Design Studio" />}><DesignStudioPage /></Suspense> },
               { path: '/designs/:id', element: <Suspense fallback={<Spinner label="Loading Design Studio" />}><DesignEditorPage /></Suspense> },

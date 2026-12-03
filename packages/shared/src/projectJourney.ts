@@ -352,6 +352,7 @@ export interface JourneyIssue {
   summary: string;
   status: IssueStatus;
   priority: IssuePriority;
+  assigneeId?: string | null;
   assigneeName: string | null;
 }
 

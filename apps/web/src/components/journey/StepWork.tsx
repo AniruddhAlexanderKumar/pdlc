@@ -5,7 +5,7 @@ import { Sparkles } from 'lucide-react';
 import type { JourneyActivity } from '@sv/shared';
 import { get, post } from '../../api/client';
 import { recordsKey, recordsPath, uploadJourneyFile, useJourneyRecords, type ReleaseContents, type WorkRecord } from '../../api/journeyRecords';
-import { journeyKeys, useActivityReview, useUpdateActivity } from '../../api/projectJourney';
+import { journeyKeys, useActivityReview, useJourneyMembers, useUpdateActivity } from '../../api/projectJourney';
 import { useSession } from '../../api/hooks';
 import { Button, Input, Select, Textarea } from '../ui';
 import { stepLabel } from './stepLabels';
@@ -43,13 +43,17 @@ export function StepWork({ projectId, activity, locked = false, onContinue }: { 
   const [skipReason, setSkipReason] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const completed = activity.state ? activity.state === 'completed' : activity.status === 'completed';
-  const denied = Boolean(policy && me.workspace.role === 'member' && activity.assigneeId && activity.assigneeId !== me.user.id);
+  const team = me.workspace.mode === 'team';
+  const canAssign = team && me.workspace.role !== 'member';
+  const members = useJourneyMembers(canAssign ? projectId : null);
+  const assignment = useUpdateActivity(projectId);
+  const denied = team && activity.assigneeId !== me.user.id;
   const hold = locked || (!completed && (activity.waitingOn.length > 0 || activity.status === 'blocked'));
   const pendingReview = activity.reviewState === 'pending';
   const canWrite = !hold && !denied && (!policy || !pendingReview);
-  const reviewRequired = policy?.reviewRequired || step.tool === 'review';
+  const reviewRequired = policy?.reviewRequired || activity.kind === 'approval' || step.tool === 'review';
   const canSaveAndComplete = Boolean(policy && !completed && !reviewRequired && ['note', 'research', 'budget', 'decision'].includes(policy.evidence));
-  const canReview = !policy || me.workspace.role !== 'member';
+  const canReview = (!team && !policy) || me.workspace.role !== 'member';
   const missingEvidence = activity.missingEvidence ?? [];
   const canFinish = policy ? missingEvidence.length === 0
     : step.tool === 'release' ? records.some(record => record.kind === 'release')
@@ -58,7 +62,7 @@ export function StepWork({ projectId, activity, locked = false, onContinue }: { 
   const needDesign = step.tool === 'design' || step.tool === 'prototype';
   const filesOpen = needDesign || step.tool === 'file' || step.tool === 'research';
   const changes = records.filter(record => record.kind === 'change');
-  const error = save.error ?? status.error ?? review.error ?? skip.error;
+  const error = save.error ?? assignment.error ?? status.error ?? review.error ?? skip.error;
 
   function handleReview(action: 'request' | 'approve' | 'changes') {
     review.mutate({ activityId: activity.id, action, note: reviewNote }, { onSuccess: () => setReviewNote('') });
@@ -76,7 +80,18 @@ export function StepWork({ projectId, activity, locked = false, onContinue }: { 
     {activity.waitingOn.length > 0 && <p className="break-words rounded-md bg-zinc-100 p-3 dark:bg-zinc-800">Finish {activity.waitingOn.map(item => item.title).join(', ')} first.</p>}
     {activity.status === 'blocked' && <p className="break-words rounded-md bg-zinc-100 p-3 dark:bg-zinc-800">{activity.blockedReason || 'Clear the blocker in Project history to continue.'}</p>}
     {hold && !activity.waitingOn.length && activity.status !== 'blocked' && <p>Finish the current stage to open this step.</p>}
-    {denied && <p>This step is assigned to {activity.assigneeName ?? 'another team member'}.</p>}
+    {canAssign && <label className="block max-w-xs font-medium">
+      Assign this step
+      <Select className="mt-1" value={activity.assigneeId ?? ''} disabled={members.isLoading || assignment.isPending}
+        onChange={event => assignment.mutate({ activityId: activity.id, assigneeId: event.target.value || null })}>
+        <option value="">Unassigned</option>
+        {members.data?.map(member => <option key={member.id} value={member.id}>{member.name}{member.id === me.user.id ? ' (you)' : ''}</option>)}
+      </Select>
+      {members.isError && <span role="alert" className="text-sm font-normal">Could not load team members.</span>}
+    </label>}
+    {denied && !completed && <p>{activity.assigneeId
+      ? `Only ${activity.assigneeName ?? 'the assigned team member'} can finish this step.`
+      : 'A workspace owner or admin must assign this step before work can be submitted.'}</p>}
     {activity.skipped && activity.skipReason && <p className="break-words"><strong>Marked not applicable</strong> · {activity.skipReason}</p>}
     {policy && activity.state === 'available' && canWrite && <Button size="sm" variant="secondary" loading={status.isPending} onClick={() => status.mutate({ activityId: activity.id, status: 'in_progress' })}>Start work</Button>}
     {needDesign && canWrite && !me.demo && <Link className="inline-flex min-h-10 items-center rounded-md bg-[#16598d] px-4 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500" to={`/designs?project=${projectId}&step=${activity.id}`}>Open Design Studio</Link>}
@@ -116,7 +131,7 @@ export function StepWork({ projectId, activity, locked = false, onContinue }: { 
       {reviewRequired && <div className="space-y-2">
         <p className="font-medium">{reviewStatusText[activity.reviewState]}</p>
         {activity.reviewNote && <p className="whitespace-pre-wrap break-words">{activity.reviewNote}</p>}
-        {!completed && !hold && (pendingReview ? canReview : !denied) && <>
+        {!completed && !hold && activity.reviewState !== 'approved' && (pendingReview ? canReview && (!team || Boolean(activity.assigneeId)) : !denied) && <>
           <label className="block">Review notes <Textarea maxLength={1000} value={reviewNote} onChange={event => setReviewNote(event.target.value)} /></label>
           <div className="flex flex-wrap gap-2">
             {pendingReview ? <>
@@ -133,6 +148,7 @@ export function StepWork({ projectId, activity, locked = false, onContinue }: { 
             {missingEvidence.map(message => <li key={message}>{message}</li>)}
           </ul>
         </div>}
+        {reviewRequired && activity.reviewState === 'approved' && <Button loading={status.isPending} onClick={() => status.mutate({ activityId: activity.id, status: 'completed' })}>Finish approved step</Button>}
         {!reviewRequired && (!canSaveAndComplete || canFinish) && <div className="flex flex-wrap items-start gap-2">
           {!canFinish && !policy && !step.optional && <p className="w-full text-xs text-zinc-500">Save your work on this step to mark it done.</p>}
           <Button disabled={!canFinish || save.isPending || skip.isPending} loading={status.isPending} onClick={() => status.mutate({ activityId: activity.id, status: 'completed' })}>Mark step done</Button>

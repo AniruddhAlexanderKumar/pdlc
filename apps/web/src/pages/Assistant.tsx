@@ -7,7 +7,8 @@ import remarkGfm from 'remark-gfm';
 import type { Project } from '@sv/shared';
 import { del, get, patch, post } from '../api/client';
 import { useSession } from '../api/hooks';
-import { recordsPath } from '../api/journeyRecords';
+import { designUrl } from '../components/journey/StepWork';
+import { recordsPath, useJourneyRecords } from '../api/journeyRecords';
 import { useProjectJourney } from '../api/projectJourney';
 import { getSelectedProjectId, setSelectedProjectId } from '../lib/projectContext';
 import { Button, Input, Select, Spinner, Textarea, useConfirm } from '../components/ui';
@@ -28,38 +29,42 @@ function AssistantWorkspace(){
  const me=useSession(),qc=useQueryClient(),confirm=useConfirm();
  const [params,setParams]=useSearchParams();
  const [showHistory,setShowHistory]=useState(false);
+ const [designId,setDesignId]=useState(() => params.get('design'));
  const [activityId,setActivityId]=useState(() => params.get('step'));
  const [downloadError,setDownloadError]=useState('');
  const [id,setId]=useState<string|null>(null),[projectId,setProjectId]=useState(()=>params.get('project')??getSelectedProjectId(me.workspace.id)??''),[search,setSearch]=useState(''),[draft,setDraft]=useState(()=>params.get('prompt')??''),[error,setError]=useState('');
  // Adopt deep-linked project/prompt once, then clean the URL so reloads do not replay them.
  useEffect(() => {
-   if (!params.has('project') && !params.has('prompt') && !params.has('step')) return;
+   if (!params.has('project') && !params.has('prompt') && !params.has('step') && !params.has('design')) return;
    setParams(current => {
      const next = new URLSearchParams(current);
      next.delete('project');
      next.delete('prompt');
      next.delete('step');
+     next.delete('design');
      return next;
    }, {replace:true});
  }, [params,setParams]);
- const chooseProject=(nextId:string)=>{setProjectId(nextId);setActivityId(null);if(nextId)setSelectedProjectId(me.workspace.id,nextId);};
+ const chooseProject=(nextId:string)=>{setProjectId(nextId);setActivityId(null);setDesignId(null);if(nextId)setSelectedProjectId(me.workspace.id,nextId);};
  const conversations=useQuery({queryKey:['assistant-conversations',me.workspace.id,search],queryFn:()=>get<Conversation[]>(`/assistant/conversations?q=${encodeURIComponent(search)}`),enabled:!me.demo});
  const projects=useQuery({queryKey:['projects'],queryFn:()=>get<Project[]>('/projects'),enabled:!me.demo});
  const selected=useQuery({queryKey:['assistant-conversation',me.workspace.id,id],queryFn:()=>get<ConversationData>(`/assistant/conversations/${id}`),enabled:!!id&&!me.demo});
  const usage=useQuery({queryKey:['assistant-usage',me.workspace.id],queryFn:()=>get<Usage>('/assistant/usage'),enabled:!me.demo});
  const refresh=(cid?:string)=>{qc.invalidateQueries({queryKey:['assistant-conversations',me.workspace.id]});qc.invalidateQueries({queryKey:['assistant-usage',me.workspace.id]});if(cid)qc.invalidateQueries({queryKey:['assistant-conversation',me.workspace.id,cid]});};
- const send=useMutation({mutationFn:async(text:string)=>{let target=id;if(!target){const c=await post<Conversation>('/assistant/conversations',{projectId:projectId||null});target=c.id;setId(target);if(projectId)setSelectedProjectId(me.workspace.id,projectId);}await post(`/assistant/conversations/${target}/messages`,{content:text,activityId:activityId??undefined});return target;},onSuccess:(target)=>{setDraft('');setError('');refresh(target);},onError:(e:Error)=>{setError(e.message);refresh(id??undefined);}});
+ const send=useMutation({mutationFn:async(text:string)=>{let target=id;if(!target){const c=await post<Conversation>('/assistant/conversations',{projectId:projectId||null});target=c.id;setId(target);if(projectId)setSelectedProjectId(me.workspace.id,projectId);}await post(`/assistant/conversations/${target}/messages`,{content:text,activityId:activityId??undefined,designId:designId??undefined});return target;},onSuccess:(target)=>{setDraft('');setError('');refresh(target);},onError:(e:Error)=>{setError(e.message);refresh(id??undefined);}});
  const action=useMutation({mutationFn:({actionId,kind}:{actionId:string;kind:'confirm'|'cancel'})=>post(`/assistant/actions/${actionId}/${kind}`),onSuccess:()=>{setError('');refresh(id??undefined);qc.invalidateQueries({queryKey:['assistant-conversation',me.workspace.id]});qc.invalidateQueries({queryKey:['projects']});qc.invalidateQueries({queryKey:['project-issues']});},onError:(e:Error)=>setError(e.message)});
  const rename=async(c:Conversation)=>{const title=window.prompt('Rename conversation',c.title)?.trim();if(!title||title===c.title)return;try{await patch(`/assistant/conversations/${c.id}`,{title});refresh(c.id);}catch(e){setError((e as Error).message);}};
  const remove=async(c:Conversation)=>{if(!await confirm({title:'Delete conversation?',body:'Its messages will be deleted. Completed action audit records remain.',confirmLabel:'Delete',danger:true}))return;try{await del(`/assistant/conversations/${c.id}`);if(id===c.id)setId(null);refresh();}catch(e){setError((e as Error).message);}};
  const clear=async()=>{if(!id||!await confirm({title:'Clear this conversation?',body:'Messages will be deleted and pending actions cancelled. Completed action audit records remain.',confirmLabel:'Clear messages',danger:true}))return;try{await del(`/assistant/conversations/${id}/messages`);refresh(id);}catch(e){setError((e as Error).message);}};
  const submit=(e:FormEvent)=>{e.preventDefault();const text=draft.trim();if(text&&!send.isPending){setError('');send.mutate(text);}};
  const keyDown=(e:KeyboardEvent<HTMLTextAreaElement>)=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(draft.trim()&&!send.isPending)send.mutate(draft.trim());}};
- const newChat=()=>{setId(null);setActivityId(null);setShowHistory(false);setProjectId(getSelectedProjectId(me.workspace.id) ?? '');setDraft('');setError('');};
+ const newChat=()=>{setId(null);setActivityId(null);setDesignId(null);setShowHistory(false);setProjectId(getSelectedProjectId(me.workspace.id) ?? '');setDraft('');setError('');};
  const active=selected.data?.conversation;
  // Journey context for the active project: the assistant answers from this.
  const journeyProjectId=(active?.project_id??(!id?projectId:''))||null;
  const journey=useProjectJourney(journeyProjectId);
+ const designRecords = useJourneyRecords(designId ? journeyProjectId : null);
+ const focusedDesign = designRecords.data?.designs.find(design => design.id === designId);
  const focusedActivity = journey.data?.stages.flatMap(stage => stage.activities).find(activity => activity.id === activityId);
  const fillDraft = (prompt: string) => {
    setDraft(prompt);
@@ -79,7 +84,8 @@ function AssistantWorkspace(){
    }
  }
  if(me.demo)return <div className="mx-auto max-w-3xl p-6"><h1 className="text-2xl font-semibold">AI Assistant</h1><p className="mt-4 text-sm text-zinc-600 dark:text-zinc-400">The assistant is not available in temporary demo workspaces. Sign in to use your own workspace.</p><Link to="/help" className="mt-4 inline-block text-sm font-semibold text-blue-700 dark:text-blue-400">Browse Help Centre</Link></div>;
- const suggestions=activityId
+ const suggestions=designId ? ['Summarise this design', 'What should I check before approving this design?', 'What evidence is still needed for this design?']
+   : activityId
    ? ['What do I need to do for this step?', 'Why does this step matter?', 'Draft a requirement for this step', 'Draft a document to help me with this step']
    : journeyProjectId ? ['Summarise this journey','What should I work on next?','Show blockers and pending approvals','What am I missing?']:['Show my projects','How do I create a project?',me.workspace.role==='member'?'How do I manage project issues?':'How do I invite collaborators?','Explain requirements management','How does Solution Velocity work?'];
  return <div className="mx-auto grid max-w-7xl gap-0 p-3 md:grid-cols-[260px_minmax(0,1fr)] md:p-6">
@@ -90,7 +96,7 @@ function AssistantWorkspace(){
    <label className="relative mt-4 block"><Search className="absolute left-3 top-3 h-4 w-4 text-zinc-400"/><Input aria-label="Search conversations" placeholder="Search conversations" className="pl-9" value={search} onChange={e=>setSearch(e.target.value)}/></label>
    <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-zinc-500">Recent conversations</p>
    {conversations.isError&&<p role="alert" className="mt-2 text-sm text-rose-700">Could not load conversations.</p>}
-   <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto md:max-h-[60vh]">{conversations.data?.map(c=><li key={c.id} className={`rounded-lg border p-2 ${id===c.id?'border-blue-300 bg-blue-50 dark:border-blue-800 dark:bg-blue-950':'border-transparent'}`}><button disabled={send.isPending} onClick={()=>{setId(c.id);setActivityId(null);setError('');setShowHistory(false);}} className="w-full truncate text-left text-sm font-medium" title={c.title}>{c.title}</button><p className="truncate text-xs text-zinc-500">{c.project_name??'Workspace context'}</p><div className="mt-1 flex gap-3 text-xs"><button disabled={send.isPending || action.isPending} className="text-blue-700 hover:underline dark:text-blue-400 disabled:opacity-50" onClick={()=>rename(c)}>Rename</button><button disabled={send.isPending || action.isPending} className="text-rose-700 hover:underline dark:text-rose-400 disabled:opacity-50" onClick={()=>remove(c)}>Delete</button></div></li>)}</ul>
+   <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto md:max-h-[60vh]">{conversations.data?.map(c=><li key={c.id} className={`rounded-lg border p-2 ${id===c.id?'border-blue-300 bg-blue-50 dark:border-blue-800 dark:bg-blue-950':'border-transparent'}`}><button disabled={send.isPending} onClick={()=>{setId(c.id);setActivityId(null);setDesignId(null);setError('');setShowHistory(false);}} className="w-full truncate text-left text-sm font-medium" title={c.title}>{c.title}</button><p className="truncate text-xs text-zinc-500">{c.project_name??'Workspace context'}</p><div className="mt-1 flex gap-3 text-xs"><button disabled={send.isPending || action.isPending} className="text-blue-700 hover:underline dark:text-blue-400 disabled:opacity-50" onClick={()=>rename(c)}>Rename</button><button disabled={send.isPending || action.isPending} className="text-rose-700 hover:underline dark:text-rose-400 disabled:opacity-50" onClick={()=>remove(c)}>Delete</button></div></li>)}</ul>
    </div>
   </aside>
   <section className="min-w-0 rounded-b-xl border border-t-0 border-zinc-200 bg-white md:rounded-r-xl md:rounded-bl-none md:border-l-0 md:border-t dark:border-zinc-800 dark:bg-zinc-900">
@@ -100,6 +106,12 @@ function AssistantWorkspace(){
       className="mt-3 inline-block text-sm font-medium text-blue-700 underline dark:text-blue-300"
       to={`/?project=${journeyProjectId}&step=${focusedActivity.id}`}
     >Back to {focusedActivity.title}</Link>}
+    {focusedDesign && journeyProjectId && <Link className="mt-3 block w-fit text-sm font-medium text-blue-700 underline dark:text-blue-300"
+      to={designUrl(focusedDesign.kind, focusedDesign.id, journeyProjectId, focusedActivity?.id ?? focusedDesign.activityId ?? undefined)}>
+      Back to {focusedDesign.label} · version {focusedDesign.revision}
+    </Link>}
+    {journeyProjectId && !focusedDesign && <Link className="mt-3 block w-fit text-sm font-medium text-blue-700 underline dark:text-blue-300"
+      to={`/designs?project=${journeyProjectId}${focusedActivity ? `&step=${focusedActivity.id}` : ''}`}>Open project designs</Link>}
     <p className="mt-3 text-xs leading-5 text-zinc-500">Your question and workspace context may be sent to the configured AI provider. Avoid passwords and sensitive information. Your conversations are private to your account within this workspace.</p>
     <p className="mt-1 text-xs text-zinc-500">{usage.isError?'Usage unavailable':usage.data?`${usage.data.isAdmin?'Admin account (unlimited messages)':usage.data.dailyMessageLimit!=null?`${usage.data.dailyMessagesUsed??0} / ${usage.data.dailyMessageLimit} daily messages used`:''} · ${usage.data.enabled?'AI provider configured':'AI generation not configured'}`:'Loading usage…'} · Quick Journey summaries use saved project data.</p>
     {usage.data?.providers?.length ? <p className="mt-1 text-xs text-zinc-500">AI providers in order: {usage.data.providers.join(' → ')}. Requests may be sent to a fallback provider if an earlier provider is unavailable.</p>:null}

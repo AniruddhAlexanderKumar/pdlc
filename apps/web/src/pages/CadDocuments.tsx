@@ -62,5 +62,5 @@ export function CadDocumentPage() {
   if(detail.isLoading)return <Spinner label="Loading sketch"/>;
   if(detail.isError||!detail.data)return <div className="space-y-3 p-6"><Link to="/designs/cad" className="text-sm text-blue-700 underline dark:text-blue-300">CAD documents</Link><p role="alert">{detail.error?.message??'Could not load sketch.'}</p><Button variant="secondary" onClick={()=>void detail.refetch()}>Try again</Button></div>;
   const {document}=detail.data;
-  return <><DesignProjectBar projectId={document.projectId ?? null} stepId={params.get('step') ?? document.journeyActivityId} /><SketchEditor key={`${me.workspace.id}:${me.user.id}:${document.id}`} initial={detail.data} workspaceId={me.workspace.id} userId={me.user.id}/></>;
+  return <><DesignProjectBar designId={document.id} projectId={document.projectId ?? null} stepId={params.get('step') ?? document.journeyActivityId} /><SketchEditor key={`${me.workspace.id}:${me.user.id}:${document.id}`} initial={detail.data} workspaceId={me.workspace.id} userId={me.user.id}/></>;
 }

@@ -45,10 +45,8 @@ journeyRecordsRouter.get(base + '/brief', route(async (req, res) => {
 async function activityForEvidence(trx: Db, actor: AuthContext, projectId: string, activityId: string) {
   await lockJourneyProject(trx, actor.workspaceId, projectId);
   const activity = await requireActivityOfProject(activityId, projectId, trx);
-  if (activity.completion_policy) {
-    assertCanDoJourneyWork(actor, activity, true);
-    await requireJourneyAvailable(trx, activity, false);
-  }
+  assertCanDoJourneyWork(actor, activity);
+  if (activity.completion_policy) await requireJourneyAvailable(trx, activity, false);
   return activity;
 }
 

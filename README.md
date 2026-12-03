@@ -46,6 +46,11 @@ mode, name and currency are optional choices. Once signed in, new owners can go
 straight to **What are you building?** in Journey, where they describe their project
 once and approve the generated plan. Registration asks for no payment details.
 
+Design Studio provides built-in diagram and simple 3D editors with saved versions
+and STL downloads. It opens from a Journey step and supports design-specific AI
+Assistant context. In team workspaces, owners and admins assign Journey work.
+Only assignees can finish their designated steps.
+
 The policy is configurable with `ACCESS_POLICY` (`beta-open` by default, `registered`,
 or `invite-only`); legacy `ALLOW_SIGNUP=false` still means `invite-only`. Email
 verification is issued whenever `RESET_SMTP_*` is configured and enforced only when

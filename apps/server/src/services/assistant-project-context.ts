@@ -16,12 +16,12 @@ interface SavedRecord {
   filename: string | null;
 }
 
-export async function assistantProjectContext(workspaceId: string, projectId: string, activityId?: string) {
+export async function assistantProjectContext(workspaceId: string, projectId: string, activityId?: string, designId?: string) {
   return db.transaction().setIsolationLevel('repeatable read')
-    .execute(trx => readAssistantProjectContext(trx, workspaceId, projectId, activityId));
+    .execute(trx => readAssistantProjectContext(trx, workspaceId, projectId, activityId, designId));
 }
 
-async function readAssistantProjectContext(executor: Db, workspaceId: string, projectId: string, activityId?: string) {
+async function readAssistantProjectContext(executor: Db, workspaceId: string, projectId: string, activityId?: string, designId?: string) {
   const view = await readJourneyView(workspaceId, projectId, executor);
   const stages = view.stages.map(stage => ({
     name: stage.name,
@@ -59,6 +59,9 @@ async function readAssistantProjectContext(executor: Db, workspaceId: string, pr
     listJourneyDesigns(projectId, workspaceId, executor)
   ]);
 
+  const focusedDesign = designId ? designs.find(design => design.id === designId) : undefined;
+  if (designId && !focusedDesign) throw notFound('Project design');
+
   const describe = (activity: typeof activities[number]) => ({
     id: activity.id,
     title: activity.title,
@@ -84,6 +87,7 @@ async function readAssistantProjectContext(executor: Db, workspaceId: string, pr
       .map(activity => `${activity.title}: ${activity.blockedReason || 'Marked as blocked'}`),
     pendingApprovals: activities.filter(activity => activity.reviewState === 'pending').slice(0, 10).map(activity => activity.title),
     focusedActivity: focused ? describe(focused) : null,
+    focusedDesign: focusedDesign ?? null,
     recentCompletedActivities: activities.filter(activity => (activity.state ?? activity.status) === 'completed').slice(-12).map(describe),
     pendingActivities: activities.filter(activity => (activity.state ?? activity.status) !== 'completed').slice(0, 14).map(describe),
     recentApprovedChanges: changes.rows,

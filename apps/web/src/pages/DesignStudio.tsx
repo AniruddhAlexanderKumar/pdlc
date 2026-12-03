@@ -37,10 +37,10 @@ export function DesignEditorPage(){
  if(detail.isError||!detail.data)return <p role="alert" className="p-6">{detail.error?.message??'Could not load design.'}</p>;
  const projectId = detail.data.document.projectId;
  const step = params.get('step') ?? detail.data.document.journeyActivityId;
- if ('profile' in detail.data.source) return <><DesignProjectBar projectId={projectId} stepId={step} />
+ if ('profile' in detail.data.source) return <><DesignProjectBar projectId={projectId} stepId={step} designId={id} />
    <ModelEditor key={id} initial={{ document: detail.data.document, source: detail.data.source }} workspaceId={me.workspace.id} />
  </>;
- return <><DesignProjectBar projectId={projectId} stepId={step} /><DiagramEditor key={`${me.workspace.id}:${id}`} initial={{ document: detail.data.document, source: detail.data.source }} onExit={()=>navigate(projectId ? `/designs?project=${projectId}${step ? `&step=${step}` : ''}` : '/designs/diagrams')} onSaved={saved=>{
+ return <><DesignProjectBar projectId={projectId} stepId={step} designId={id} /><DiagramEditor key={`${me.workspace.id}:${id}`} initial={{ document: detail.data.document, source: detail.data.source }} onExit={()=>navigate(projectId ? `/designs?project=${projectId}${step ? `&step=${step}` : ''}` : '/designs/diagrams')} onSaved={saved=>{
    qc.setQueryData(['design',me.workspace.id,id], saved);
    void qc.invalidateQueries({queryKey:['designs',me.workspace.id]});
    void qc.invalidateQueries({queryKey:['design-revisions',me.workspace.id,id]});

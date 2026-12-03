@@ -23,7 +23,7 @@ function client() {
 }
 
 const owner = client();
-await owner('POST', '/auth/register', {
+const { data: ownerSession } = await owner('POST', '/auth/register', {
   name: 'Adaptation Owner', email: `adapt-${run}@example.com`, password, workspaceName: 'Adaptation Lab', acceptedTerms: true
 }, 201);
 const { data: project } = await owner('POST', '/projects', { key: 'ADAPT', name: 'Handheld tester', template: 'hardware' }, 201);
@@ -36,6 +36,9 @@ const { data: plan } = await owner('POST', `${root}/activities`, { kind: 'requir
 const { data: design } = await owner('POST', `${root}/activities`, { kind: 'deliverable', title: 'Draw enclosure', stageId: secondStage }, 201);
 const { data: test } = await owner('POST', `${root}/activities`, { kind: 'deliverable', title: 'Test enclosure fit', stageId: secondStage }, 201);
 const activity = item => `/journeys/activities/${item.id}`;
+const assignTo = (item, assigneeId = ownerSession.user.id) => owner('PATCH', activity(item), { assigneeId }, 200);
+await assignTo(plan);
+await assignTo(design);
 await owner('POST', `${activity(design)}/dependencies`, { dependsOnId: plan.id }, 201);
 await owner('POST', `${activity(test)}/dependencies`, { dependsOnId: design.id }, 201);
 await owner('POST', `${root}/records`, { activityId: plan.id, kind: 'requirement', label: 'Width below 50 mm', state: 'Done' }, 201);
@@ -61,7 +64,7 @@ assert.equal(records.records.find(item => item.id === requirement.id).label, 'Wi
 
 const { data: invite } = await owner('POST', '/workspace/invites', { role: 'member' }, 201);
 const member = client();
-await member('POST', '/auth/register', {
+const { data: teamMember } = await member('POST', '/auth/register', {
   name: 'Adaptation Member', email: `adapt-member-${run}@example.com`, password, inviteToken: invite.url.split('/join/')[1], acceptedTerms: true
 }, 201);
 await member('POST', `${root}/adaptations/${proposal.id}/approve`, {}, 403);
@@ -91,7 +94,7 @@ assert.equal(activities.find(item => item.id === design.id).status, 'completed')
 assert.ok(activities.find(item => item.id === design.id).artifacts.some(item => item.id === draw.document.id));
 assert.ok(activities.some(item => item.id === approved.addedActivityId));
 assert.ok(updated.summary.readiness.blockers.some(item => item.activityId === approved.addedActivityId));
-await owner('PATCH', `/journeys/activities/${approved.addedActivityId}`, { status: 'completed' }, 400);
+await owner('PATCH', `/journeys/activities/${approved.addedActivityId}`, { status: 'completed' }, 403);
 
 ({ data: records } = await owner('GET', `${root}/records`, undefined, 200));
 assert.equal(records.records.find(item => item.id === requirement.id).label, 'Width below 45 mm');
@@ -122,14 +125,24 @@ const discovery = discover.activities[0];
 const research = validate.activities[0];
 const [requirements, budget] = planning.activities;
 const designTask = designing.activities[0];
+await assignTo(research);
+await assignTo(requirements);
+await assignTo(budget);
+await assignTo(designTask);
 const addRecord = (task, evidence, status = 201) => owner('POST', `${adaptiveRoot}/records`, { activityId: task.id, ...evidence }, status);
 const complete = (task, status = 200) => owner('PATCH', activity(task), { status: 'completed' }, status);
 await addRecord(research, { kind: 'research', label: 'Interview notes', text: 'Two volunteers borrowed tools weekly.', complete: true }, 400);
-await addRecord(discovery, { kind: 'decision', label: 'Skip discovery', text: 'Try to finish with unrelated evidence.', complete: true }, 400);
-await complete(discovery, 400);
+await complete(discovery, 403);
+await member('PATCH', activity(discovery), { assigneeId: teamMember.user.id }, 403);
+await assignTo(discovery, teamMember.user.id);
+await complete(discovery, 403);
+await member('PATCH', activity(discovery), { status: 'completed' }, 400);
+await addRecord(discovery, { kind: 'note', text: 'Owner attempting to substitute for the assigned person.', complete: true }, 403);
+await member('POST', `${adaptiveRoot}/records`, { activityId: discovery.id, kind: 'decision', label: 'Skip discovery', text: 'Try to finish with unrelated evidence.', complete: true }, 400);
 const discoveryEvidence = { kind: 'note', text: 'Volunteers need a way to check which tools are available.', complete: true };
-await Promise.all([addRecord(discovery, discoveryEvidence), addRecord(discovery, discoveryEvidence)]);
-await addRecord(discovery, { ...discoveryEvidence, text: 'A second completed submission with different evidence.' }, 409);
+const submitDiscovery = (text, expected) => member('POST', `${adaptiveRoot}/records`, { activityId: discovery.id, ...discoveryEvidence, text }, expected);
+await Promise.all([submitDiscovery(discoveryEvidence.text, 201), submitDiscovery(discoveryEvidence.text, 201)]);
+await submitDiscovery('A second completed submission with different evidence.', 409);
 const { data: afterDiscovery } = await owner('GET', adaptiveRoot, undefined, 200);
 assert.equal(afterDiscovery.stages[0].activities[0].status, 'completed');
 assert.equal(afterDiscovery.stages[0].activities[0].history.filter(entry => entry.action === 'completed').length, 1);
@@ -187,3 +200,42 @@ const { data: applied } = await owner('POST', `${adaptiveRoot}/adaptations/${sug
 assert.ok((await owner('GET', adaptiveRoot, undefined, 200)).data.stages.flatMap(stage => stage.activities)
   .some(task => task.id === applied.addedActivityId && task.title === suggestion.suggestedActivity.title));
 console.log('PASS one-step completion, retry, authorized brief, and approved custom follow-up');
+
+const { data: signoff } = await owner('POST', `${root}/activities`, {
+  kind: 'approval', title: 'Team sign-off', stageId: firstStage, assigneeId: teamMember.user.id
+}, 201);
+await owner('POST', `${activity(signoff)}/review`, { action: 'request' }, 403);
+await member('POST', `${activity(signoff)}/review`, { action: 'request' }, 200);
+await member('POST', `${activity(signoff)}/review`, { action: 'approve' }, 403);
+await owner('POST', `${activity(signoff)}/review`, { action: 'approve' }, 200);
+const awaitingCompletion = (await owner('GET', root, undefined, 200)).data.stages
+  .flatMap(stage => stage.activities).find(step => step.id === signoff.id);
+assert.equal(awaitingCompletion.reviewState, 'approved');
+assert.notEqual(awaitingCompletion.status, 'completed');
+await owner('PATCH', activity(signoff), { status: 'completed' }, 403);
+await member('PATCH', activity(signoff), { status: 'completed' }, 200);
+
+const { data: issue } = await owner('POST', `/projects/${project.id}/issues`, {
+  type: 'Task', priority: 'Medium', summary: 'Team responsibility fixture', stageId: firstStage, assigneeId: teamMember.user.id
+}, 201);
+const issuePath = `/projects/${project.id}/issues/${issue.id}`;
+await owner('PATCH', issuePath, { status: 'Done' }, 403);
+await member('PATCH', issuePath, { stageId: null, status: 'Done' }, 403);
+await member('PATCH', issuePath, { status: 'Done' }, 200);
+const { data: teamDesign } = await owner('POST', '/designs', {
+  title: 'Handed-off model', kind: 'model', projectId: adaptive.id, productId: null, journeyActivityId: designTask.id
+}, 201);
+await assignTo(designTask, teamMember.user.id);
+const write = { expectedRevision: 1, source: { ...teamDesign.source, height: 18 } };
+await owner('PUT', `/designs/${teamDesign.document.id}`, write, 403);
+await member('PUT', `/designs/${teamDesign.document.id}`, write, 200);
+await owner('POST', `/assistant/conversations/${chat.id}/messages`, {
+  content: 'Open the other project’s design', designId: draw.document.id
+}, 404);
+await owner('POST', `/assistant/conversations/${chat.id}/messages`, {
+  content: 'Summarise this design', designId: teamDesign.document.id
+}, 201);
+const { data: designChat } = await owner('GET', `/assistant/conversations/${chat.id}`, undefined, 200);
+assert.match(designChat.messages.at(-1).content, /Saved design · Handed-off model/);
+assert.match(designChat.messages.at(-1).content, /version 2/);
+console.log('PASS mandatory team assignment, separated approval and completion, and stage-linked task access');

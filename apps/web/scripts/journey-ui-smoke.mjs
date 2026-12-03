@@ -23,8 +23,11 @@ try {
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  // The live editor has its own independent check. This workflow exercises file fallback.
-  await page.route('https://app.cadit.app/**', route => route.abort());
+  const externalEditorRequests = [];
+  await page.route('https://app.cadit.app/**', route => {
+    externalEditorRequests.push(route.request().url());
+    return route.abort();
+  });
   await page.goto(base + '/signup');
   const consent = page.getByRole('button', { name: 'Essential only' });
   if (await consent.isVisible()) await consent.click();
@@ -36,6 +39,8 @@ try {
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.getByRole('heading', { name: 'Finish signing up' }).waitFor();
   assert.equal(await page.getByText('What are you building?', { exact: true }).count(), 0);
+  await page.locator('summary').filter({ hasText: 'Customize workspace' }).click();
+  await page.getByRole('radio', { name: /Personal workspace/ }).check();
   await page.getByRole('checkbox', { name: /I agree to the Terms of Service/ }).check();
   await page.getByRole('button', { name: 'Create account' }).click();
   await page.getByRole('dialog', { name: 'What are you building?' }).waitFor();
@@ -186,6 +191,10 @@ try {
   await studio.getByLabel('Design name').fill('Lamp assembly');
   await studio.getByRole('button', { name: 'Create diagram' }).click();
   await page.getByRole('heading', { name: 'Lamp assembly' }).waitFor();
+  await page.getByRole('link', { name: 'Ask about this design' }).click();
+  await page.getByRole('button', { name: 'Summarise this design' }).click();
+  await page.getByRole('heading', { name: /Saved design · Lamp assembly/ }).waitFor();
+  await page.getByRole('link', { name: /Back to Lamp assembly/ }).click();
   await page.getByRole('button', { name: 'Add box' }).click();
   await page.getByRole('button', { name: 'Save a version' }).click();
   await page.getByText(/revision 2/i).first().waitFor();
@@ -277,6 +286,10 @@ try {
   await design.getByText('File versions (2)').waitFor();
   await design.getByRole('link', { name: 'Lamp assembly' }).click();
   await page.getByRole('heading', { name: 'Lamp assembly' }).waitFor();
+  await page.getByRole('link', { name: 'Ask about this design' }).click();
+  await page.getByRole('button', { name: 'Summarise this design' }).click();
+  await page.getByRole('heading', { name: /Saved design · Lamp assembly/ }).waitFor();
+  await page.getByRole('link', { name: /Back to Lamp assembly/ }).click();
   await page.getByRole('button', { name: 'Add box' }).click();
   await page.getByRole('button', { name: 'Save a version' }).click();
   await page.getByText(/revision 3/i).first().waitFor();
@@ -347,7 +360,49 @@ try {
   layout = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
   assert(layout[0] <= layout[1], String(layout));
   assert.deepEqual(errors, []);
+  assert.deepEqual(externalEditorRequests, []);
   console.log('PASS project creation, path, optional step, approvals, native 3D model, STL, diagram versions, file attachment/history, parts, tests/fixes, immutable release, mobile and project switching');
+
+  const teamOwner = await browser.newPage({ viewport: { width: 390, height: 850 } });
+  const teamMember = await browser.newPage({ viewport: { width: 390, height: 850 } });
+  const teamCall = async (client, path, data) => {
+    const response = await client.request.fetch(base + '/api' + path, {
+      method: data ? 'POST' : 'GET', data, headers: { origin: base }
+    });
+    assert(response.ok(), `${path} ${response.status()}`);
+    return response.json();
+  };
+  const identity = name => ({
+    name, email: `team-${randomBytes(8).toString('hex')}@example.test`,
+    password: `Team-9!${randomBytes(18).toString('hex')}`, acceptedTerms: true
+  });
+  await teamCall(teamOwner, '/auth/register', { ...identity('Team owner'), workspaceMode: 'team' });
+  const memberInvite = await teamCall(teamOwner, '/workspace/invites', { role: 'member' });
+  const memberData = await teamCall(teamMember, '/auth/register', { ...identity('Named teammate'), inviteToken: new URL(memberInvite.url).pathname.split('/').pop() });
+  const teamProposal = await teamCall(teamOwner, '/projects/journey-preview', { idea: 'A reading list application', category: 'software' });
+  const teamProject = await teamCall(teamOwner, '/projects', { key: 'TEAMAPP', name: 'Team reading list', proposalId: teamProposal.proposalId });
+  const teamRoot = `/journeys/projects/${teamProject.id}`;
+  const teamStep = (await teamCall(teamOwner, teamRoot)).stages[0].activities[0];
+  const teamUrl = `${base}/?project=${teamProject.id}&step=${teamStep.id}`;
+  for (const client of [teamOwner, teamMember]) {
+    await client.goto(teamUrl);
+    const banner = client.getByRole('button', { name: 'Essential only' });
+    if (await banner.isVisible()) await banner.click();
+  }
+  const ownerStep = teamOwner.locator(`[id="${teamStep.id}"]`);
+  await ownerStep.getByLabel('Assign this step').selectOption(memberData.user.id);
+  await ownerStep.getByText('Only Named teammate can finish this step.').waitFor();
+  assert.equal(await ownerStep.getByRole('button', { name: 'Save and finish step' }).count(), 0);
+  await teamMember.reload();
+  const memberStep = teamMember.locator(`[id="${teamStep.id}"]`);
+  assert.equal(await memberStep.getByLabel('Assign this step').count(), 0);
+  await memberStep.getByLabel('Step notes').fill('Students need a shared list they can use during class.');
+  await memberStep.getByRole('button', { name: 'Save and finish step' }).click();
+  await memberStep.getByText('Step complete', { exact: true }).waitFor();
+  await teamOwner.close();
+  await teamMember.close();
+  console.log('PASS owner assignment and assignee-only completion on mobile');
+
 } finally {
   await browser.close();
 }

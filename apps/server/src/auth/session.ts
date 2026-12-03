@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { Role } from '@sv/shared';
+import type { Role, WorkspaceMode } from '@sv/shared';
 import { config } from '../config.js';
 import { db, type Db } from '../db/index.js';
 import { forbidden, unauthorized } from '../lib/http.js';
@@ -16,6 +16,7 @@ export interface AuthContext {
   name: string;
   email: string;
   workspaceId: string;
+  workspaceMode: WorkspaceMode;
   role: Role;
   isAdmin: boolean;
   isDemo: boolean;
@@ -78,9 +79,10 @@ export async function loadSession(req: Request, res: Response, next: NextFunctio
     const row = await db
       .selectFrom('sessions as s')
       .innerJoin('users as u', 'u.id', 's.user_id')
+      .innerJoin('workspaces as w', 'w.id', 's.workspace_id')
       .leftJoin('memberships as m', (j) => j.onRef('m.user_id', '=', 's.user_id').onRef('m.workspace_id', '=', 's.workspace_id'))
       .leftJoin('demo_guests as d', 'd.user_id', 's.user_id')
-      .select(['s.id', 's.user_id', 's.workspace_id', 's.expires_at', 's.last_seen_at', 'u.name', 'u.email', 'u.is_admin', 'u.is_disabled', 'm.role', 'd.workspace_id as demo_workspace_id', 'd.expires_at as demo_expires_at'])
+      .select(['s.id', 's.user_id', 's.workspace_id', 's.expires_at', 's.last_seen_at', 'u.name', 'u.email', 'u.is_admin', 'u.is_disabled', 'm.role', 'w.mode', 'd.workspace_id as demo_workspace_id', 'd.expires_at as demo_expires_at'])
       .where('s.id', '=', id)
       .executeTakeFirst();
 
@@ -102,6 +104,7 @@ export async function loadSession(req: Request, res: Response, next: NextFunctio
       name: row.name,
       email: row.email,
       workspaceId: row.workspace_id,
+      workspaceMode: row.mode,
       role: row.role,
       isAdmin: row.is_admin,
       isDemo: !!row.demo_expires_at
