@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRight, ArrowUpRight, ChevronDown, PenTool, Route, Sparkles } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUpRight, Check, PenTool, Route, Sparkles } from 'lucide-react';
 import { Link } from 'react-router';
 import { PublicBrand } from '../components/marketing/PublicBrand';
 import { EducationSection } from '../components/marketing/EducationSection';
@@ -12,6 +12,8 @@ const sectionHeading = 'max-w-xl text-3xl font-semibold leading-[1.09] tracking-
 
 const navLinks = [
   ['#how-it-works', 'How it works'],
+  ['#capabilities', 'See an example'],
+  ['#working-together', 'Working together'],
   ['#education', 'For schools'],
   ['#faq', 'FAQ']
 ];
@@ -64,17 +66,37 @@ function ProductScreen({ screen, hero = false }: { screen: keyof typeof screens;
 }
 
 const faqs = [
-  { q: 'Do I need experience?', a: 'You can start with just an idea. A short walkthrough shows you where to make a plan, draw a design and ask for help.' },
-  { q: 'Can I try it without an account?', a: 'Yes. The demo opens a sample project. Demo changes expire after two hours.' },
-  { q: 'Can I work with a team?', a: 'Yes. A workspace admin can invite teammates, assign steps and review their work.' },
+  { q: 'Do I need experience?', a: 'A sentence about your idea is enough. A short walkthrough opens when you first visit Journey. You can skip it and replay it from the account menu.' },
+  { q: 'What kinds of projects can I start?', a: 'You can plan a physical product, an app, or something that combines both. The plan starts from the idea and details you share.' },
+  { q: 'What if I’ve already started building?', a: 'Tell us how far along you are when you set up the project. You can preview the suggested plan before saving it and review changes as your project develops.' },
+  { q: 'Can I use designs I already have?', a: 'Yes. Upload a drawing or other file to the Journey step where you need it. The built-in Design Studio can also make editable diagrams and simple 3D models.' },
+  { q: 'Can I try it without an account?', a: 'Yes. The demo opens the desk lamp Journey so you can explore its steps. Demo changes expire after two hours. Design Studio and AI Assistant are available in an account.' },
   { q: 'Do I need a credit card?', a: 'You can get started without payment details. Pricing is not currently offered on this website.' }
 ];
 
 const steps = [
-  { icon: Route, label: 'Journey', title: 'Get a plan', description: 'Describe your idea in a sentence. See what to do first, then work through the plan one step at a time.' },
-  { icon: PenTool, label: 'Design Studio', title: 'Show what you mean', description: 'Draw a diagram or make a simple 3D model. Save it with the step you’re working on.' },
-  { icon: Sparkles, label: 'AI Assistant', title: 'Ask for help', description: 'Ask what a step means or what to do next. The Assistant can use the work you’ve already saved.' }
+  { icon: Route, label: 'Journey', title: 'Get a plan', description: 'Describe your idea in a sentence. Preview your suggested plan, then see what to do next.', href: '#journey-example' },
+  { icon: PenTool, label: 'Design Studio', title: 'Show what you mean', description: 'Draw a diagram or make a simple 3D model. Save it with the step you’re working on.', href: '#design' },
+  { icon: Sparkles, label: 'AI Assistant', title: 'Ask for help', description: 'Ask what a step means or what to do next. The Assistant can use the work you’ve already saved.', href: '#intelligence' }
 ];
+
+const examples = [
+  {
+    id: 'journey-example', screen: 'journey', title: 'See what to do next',
+    description: 'The lamp project starts with a question. Do students who share a room need their own reading light? Journey shows that step and gives you a place to save what you find.',
+    actions: ['Preview a plan before creating the project.', 'Keep notes, files and test results with the steps they belong to.']
+  },
+  {
+    id: 'design', screen: 'studio', title: 'Turn a rough idea into a design',
+    description: 'Draw how the lamp’s light, dimmer and power supply fit together. Link the drawing to the Journey so you can reopen it from the step.',
+    actions: ['Make a diagram or build and rotate a simple 3D model in your browser.', 'Save versions and download 3D models as STL files.']
+  },
+  {
+    id: 'intelligence', screen: 'assistant', title: 'Get help when you’re stuck',
+    description: 'Open the Assistant from the lamp’s research step and ask, “What should I do here?” It can explain the step using the saved project details.',
+    actions: ['Ask what’s done and where to pick up.', 'When AI replies are available, request a draft checklist or document to review.']
+  }
+] as const;
 
 export function LandingPage() {
   return <div className="landing min-h-full bg-white text-[#17384e] selection:bg-[#cdebe8]">
@@ -85,7 +107,7 @@ export function LandingPage() {
         <div className="mx-auto grid max-w-[1344px] items-center gap-9 lg:grid-cols-[minmax(0,0.73fr)_minmax(0,1.27fr)] lg:gap-10 xl:gap-14">
           <div className="min-w-0">
             <h1 className="max-w-[13ch] text-[clamp(2.65rem,4.4vw,4.8rem)] font-semibold leading-[1.01] tracking-[-0.062em] text-[#102f46]">Turn your idea into a product.</h1>
-            <p className="mt-5 max-w-lg text-base leading-7 text-slate-600 sm:text-lg sm:leading-8">Tell us what you want to build. We’ll suggest a plan and show you the next step.</p>
+            <p className="mt-5 max-w-lg text-base leading-7 text-slate-600 sm:text-lg sm:leading-8">Tell us what you want to build. We’ll suggest a plan and give you one place to keep your designs, notes, and questions as you go.</p>
             <div className="mt-7 flex flex-wrap gap-3">
               <Link to="/signup" className={primary}>Get Started <ArrowRight className="size-4" aria-hidden="true" /></Link>
               <Link to="/try-demo" className={secondary}>Try the demo</Link>
@@ -101,27 +123,60 @@ export function LandingPage() {
 
       <section id="how-it-works" className={section} aria-labelledby="how-heading">
         <span id="about" className="block scroll-mt-24" />
-        <span id="walkthrough" className="block scroll-mt-24" />
         <div className="mx-auto max-w-[1240px]">
           <h2 id="how-heading" className={sectionHeading}>From idea to first steps</h2>
           <div className="mt-8 grid gap-4 md:grid-cols-3">
-            {steps.map(({ icon: Icon, label, title, description }) => (
+            {steps.map(({ icon: Icon, label, title, description, href }) => (
               <article key={label} className="rounded-2xl border border-[#dce8ea] p-5 sm:p-6">
                 <p className="flex items-center gap-2 text-sm font-medium text-[#165b70]"><Icon className="size-5" aria-hidden="true" />{label}</p>
                 <h3 className="mt-3 text-xl font-semibold text-[#15384f]">{title}</h3>
                 <p className="mt-2 text-sm leading-6 text-slate-600">{description}</p>
+                <a href={href} className={`${textLink} mt-2`}>See {label} in action <ArrowDown className="size-3.5" aria-hidden="true" /></a>
               </article>
             ))}
           </div>
-          <details id="capabilities" className="group mt-6 scroll-mt-24 rounded-xl border border-[#dce8ea]">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 text-sm font-semibold marker:content-none">
-              See more of the desk lamp project <ChevronDown className="size-4 group-open:rotate-180" aria-hidden="true" />
-            </summary>
-            <div className="grid gap-5 border-t border-[#dce8ea] p-4 md:grid-cols-2">
-              <article id="design" className="min-w-0"><ProductScreen screen="studio" /></article>
-              <article id="intelligence" className="min-w-0"><ProductScreen screen="assistant" /></article>
+        </div>
+      </section>
+
+      <section id="capabilities" className={`${section} border-y border-[#dce8ea] bg-[#f3f7f8]`} aria-labelledby="example-heading">
+        <span id="walkthrough" className="block scroll-mt-24" />
+        <div className="mx-auto max-w-[1240px]">
+          <h2 id="example-heading" className={sectionHeading}>Follow a desk lamp project</h2>
+          <p className="mt-3 max-w-2xl text-base leading-7 text-slate-600">One idea becomes a plan, a drawing, and a conversation. Each screen below comes from the same example project.</p>
+          <div className="mt-8 divide-y divide-[#d7e5e7]">
+            {examples.map(({ id, screen, title, description, actions }, index) => (
+              <article key={id} id={id} className={`grid scroll-mt-24 gap-6 py-7 first:pt-0 last:pb-0 md:items-center md:gap-10 lg:py-10 ${index % 2
+                ? 'md:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]'
+                : 'md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]'}`}>
+                <div className={index % 2 ? 'md:col-start-2 md:row-start-1' : ''}>
+                  <h3 className="text-xl font-semibold tracking-tight text-[#15384f] sm:text-2xl">{title}</h3>
+                  <p className="mt-3 max-w-prose text-sm leading-6 text-slate-600 sm:text-base">{description}</p>
+                  <ul className="mt-4 space-y-2">
+                    {actions.map(action => <li key={action} className="flex gap-2.5 text-sm leading-6 text-[#234659]">
+                      <Check className="mt-1 size-4 shrink-0 text-[#17766f]" aria-hidden="true" />{action}
+                    </li>)}
+                  </ul>
+                </div>
+                <div className={index % 2 ? 'min-w-0 md:col-start-1 md:row-start-1' : 'min-w-0'}><ProductScreen screen={screen} /></div>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="working-together" className={section} aria-labelledby="team-heading">
+        <div className="mx-auto grid max-w-[1240px] gap-7 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] md:gap-12">
+          <h2 id="team-heading" className={sectionHeading}>Build on your own or as a team</h2>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div className="border-t border-[#cfdee1] pt-4">
+              <h3 className="font-semibold text-[#15384f]">On your own</h3>
+              <p className="mt-2 text-sm leading-6 text-slate-600">Keep ideas, drawings and decisions together. Save your work as you go so you can pick up where you left off.</p>
             </div>
-          </details>
+            <div className="border-t border-[#cfdee1] pt-4">
+              <h3 className="font-semibold text-[#15384f]">With a team</h3>
+              <p className="mt-2 text-sm leading-6 text-slate-600">A workspace admin can invite teammates and assign Journey steps. The assigned person completes the step, and the team can see who’s responsible for the next one.</p>
+            </div>
+          </div>
         </div>
       </section>
 

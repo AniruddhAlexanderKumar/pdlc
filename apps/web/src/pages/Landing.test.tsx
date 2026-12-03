@@ -11,7 +11,7 @@ test('landing shows actual product screens and accurately describes the sample w
   const page = renderToStaticMarkup(<MemoryRouter><LandingPage /></MemoryRouter>);
   for (const screen of ['journey', 'studio', 'assistant']) {
     const asset = `/product-screens/${screen}.webp`;
-    if (screen !== 'journey') assert.ok(page.includes(`src="${asset}"`));
+    assert.ok(page.includes(`src="${asset}"`));
     assert.ok(page.includes(`href="${asset}"`));
   }
   assert.match(page, /Turn your idea into a product/);
@@ -21,6 +21,8 @@ test('landing shows actual product screens and accurately describes the sample w
   assert.match(page, /Get a plan/);
   assert.match(page, /Show what you mean/);
   assert.match(page, /Ask for help/);
+  assert.match(page, /Follow a desk lamp project/);
+  assert.match(page, /The assigned person completes the step/);
 });
 
 test('landing leads with Get Started and never links to pricing', () => {
