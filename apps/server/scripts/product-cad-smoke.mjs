@@ -58,7 +58,7 @@ async function run() {
   const saveCad = await call(cookie, 'POST', `/products/${productId}/cad-model`, {
     filename: 'drone_casing_v1.stl',
     stlBase64: testBase64,
-    summary: 'Initial CADit 3D export'
+    summary: 'Initial STL upload'
   });
   assert.equal(saveCad.status, 201, `Failed to save CAD model: ${JSON.stringify(saveCad.data)}`);
   assert.equal(saveCad.data.model.headRevision, 1);

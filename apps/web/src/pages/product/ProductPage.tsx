@@ -45,9 +45,25 @@ export function ProductPage() {
   const collabQuery = useCollaboration(id);
   const collab = collabQuery.data;
 
+  const product = data?.products.find((p) => p.id === id);
+  // Prefer the server journey for ownership, blockers and approval. Fall back
+  // to the product data while the collaboration request loads.
+  const journey = collab?.journey ?? (product && buildJourney(product, {
+    materials,
+    visitedStages: product.legacyStage ? STAGE_IDS.slice(0, STAGE_IDS.indexOf(product.legacyStage) + 1) : []
+  }));
+  const completedStage = journey?.current.complete ? journey.current.id : null;
+  const [celebrated, setCelebrated] = useState<string | null>(null);
+  const [celebrating, setCelebrating] = useState<StageId | null>(null);
+  useEffect(() => {
+    if (completedStage && celebrated !== completedStage) {
+      setCelebrated(completedStage);
+      setCelebrating(completedStage);
+    }
+  }, [completedStage, celebrated]);
+
   if (isLoading || !data) return <Spinner />;
-  const product = data.products.find((p) => p.id === id);
-  if (!product) {
+  if (!product || !journey) {
     return (
       <div className="p-6">
         <EmptyState
@@ -67,27 +83,6 @@ export function ProductPage() {
   const activeTab = (TABS.some((t) => t.id === tab) ? tab : 'journey') as TabId;
   const goTab = (t: TabId) => navigate(`/products/${product.id}/${t}`);
   const { summary, health, quest } = productMetrics(product, materials);
-
-  // One journey model drives every surface: the map, the stage overview, the
-  // locks and the "continue" action. It reads completion from stageQuest(), the
-  // same rule the server enforces, so the UI cannot overstate progress.
-  // Prefer the server's journey: it carries ownership, blockers and the
-  // approval gate. The locally built one is the fallback while it loads.
-  const localJourney = buildJourney(product, {
-    materials,
-    visitedStages: product.legacyStage ? STAGE_IDS.slice(0, STAGE_IDS.indexOf(product.legacyStage) + 1) : []
-  });
-  const journey = collab?.journey ?? localJourney;
-
-  // Completion celebration: fire once when the current stage flips to complete.
-  const [celebrated, setCelebrated] = useState<string | null>(null);
-  const [celebrating, setCelebrating] = useState<StageId | null>(null);
-  useEffect(() => {
-    if (journey.current.complete && celebrated !== journey.current.id) {
-      setCelebrated(journey.current.id);
-      setCelebrating(journey.current.id);
-    }
-  }, [journey.current.complete, journey.current.id, celebrated]);
 
   const advance = (to: StageId) => update.mutate({ stage: to });
   const openHref = (href: string) => navigate(href);

@@ -5,11 +5,11 @@
 The Express application scopes Journey, design, evidence, proposals and Assistant conversations to the authenticated workspace and selected project. Sign-up requires explicit acceptance of terms for both new workspaces and invitations. When email confirmation is enforced, the verification response is handled before the browser enters the workspace. Project brief downloads require the current workspace session. Workspace owners and admins manage team assignments and approve Journey updates. In teams, Journey activity and stage-linked task writes that advance work verify the effective assignee under the project lock. Review approval and completion are separate actions. Editing a native design directly linked to a team step follows the step's current assignment, including after reassignment. The scoped Assistant validates design IDs against its selected project. A project-scoped Assistant can use saved project context and Help Centre search. It has no tool access to write project records or look up other projects. [Journey scope and approvals](JOURNEY_FIRST.md)
 
 
-## Founder prototype and CADit release gates
+## Founder prototype and Design Studio
 
 The upstream `/api/founders-console` prototype returns sample records and simulated outcomes and lacks a founder-specific authorization boundary. It is unmounted and its namespace is denied for all methods before ordinary session loading; the prototype UI is unavailable. The separate experimental founder flows remain local/test-only and their production security review remains blocked. No founder-management rollout is implied by CI.
 
-The CADit iframe validates both the exact origin and the iframe window before accepting messages; it sends no partner credentials. Its live permissions, hosting headers and export remain unverified; see `docs/cadit-design-studio.md`. The separate upstream NVIDIA vision service accepts image URLs, falls back from the NVIDIA key to the generic AI key, and logs/returns upstream error text. Its credential routing, data disclosure and error handling require review before production use; the TypeScript fix alone is not security approval.
+The 3D editor runs locally in the browser. CSP limits frames to the application origin. Product exports are generated on the server from a saved model version associated with the same workspace and product. The separate upstream NVIDIA vision service accepts image URLs, falls back from the NVIDIA key to the generic AI key, and logs/returns upstream error text. Its credential routing, data disclosure and error handling require review before production use; the TypeScript fix alone is not security approval.
 
 ## Authentication and authorization
 

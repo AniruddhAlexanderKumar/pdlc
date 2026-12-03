@@ -6,7 +6,7 @@ process.env.NODE_ENV = "test";
 process.env.DATABASE_URL = "postgres://test:test@127.0.0.1:1/disposable";
 const { createApp } = await import("../app.js");
 
-test("CSP permits only CADit and self as frames without relaxing frame ancestry", async () => {
+test("CSP permits only same-origin content as frames without relaxing frame ancestry", async () => {
   const server = createApp().listen(0, "127.0.0.1");
   try {
     await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -16,7 +16,7 @@ test("CSP permits only CADit and self as frames without relaxing frame ancestry"
     const csp = response.headers.get("content-security-policy") ?? "";
     assert.match(
       csp,
-      /(?:^|;)frame-src 'self' https:\/\/app\.cadit\.app(?:;|$)/,
+      /(?:^|;)frame-src 'self'(?:;|$)/,
     );
     assert.match(csp, /(?:^|;)frame-ancestors 'none'(?:;|$)/);
     assert.equal(response.headers.get("x-frame-options"), "SAMEORIGIN");

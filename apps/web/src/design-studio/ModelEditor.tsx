@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useBlocker } from 'react-router';
+import { Link, useBlocker } from 'react-router';
 import { makeModelStl } from '@sv/cad-core';
-import type { DesignDetail, DesignRevision, ModelSource } from '@sv/shared';
+import type { DesignDetail, DesignRevision, ModelSource, ProductCadModel } from '@sv/shared';
 import { get, post, put } from '../api/client';
 import { journeyKeys } from '../api/projectJourney';
 import { recordsKey } from '../api/journeyRecords';
@@ -17,7 +17,6 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
   const [profile, setProfile] = useState(initial.source.profile);
   const [values, setValues] = useState(() => inputValues(initial.source));
   const [summary, setSummary] = useState('');
-  const [url, setUrl] = useState('');
   const qc = useQueryClient();
   const { document } = saved;
   const path = `/designs/${document.id}`;
@@ -33,13 +32,6 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
     catch (error) { return { problem: error instanceof Error ? error.message : 'Could not build this shape.' }; }
   }, [profile, values]);
 
-  useEffect(() => {
-    if (!geometry.bytes) { setUrl(''); return; }
-    const preview = URL.createObjectURL(new Blob([geometry.bytes], { type: 'model/stl' }));
-    setUrl(preview);
-    return () => URL.revokeObjectURL(preview);
-  }, [geometry]);
-
   function receive(next: DesignDetail<ModelSource>) {
     setSaved(next);
     setProfile(next.source.profile);
@@ -47,6 +39,9 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
     setSummary('');
     qc.setQueryData(['design', workspaceId, document.id], next);
     void qc.invalidateQueries({ queryKey: historyKey });
+    if (document.productId) {
+      void qc.invalidateQueries({ queryKey: ['designs', workspaceId, 'product-models', document.productId] });
+    }
     if (document.projectId) {
       void qc.invalidateQueries({ queryKey: recordsKey(document.projectId) });
       void qc.invalidateQueries({ queryKey: journeyKeys.project(document.projectId) });
@@ -61,7 +56,14 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
     mutationFn: (version: number) => post<DesignDetail<ModelSource>>(`${path}/revisions/${version}/restore`, { expectedRevision: document.headRevision }),
     onSuccess: next => { save.reset(); receive(next); }
   });
-  const busy = save.isPending || restore.isPending;
+  const publish = useMutation({
+    mutationFn: ({ productId, revision }: { productId: string; revision: number }) =>
+      post<{ model: ProductCadModel }>(`/products/${productId}/cad-model`, { designId: document.id, revision }),
+    onSuccess: (_, { productId }) => {
+      void qc.invalidateQueries({ queryKey: ['product-cad', productId] });
+    }
+  });
+  const busy = save.isPending || restore.isPending || publish.isPending;
   const locked = busy || !document.canEdit;
   const blocker = useBlocker(({ currentLocation, nextLocation }) =>
     (dirty || busy) && currentLocation.pathname !== nextLocation.pathname
@@ -88,13 +90,15 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
 
   return <div className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
     <header>
+      {document.productId && <Link className="mb-2 inline-block text-sm font-medium text-blue-700 underline dark:text-blue-300"
+        to={`/products/${document.productId}/cad?mode=studio`}>Back to product models</Link>}
       <h1 className="text-2xl font-semibold">{document.title}</h1>
       <p role="status" className="text-sm text-zinc-500">Version {document.headRevision} · {busy ? 'Saving…' : dirty ? 'Unsaved changes' : document.canEdit ? 'Saved' : 'Read only'}</p>
     </header>
     <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
       <Card className="min-w-0 overflow-hidden p-3">
         <h2 className="mb-2 font-semibold">3D preview</h2>
-        {url ? <StlViewer url={url} autoRotate={false} /> : <p className="p-3 text-sm">Enter the model dimensions to see a preview.</p>}
+        {geometry.bytes ? <StlViewer bytes={geometry.bytes} autoRotate={false} /> : <p className="p-3 text-sm">Enter the model dimensions to see a preview.</p>}
       </Card>
       <Card className="space-y-3 p-4">
         <h2 className="font-semibold">Shape and dimensions</h2>
@@ -119,6 +123,16 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
         {(geometry.problem || save.error || restore.error) && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{geometry.problem || save.error?.message || restore.error?.message}</p>}
       </Card>
     </div>
+    {document.productId && <Card className="space-y-2 p-4">
+      <h2 className="font-semibold">Product STL</h2>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">Add this saved version to the product’s STL history and preview it in the 3D CAD tab.</p>
+      <Button variant="secondary" disabled={busy || dirty} onClick={() => {
+        if (document.productId) publish.mutate({ productId: document.productId, revision: document.headRevision });
+      }}>{publish.isPending ? 'Adding STL…' : 'Add version to product STL history'}</Button>
+      {dirty && <p className="text-sm text-zinc-600 dark:text-zinc-400">Save your changes first.</p>}
+      {publish.data && <p role="status" className="text-sm">Added STL revision {publish.data.model.headRevision} to the product.</p>}
+      {publish.error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{publish.error.message}</p>}
+    </Card>}
     <Card className="space-y-3 p-4">
       <h2 className="font-semibold">Version history</h2>
       {history.error && <p role="alert">{history.error.message}</p>}

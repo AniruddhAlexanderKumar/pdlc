@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
@@ -17,12 +17,13 @@ import {
   Printer,
   Scale
 } from 'lucide-react';
-import type { Product, ProductCadModel } from '@sv/shared';
-import { CaditEditor } from '../../cad/CaditEditor';
+import type { DesignDetail, DesignDocument, ModelSource, Product, ProductCadModel, Project } from '@sv/shared';
 import { StlViewer } from '../../cad/StlViewer';
-import { Button, Card, CardHeader, cx } from '../../components/ui';
+import { Button, Card, CardHeader, Input, Select, cx } from '../../components/ui';
 import { useToast } from '../../components/Toast';
 import { get, post, put } from '../../api/client';
+import { useSession } from '../../api/hooks';
+import { recordsKey } from '../../api/journeyRecords';
 import { useMoney } from '../../lib/money';
 
 interface CadTabProps {
@@ -51,6 +52,70 @@ function blobToBase64(blob: Blob): Promise<string> {
     reader.onerror = reject;
     reader.readAsDataURL(blob);
   });
+}
+
+function ProductModelStudio({ product }: CadTabProps) {
+  const { workspace } = useSession();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [title, setTitle] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const modelsKey = ['designs', workspace.id, 'product-models', product.id];
+  const projects = useQuery({ queryKey: ['projects'], queryFn: () => get<Project[]>('/projects') });
+  const models = useQuery({
+    queryKey: modelsKey,
+    queryFn: () => get<DesignDocument[]>(`/designs?productId=${product.id}&kind=model`)
+  });
+  const create = useMutation({
+    mutationFn: (name: string) => post<DesignDetail<ModelSource>>('/designs', {
+      title: name, kind: 'model', productId: product.id, projectId: projectId || null
+    }),
+    onSuccess: ({ document }) => {
+      void queryClient.invalidateQueries({ queryKey: modelsKey });
+      if (document.projectId) void queryClient.invalidateQueries({ queryKey: recordsKey(document.projectId) });
+      navigate(`/designs/${document.id}`);
+    }
+  });
+
+  return <Card className="space-y-5 p-5">
+    <header className="space-y-2">
+      <Link className="text-sm font-medium text-blue-700 underline dark:text-blue-300" to={`/products/${product.id}/cad`}>Back to 3D CAD</Link>
+      <h2 className="text-xl font-semibold">3D Design Studio</h2>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        Build a box, cylinder, or triangular prism. Set its dimensions, inspect the 3D preview, and save a version for {product.name}.
+      </p>
+    </header>
+    <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
+      event.preventDefault();
+      if (title.trim() && !create.isPending) create.mutate(title.trim());
+    }}>
+      <label className="min-w-0 flex-1 text-sm sm:max-w-xs">
+        Model name
+        <Input value={title} onChange={event => setTitle(event.target.value)} maxLength={120} required />
+      </label>
+      {Boolean(projects.data?.length) && <label className="block w-full text-sm sm:max-w-xs">
+        Journey project (optional)
+        <Select value={projectId} onChange={event => setProjectId(event.target.value)}>
+          <option value="">Product only</option>
+          {projects.data?.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </Select>
+      </label>}
+      <Button type="submit" disabled={!title.trim() || create.isPending}>{create.isPending ? 'Creating…' : 'Create 3D model'}</Button>
+    </form>
+    {create.error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{create.error.message}</p>}
+    <section className="space-y-2" aria-label="Editable product models">
+      <h3 className="font-semibold">Editable models</h3>
+      {models.isPending && <p role="status" className="text-sm">Loading models…</p>}
+      {models.error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{models.error.message}</p>}
+      {models.data?.length === 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">Create your first editable model above.</p>}
+      {models.data && models.data.length > 0 && <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
+        {models.data.map(model => <li key={model.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+          <Link className="min-w-0 break-words font-medium text-blue-700 underline dark:text-blue-300" to={`/designs/${model.id}`}>{model.title}</Link>
+          <span className="text-zinc-600 dark:text-zinc-400">Version {model.headRevision}</span>
+        </li>)}
+      </ul>}
+    </section>
+  </Card>;
 }
 
 export function CadTab({ product }: CadTabProps) {
@@ -82,7 +147,7 @@ export function CadTab({ product }: CadTabProps) {
       return post<{ model: ProductCadModel }>(`/products/${product.id}/cad-model`, {
         filename,
         stlBase64,
-        summary: summary || `Exported from CADit Studio (${(blob.size / 1024).toFixed(0)} KB)`
+        summary
       });
     },
     onSuccess: (data) => {
@@ -124,10 +189,6 @@ export function CadTab({ product }: CadTabProps) {
     }
   });
 
-  const handleExportStl = async (blob: Blob, filename: string) => {
-    await saveMutation.mutateAsync({ filename, blob });
-  };
-
   const handleFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -160,18 +221,7 @@ export function CadTab({ product }: CadTabProps) {
   const estimatedCost = (estimatedGrams / 1000) * materialsConfig[materialType].costPerKg;
   const estimatedHours = Math.max(0.5, Number((estimatedGrams / 18).toFixed(1)));
 
-  // If in dedicated full-screen studio mode, render the edge-to-edge CADit Studio!
-  if (isStudio) {
-    return (
-      <CaditEditor
-        documentName={`${product.name} CAD`}
-        partnerName="SolutionVelocity"
-        fullViewport={true}
-        onClose={() => setSearchParams({})}
-        onExportStl={handleExportStl}
-      />
-    );
-  }
+  if (isStudio) return <ProductModelStudio key={product.id} product={product} />;
 
   const currentPreviewRev = activePreviewRevision ?? model?.headRevision;
   const previewDownloadUrl = model
@@ -209,7 +259,7 @@ export function CadTab({ product }: CadTabProps) {
             3D Physical Modeling &amp; Enclosures
           </h2>
           <p className="mt-1.5 text-sm text-slate-600 dark:text-zinc-400">
-            Design parts with the integrated full-screen CAD studio, or upload existing 3D models (.STL). Track versioned binary revisions and calculate prototyping costs linked to your Bill of Materials.
+            Create parts in the built-in 3D Design Studio or upload STL files. Preview saved revisions and estimate prototyping costs for your Bill of Materials.
           </p>
         </div>
 
@@ -242,7 +292,7 @@ export function CadTab({ product }: CadTabProps) {
             icon={<Maximize2 className="h-4 w-4" />}
             className="shadow-md font-semibold text-sm px-5 py-2.5"
           >
-            Launch 3D Studio <ArrowRight className="h-4 w-4 ml-1" />
+            Open 3D Design Studio <ArrowRight className="h-4 w-4 ml-1" />
           </Button>
         </div>
       </div>
@@ -278,7 +328,7 @@ export function CadTab({ product }: CadTabProps) {
                 onClick={() => setSearchParams({ mode: 'studio' })}
                 icon={<Maximize2 className="h-3.5 w-3.5" />}
               >
-                Expand Studio
+                Edit product models
               </Button>
             </div>
           </div>
@@ -298,7 +348,7 @@ export function CadTab({ product }: CadTabProps) {
                 No 3D Model Attached to {product.name}
               </h3>
               <p className="mt-1 text-xs text-slate-300 max-w-md">
-                Launch the dedicated 3D CAD studio to model parts, or upload an existing STL artifact from your computer.
+                Create a model in the 3D Design Studio or upload an STL file.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3 mt-2">
@@ -309,7 +359,7 @@ export function CadTab({ product }: CadTabProps) {
                 icon={<Maximize2 className="h-3.5 w-3.5" />}
                 className="font-medium"
               >
-                Launch 3D CAD Studio
+                Create or open a model
               </Button>
               <Button
                 size="sm"

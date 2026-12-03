@@ -5,7 +5,7 @@
 The Express application uses the Kysely migrations under `apps/server/src/db/migrations`. Run `npm run migrate` before starting a new build when `MIGRATIONS_ON_STARTUP=false`. Adaptive Journey migrations 040–042 add onboarding previews, evidence and activity history, and adaptation versions. Existing project rows and evidence are preserved. The application uses built-in Journey templates when the AI provider is unavailable. [Solution Velocity setup](README.md)
 
 
-> **Scope warning:** The remainder of this file describes the separate Next/Prisma tree and must not be used as the deployment guide for the root `apps/*` Solution Velocity workspace or the current Dockerfile. That workspace uses Kysely migrations and an Express/Vite build; consult `README.md`, `SERVER_SETUP.md`, and `docs/cadit-design-studio.md`. CI tests only disposable PostgreSQL and does not establish deployed migration, backup or secret status. The main Design Studio route uses local editors and the application database. The legacy Product CAD tab has a separate CADit integration.
+> **Scope warning:** The remainder of this file describes the separate Next/Prisma tree and must not be used as the deployment guide for the root `apps/*` Solution Velocity workspace or the current Dockerfile. That workspace uses Kysely migrations and an Express/Vite build; consult `README.md`, `SERVER_SETUP.md`, and `docs/design-studio.md`. CI tests only disposable PostgreSQL and does not establish deployed migration, backup or secret status. The main Design Studio route uses local editors and the application database. Product CAD uses the same 3D editor and retains previously stored STL versions.
 
 How to run PDLC Platform in production, on infrastructure you control. If
 you are looking for how the system is built, see [ARCHITECTURE.md](./ARCHITECTURE.md);
@@ -366,4 +366,4 @@ records, back those up separately, wherever they actually live.
 
 Run the standard database migration before starting this version. Migration `038_journey_records` adds project step records and file versions to PostgreSQL. Include the new tables in database backups. If routing uploads through a reverse proxy, configure the proxy to accept the application's 10 MB file limit on Journey file routes.
 
-Apply migration `039_native_designs` to enable built-in 3D designs. It expands the allowed record types on the existing tables. Built-in 3D models and exports use the application and database alone. CADit remains available as an optional editor.
+Apply migration `039_native_designs` to enable built-in 3D designs. It expands the allowed record types on the existing tables. Built-in 3D models and exports use the application and database alone. Product CAD uses the same model tables and retains its existing STL history.

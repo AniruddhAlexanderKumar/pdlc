@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Box, RotateCcw } from 'lucide-react';
 import { Spinner } from '../components/ui';
 
-interface StlViewerProps {
-  url: string;
+type StlViewerProps = ({ url: string; bytes?: never } | { bytes: ArrayBuffer; url?: never }) & {
   className?: string;
   height?: number;
   autoRotate?: boolean;
-}
+};
 
 interface ParsedMesh {
   positions: Float32Array;
@@ -236,6 +235,7 @@ function mat4Translate(m: number[], x: number, y: number, z: number): number[] {
 
 export function StlViewer({
   url,
+  bytes,
   className = '',
   height = 360,
   autoRotate = true
@@ -257,18 +257,18 @@ export function StlViewer({
 
   const animFrameRef = useRef<number | null>(null);
 
-  // 1. Fetch & parse STL model
+  // 1. Read and parse STL bytes from the editor or a saved artifact.
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError(null);
 
-    fetch(url, { credentials: 'same-origin' })
+    const input = bytes ? Promise.resolve(bytes) : fetch(url, { credentials: 'same-origin' })
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status} fetching CAD artifact`);
         return res.arrayBuffer();
-      })
-      .then((buf) => {
+      });
+    input.then((buf) => {
         if (!active) return;
         const parsed = parseStl(buf);
         if (parsed.triangleCount === 0) {
@@ -286,7 +286,7 @@ export function StlViewer({
     return () => {
       active = false;
     };
-  }, [url]);
+  }, [url, bytes]);
 
   // 2. WebGL Rendering pipeline
   useEffect(() => {

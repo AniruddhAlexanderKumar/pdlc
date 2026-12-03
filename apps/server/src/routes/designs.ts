@@ -41,15 +41,21 @@ const saveInput=z.object({expectedRevision:z.number().int().positive(),summary:s
 const readSource = (kind: DesignKind, source: unknown) => kind === 'model' ? parse(modelSourceSchema, source) : parse(diagramSourceSchema, source);
 
 designsRouter.get('/', route(async(req,res)=>{
- const a=auth(req), { projectId }=parse(z.object({projectId:uuid.optional()}),req.query);
+ const a=auth(req), { projectId, productId, kind }=parse(z.object({
+  projectId:uuid.optional(), productId:uuid.optional(), kind:z.enum(['diagram','model']).optional()
+ }),req.query);
  if(projectId){
   const project=await db.selectFrom('projects').select('id').where('id','=',projectId).where('workspace_id','=',a.workspaceId).executeTakeFirst();
   if(!project) throw notFound('Project');
  }
  const projectFilter=projectId ? sql`AND d.project_id=${projectId}::uuid` : sql``;
+ const productFilter=productId ? sql`AND d.product_id=${productId}::uuid` : sql``;
+ const kindFilter=kind ? sql`AND d.kind=${kind}` : sql``;
  const rows=await sql<Row>`SELECT d.id,d.title,d.kind,d.owner_id,u.name AS owner_name,j.assignee_id,d.project_id,d.product_id,d.journey_activity_id,d.head_revision,d.created_at,d.updated_at
  FROM design_documents d LEFT JOIN users u ON u.id=d.owner_id
-    LEFT JOIN journey_activities j ON j.id=d.journey_activity_id AND j.project_id=d.project_id WHERE d.workspace_id=${a.workspaceId}::uuid ${projectFilter} ORDER BY d.updated_at DESC LIMIT 200`.execute(db);
+    LEFT JOIN journey_activities j ON j.id=d.journey_activity_id AND j.project_id=d.project_id
+ WHERE d.workspace_id=${a.workspaceId}::uuid ${projectFilter} ${productFilter} ${kindFilter}
+ ORDER BY d.updated_at DESC LIMIT 200`.execute(db);
  res.set('Cache-Control','no-store').json(rows.rows.map(r=>toDocument(r,a)));
 }));
 designsRouter.post('/',route(async(req,res)=>{

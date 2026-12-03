@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { chromium } from 'playwright-core';
 
-const base = 'http://localhost:5173';
+const base = process.env.JOURNEY_UI_BASE || 'http://localhost:5173';
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || process.env.BROWSER_EXECUTABLE,
   args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
@@ -359,6 +359,52 @@ try {
   assert(Number(await page.getByRole('progressbar', { name: 'Journey progress' }).getAttribute('value')) > 0);
   layout = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
   assert(layout[0] <= layout[1], String(layout));
+
+  const { data: product } = await api('/products', 'POST', { name: 'Lamp base', category: 'Hardware' });
+  const cadPath = `/products/${product.id}/cad`;
+  const productStlPath = `/products/${product.id}/cad-model`;
+  const olderStl = [
+    'solid older', 'facet normal 0 0 1', 'outer loop', 'vertex 0 0 0', 'vertex 10 0 0',
+    'vertex 0 10 0', 'endloop', 'endfacet', 'endsolid older'
+  ].join('\n');
+  await api(productStlPath, 'POST', {
+    filename: 'older-lamp.stl', stlBase64: Buffer.from(olderStl).toString('base64')
+  });
+  await page.goto(base + cadPath);
+  await page.getByRole('button', { name: 'Open 3D Design Studio' }).click();
+  await page.getByRole('heading', { name: '3D Design Studio' }).waitFor();
+  await page.getByLabel('Model name').fill('Editable lamp base');
+  await page.getByLabel('Journey project (optional)').selectOption(projectId);
+  await page.getByRole('button', { name: 'Create 3D model' }).click();
+  await page.getByRole('heading', { name: 'Editable lamp base' }).waitFor();
+  await page.getByRole('link', { name: 'Ask about this design' }).waitFor();
+  const productDesignPath = new URL(page.url()).pathname;
+  const productDesignId = productDesignPath.split('/').at(-1);
+  const { designs: projectDesigns } = await api(projectPath + '/records');
+  assert(projectDesigns.some(design => design.id === productDesignId));
+  await page.getByLabel('Shape', { exact: true }).selectOption('circle');
+  await page.getByLabel('Diameter (mm)').fill('72');
+  await page.getByRole('button', { name: 'Save a version', exact: true }).click();
+  await page.getByText('Version 2 · Saved', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Add version to product STL history' }).click();
+  await page.getByText('Added STL revision 2 to the product.').waitFor();
+  const expectedStl = await page.request.get(base + '/api' + productDesignPath + '/revisions/2/stl');
+  const actualStl = await page.request.get(base + '/api' + productStlPath + '/download');
+  assert.equal(expectedStl.status(), 200);
+  assert.equal(actualStl.status(), 200);
+  assert.deepEqual(await actualStl.body(), await expectedStl.body());
+  assert.equal(await (await page.request.get(base + '/api' + productStlPath + '/download?revision=1')).text(), olderStl);
+  const unrelatedModel = await page.request.post(base + '/api' + productStlPath, {
+    headers: { origin: base },
+    data: { designId: initial.designs.find(design => design.kind === 'model').id, revision: 2 }
+  });
+  assert.equal(unrelatedModel.status(), 404);
+  await page.getByRole('link', { name: 'Back to product models' }).click();
+  await page.getByRole('link', { name: 'Editable lamp base' }).click();
+  await page.getByText('Version 2 · Saved', { exact: true }).waitFor();
+  assert.equal(await page.getByLabel('Diameter (mm)').inputValue(), '72');
+  console.log('PASS built-in Product CAD editor, Journey project link, saved model reopening, native STL export and older STL preservation');
+
   assert.deepEqual(errors, []);
   assert.deepEqual(externalEditorRequests, []);
   console.log('PASS project creation, path, optional step, approvals, native 3D model, STL, diagram versions, file attachment/history, parts, tests/fixes, immutable release, mobile and project switching');

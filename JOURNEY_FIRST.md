@@ -68,4 +68,4 @@ npm run journey-smoke --workspace @sv/server
 node apps/web/scripts/journey-ui-smoke.mjs
 ```
 
-The browser script accepts a local Chromium executable through `CHROMIUM_PATH`. It covers onboarding and the Journey on desktop and narrow viewports. See [AI provider configuration](AI_ASSISTANT.md) and [Design Studio and legacy Product CAD](docs/cadit-design-studio.md).
+The browser script accepts a local Chromium executable through `CHROMIUM_PATH`. It covers onboarding and the Journey on desktop and narrow viewports. See [AI provider configuration](AI_ASSISTANT.md) and [Design Studio and Product CAD](docs/design-studio.md).

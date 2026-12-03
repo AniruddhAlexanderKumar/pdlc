@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { sql } from 'kysely';
 import { z } from 'zod';
+import { makeModelStl } from '@sv/cad-core';
 import {
   QUESTIONS_BY_KEY,
   XP,
@@ -17,6 +18,7 @@ import {
 import { auth } from '../auth/session.js';
 import { db, type Db } from '../db/index.js';
 import { badRequest, conflict, notFound, parse, route, uuid } from '../lib/http.js';
+import { modelSourceSchema } from '../services/design-validation.js';
 import { insightsFor, rulesFor } from '../services/insights.js';
 import { assertMaterial, assertProduct, loadMaterials, loadProduct, loadSuppliers, touchProduct } from '../services/repo.js';
 import { canTransition } from '../services/stage-gating.js';
@@ -455,6 +457,7 @@ const saveCadInput = z
     summary: z.string().max(300).optional()
   })
   .strict();
+const nativeCadInput = z.object({ designId: uuid, revision: z.number().int().positive().max(2147483647) }).strict();
 
 productsRouter.get(
   '/:id/cad-model',
@@ -513,14 +516,35 @@ productsRouter.post(
   '/:id/cad-model',
   route(async (req, res) => {
     const productId = parse(uuid, param(req, 'id'));
-    const body = parse(saveCadInput, req.body);
-    const buffer = Buffer.from(body.stlBase64, 'base64');
-    if (buffer.length > 50 * 1024 * 1024) {
-      throw badRequest('STL file exceeds the 50MB limit');
-    }
+    const body = parse(z.union([saveCadInput, nativeCadInput]), req.body);
 
     const result = await mutate(req, async (trx, ledger, ctx) => {
-      const product = await loadProduct(trx, ctx.workspaceId, productId);
+      // Serialize uploads and native exports, including the first revision.
+      const product = await trx.selectFrom('products').select('name')
+        .where('id', '=', productId).where('workspace_id', '=', ctx.workspaceId).forUpdate().executeTakeFirst();
+      if (!product) throw notFound('Product');
+
+      let filename: string;
+      let buffer: Buffer;
+      let summary: string;
+      if ('designId' in body) {
+        const saved = await sql<{ title: string; source: unknown }>`
+          SELECT d.title, r.source FROM design_documents d JOIN design_revisions r ON r.document_id = d.id
+          WHERE d.id = ${body.designId}::uuid AND d.product_id = ${productId}::uuid
+            AND d.workspace_id = ${ctx.workspaceId}::uuid AND d.kind = 'model' AND r.revision = ${body.revision}
+        `.execute(trx);
+        const revision = saved.rows[0];
+        if (!revision) throw notFound('Product design version');
+        filename = `${revision.title}-v${body.revision}.stl`;
+        buffer = Buffer.from(makeModelStl(parse(modelSourceSchema, revision.source)));
+        summary = `Design Studio · ${revision.title} · version ${body.revision}`;
+      } else {
+        filename = body.filename;
+        buffer = Buffer.from(body.stlBase64, 'base64');
+        summary = body.summary || 'Imported STL';
+      }
+      if (buffer.length > 50 * 1024 * 1024) throw badRequest('STL file exceeds the 50MB limit');
+
       const existing = await trx
         .selectFrom('product_cad_models')
         .selectAll()
@@ -537,7 +561,7 @@ productsRouter.post(
         await trx
           .updateTable('product_cad_models')
           .set({
-            filename: body.filename,
+            filename,
             file_size: buffer.length,
             head_revision: nextRevision,
             updated_at: new Date()
@@ -551,7 +575,7 @@ productsRouter.post(
             workspace_id: ctx.workspaceId,
             product_id: productId,
             owner_id: ctx.userId,
-            filename: body.filename,
+            filename,
             format: 'stl',
             file_size: buffer.length,
             head_revision: 1
@@ -570,7 +594,7 @@ productsRouter.post(
           stl_data: buffer,
           byte_size: buffer.length,
           author_id: ctx.userId,
-          summary: body.summary || 'Exported from CADit 3D Studio'
+          summary
         })
         .execute();
 
