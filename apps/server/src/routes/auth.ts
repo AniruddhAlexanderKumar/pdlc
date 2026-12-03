@@ -27,6 +27,7 @@ import { sendPasswordReset, recoveryConfigured } from '../services/account-recov
 import { deliverVerificationEmail, emailVerificationEnforced, issueEmailVerification, redeemEmailVerification, sendEmailVerification } from '../services/email-verification.js';
 import { applyOnboarding, onboardingFor, type OnboardingResult } from '../services/onboarding.js';
 import { loadSampleData } from '../services/sampleData.js';
+import { ensureProjectJourney } from '../services/journey-first.js';
 
 export const authRouter = Router();
 
@@ -169,6 +170,14 @@ authRouter.post('/demo', demoLimiter, route(async (req, res) => {
     await trx.insertInto('memberships').values({ workspace_id: ws.id, user_id: user.id, role: 'owner' }).execute();
     await trx.insertInto('demo_guests').values({ user_id: user.id, workspace_id: ws.id, expires_at: expiresAt }).execute();
     await loadSampleData(trx, ws.id, user.id, { omitExternalImages: true });
+    const project = await trx.insertInto('projects').values({
+      workspace_id: ws.id,
+      created_by: user.id,
+      project_key: 'LAMP',
+      name: 'Modular desk lamp',
+      description: 'A compact desk lamp for students who share a room.'
+    }).returning('id').executeTakeFirstOrThrow();
+    await ensureProjectJourney(trx, project, 'hardware', user.id);
     await startSession(trx, req, res, user.id, ws.id, expiresAt);
     return loadMe(trx, user.id, ws.id);
   });

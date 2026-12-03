@@ -24,6 +24,13 @@ try {
   assert.ok(r.data.products.every(product => product.imageUrl === ''), 'public demo should not depend on external image hosts');
   const sampleId = r.data.products[0].id;
   r = await call(first.cookie, 'POST', '/products', { name: 'Guest-only product' }); assert.equal(r.status, 201, JSON.stringify(r.data));
+  const samples = await call(first.cookie, 'GET', '/projects');
+  assert.equal(samples.status, 200);
+  const lamp = samples.data.find(item => item.key === 'LAMP');
+  assert.ok(lamp, 'the demo opens with a sample project');
+  const journey = await call(first.cookie, 'GET', `/journeys/projects/${lamp.id}`);
+  assert.equal(journey.status, 200);
+  assert.ok(journey.data.stages.length > 0);
   const project = await call(first.cookie, 'POST', '/projects', { key:'DEMO', name:'Guest project' }); assert.equal(project.status, 201, JSON.stringify(project.data));
   const issue = await call(first.cookie, 'POST', `/projects/${project.data.id}/issues`, { summary:'Guest issue' }); assert.equal(issue.status, 201, JSON.stringify(issue.data));
   await pool.query("UPDATE sessions SET last_seen_at = now() - interval '3 hours' WHERE user_id = $1", [first.data.user.id]);

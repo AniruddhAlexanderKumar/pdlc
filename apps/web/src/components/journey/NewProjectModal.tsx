@@ -23,7 +23,7 @@ type PreviewRequest = { keepName?: boolean; profile: ProfileContext };
 const titles: Record<Step, string> = {
   idea: 'What are you building?',
   context: 'Tell us a little about your project',
-  review: 'Review your proposed Journey'
+  review: 'Review your plan'
 };
 const developmentStages: Record<AdaptiveLifecycle, string> = {
   discover: 'I have an idea',
@@ -139,7 +139,7 @@ export function NewProjectModal({
   const proposalUnavailable = create.error instanceof ApiError && create.error.code === 'journey_proposal_unavailable';
   const error = preview.error ?? create.error;
   const canSubmit = step === 'idea' ? Boolean(idea.trim()) : step === 'review' ? Boolean(name.trim() && validKey && !proposalUnavailable) : true;
-  const label = step === 'review' ? 'Approve and create project' : 'Preview my Journey';
+  const label = step === 'review' ? 'Create project' : 'See my plan';
 
   return (
     <Modal
@@ -159,6 +159,7 @@ export function NewProjectModal({
       <form id={formId} onSubmit={submit} className="space-y-4" aria-busy={busy}>
         {step === 'idea' && (
           <>
+          <p className="text-sm text-zinc-600 dark:text-zinc-300">A sentence is enough to start. You can look over the plan before creating a project.</p>
           <Textarea
             ref={ideaInput}
             disabled={busy}
@@ -264,9 +265,9 @@ export function NewProjectModal({
             </Field>
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => { create.reset(); preview.reset(); setStep('context'); }}>Adjust the plan</Button>
             <details className="text-sm text-zinc-600 dark:text-zinc-300">
-              <summary className="w-fit cursor-pointer">Project key · {key || 'Choose a key'}</summary>
+              <summary className="w-fit cursor-pointer">Project short code · {key || 'Choose a code'}</summary>
               <div className="mt-2">
-                <Field label="Project key" htmlFor={`${formId}-key`} hint="Used to identify work, for example LIGHT-1.">
+                <Field label="Project short code" htmlFor={`${formId}-key`} hint="A short label for work in this project, for example LIGHT1.">
                   <Input
                     id={`${formId}-key`}
                     required

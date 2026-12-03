@@ -69,3 +69,5 @@ node apps/web/scripts/journey-ui-smoke.mjs
 ```
 
 The browser script accepts a local Chromium executable through `CHROMIUM_PATH`. It covers onboarding and the Journey on desktop and narrow viewports. See [AI provider configuration](AI_ASSISTANT.md) and [Design Studio and Product CAD](docs/design-studio.md).
+
+New accounts open Journey with the quick walkthrough and a button to create a project. People can start a project while taking the walkthrough, skip it, or restart it from the account menu.

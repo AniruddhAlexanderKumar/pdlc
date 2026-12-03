@@ -84,7 +84,7 @@ function DesignStudioHome() {
           Design Studio
         </h1>
         <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-          Create and revise diagrams and simple 3D models directly in your workspace.
+          Draw a diagram or make a simple 3D model for your project.
         </p>
       </header>
       <div className="space-y-4 px-5 py-5 md:px-8">
@@ -115,8 +115,8 @@ function DesignStudioHome() {
             <div className="mt-2 space-y-2">{otherDesigns.map(item => <DesignListItem key={item.id} item={item} projectId={projectId} />)}</div>
           </details>}
           {!step && otherDesigns.map(item => <DesignListItem key={item.id} item={item} projectId={projectId} />)}
-          {records.isSuccess && designs.length === 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">Create a design below to start saving versions.</p>}
-          {!canLink && <p className="text-sm">Only the person assigned to this step can attach work. Select Project only to create a standalone design.</p>}
+          {records.isSuccess && designs.length === 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">Give your design a name, then choose a diagram or a 3D model.</p>}
+          {!canLink && <p className="text-sm">Only the person assigned to this step can attach work. Choose Project only to save a design without adding it to this step.</p>}
           <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
             event.preventDefault();
             if (!title.trim() || create.isPending || journey.isLoading || !canLink) return;

@@ -14,12 +14,14 @@ import { Button, Card, EmptyState, Input, Spinner, cx } from '../components/ui';
 import { StepWork } from '../components/journey/StepWork';
 import { stageTitles, stepLabel } from '../components/journey/stepLabels';
 import { useSelectedProjectId, setSelectedProjectId } from '../lib/projectContext';
+import { WorkspaceWalkthrough } from '../components/journey/WorkspaceWalkthrough';
 
 export function JourneyPage() {
   const me = useSession();
   const [params, setParams] = useSearchParams();
   const contextProjectId = useSelectedProjectId(me.workspace.id);
   const [creating, setCreating] = useState(false);
+  const journeyContent = useRef<HTMLDivElement>(null);
   const requestedCreate = params.get('create') === '1';
   const projects = useQuery({ queryKey: ['projects'], queryFn: () => get<Project[]>('/projects') });
 
@@ -68,6 +70,9 @@ export function JourneyPage() {
     setParams({ project: project.id }, { replace: true });
   }
 
+  const walkthrough = <WorkspaceWalkthrough key={`${me.user.id}:${me.workspace.id}`} automatic
+    projectId={selectedId ?? undefined} onFinish={() => requestAnimationFrame(() => journeyContent.current?.focus())} />;
+
   if (projects.isLoading) return <Spinner label="Loading your journeys" />;
 
   if (projects.isError) {
@@ -83,17 +88,20 @@ export function JourneyPage() {
 
   if (projectList.length === 0) {
     return (
-      <div className="mx-auto max-w-3xl px-5 py-10 md:px-8">
-        <EmptyState
-          icon={<Compass className="h-6 w-6" />}
-          title="Start your first Journey"
-          body="Create a project to plan what to build, save your designs, and work toward your first release."
-          action={me.workspace.role !== 'member' ? (
-            <Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>
-              Create a project
-            </Button>
-          ) : undefined}
-        />
+      <div className="mx-auto max-w-3xl space-y-4 px-5 py-6 md:px-8">
+        {walkthrough}
+        <div ref={journeyContent} tabIndex={-1}>
+          <EmptyState
+            icon={<Compass className="h-6 w-6" />}
+            title={me.workspace.role === 'member' ? 'No projects yet' : 'Start with your idea'}
+            body={me.workspace.role === 'member' ? 'Ask your workspace admin when a project will be ready.' : 'Describe what you want to build. You can look over the plan before starting.'}
+            action={me.workspace.role !== 'member' ? (
+              <Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>
+                Create a project
+              </Button>
+            ) : undefined}
+          />
+        </div>
         {creating && <NewProjectModal onClose={() => setCreating(false)} onCreated={projectCreated} />}
       </div>
     );
@@ -104,7 +112,8 @@ export function JourneyPage() {
   return (
     <>
       <JourneyHeader project={project} onSelect={selectProject} onCreate={() => setCreating(true)} />
-      <JourneyBody key={project.id} projectId={project.id} projectKey={project.key} />
+      <div className="mx-auto max-w-4xl px-4 pt-4 empty:hidden sm:px-8">{walkthrough}</div>
+      <div ref={journeyContent} tabIndex={-1}><JourneyBody key={project.id} projectId={project.id} projectKey={project.key} /></div>
       {creating && <NewProjectModal onClose={() => setCreating(false)} onCreated={projectCreated} />}
     </>
   );
@@ -222,7 +231,7 @@ function JourneyBody({ projectId, projectKey }: { projectId: string; projectKey:
       </div>
       <div className="space-y-3 border-t border-zinc-200 bg-zinc-50 px-5 py-4 text-sm dark:border-zinc-800 dark:bg-zinc-900 sm:px-6">
         {blocked.length > 0 && <details open={blocked.length < 4}>
-          <summary className="cursor-pointer font-semibold">Blockers ({blocked.length})</summary>
+          <summary className="cursor-pointer font-semibold">What’s holding up work? ({blocked.length})</summary>
           <ul className="mt-1 space-y-1">
             {blocked.map((activity) => <li key={activity.id} className="break-words">
               <button className="font-medium text-blue-700 underline dark:text-blue-300" type="button" onClick={() => goTo(activity.id, true)}>{stepLabel(activity).title}</button>
@@ -231,9 +240,9 @@ function JourneyBody({ projectId, projectKey }: { projectId: string; projectKey:
           </ul>
         </details>}
         <details>
-          <summary className="cursor-pointer font-semibold">Product readiness
+          <summary className="cursor-pointer font-semibold">Ready to release?
             <span className="ml-2 font-normal text-zinc-600 dark:text-zinc-400">
-              {summary.readiness?.state === 'ready' ? 'All required checks satisfied' : summary.readiness?.state === 'not_ready' ? `${summary.readiness.checksSatisfied} of ${summary.readiness.checksTotal} required checks satisfied` : 'Insufficient evidence'}
+              {summary.readiness?.state === 'ready' ? 'All required checks passed' : summary.readiness?.state === 'not_ready' ? `${summary.readiness.checksSatisfied} of ${summary.readiness.checksTotal} checks done` : 'More work needed'}
             </span>
           </summary>
           {summary.readiness?.blockers.length ? <ul className="mt-2 space-y-2">
@@ -242,7 +251,7 @@ function JourneyBody({ projectId, projectKey }: { projectId: string; projectKey:
               <span className="text-zinc-600 dark:text-zinc-400"> · {blocker.reason}</span>
             </li>)}
           </ul> : <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-            {summary.readiness?.state === 'ready' ? 'Your saved work meets the readiness requirements for this Journey.' : 'Readiness is based on saved requirements, tests, and required deliverables.'}
+            {summary.readiness?.state === 'ready' ? 'Your project has met the checks in its plan.' : 'Save the plans, test results and files asked for in your Journey to complete these checks.'}
           </p>}
         </details>
       </div>

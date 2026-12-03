@@ -37,6 +37,7 @@ const SECONDARY_NAV = [
   { to: '/materials', label: 'Materials', icon: Layers },
   { to: '/suppliers', label: 'Suppliers', icon: Truck },
   { to: '/achievements', label: 'Achievements', icon: Trophy },
+  { to: '/help#walkthrough', label: 'Quick walkthrough', icon: Route },
   { to: '/help', label: 'Help Centre', icon: BookOpen }
 ];
 

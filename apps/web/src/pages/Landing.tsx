@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRight, ArrowUpRight, Check, ClipboardCheck, GitBranch, Layers3, ShieldCheck } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUpRight, ChevronDown, PenTool, Route, Sparkles } from 'lucide-react';
 import { Link } from 'react-router';
 import { PublicBrand } from '../components/marketing/PublicBrand';
 import { EducationSection } from '../components/marketing/EducationSection';
@@ -12,8 +12,7 @@ const sectionHeading = 'max-w-xl text-3xl font-semibold leading-[1.09] tracking-
 
 const navLinks = [
   ['#how-it-works', 'How it works'],
-  ['#design', 'Design Studio'],
-  ['#education', 'Education'],
+  ['#education', 'For schools'],
   ['#faq', 'FAQ']
 ];
 
@@ -30,9 +29,6 @@ function SiteHeader() {
           <Link to="/signup" className="inline-flex min-h-10 items-center whitespace-nowrap rounded-lg bg-[#113c55] px-3 text-sm font-semibold text-white hover:bg-[#0a2b40] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1b7185] max-[360px]:px-2 max-[360px]:text-xs sm:px-4">Get Started</Link>
         </div>
       </div>
-      <nav aria-label="Page sections" className="-mx-5 flex gap-5 overflow-x-auto border-t border-slate-100 px-5 py-2.5 text-xs font-medium text-slate-600 sm:mx-0 sm:px-0 lg:hidden">
-        {navLinks.map(([href, label]) => <a key={href} href={href} className="shrink-0">{label}</a>)}
-      </nav>
     </div>
   </header>;
 }
@@ -40,7 +36,7 @@ function SiteHeader() {
 const screens = {
   journey: {
     label: 'Journey',
-    alt: 'The Journey for a modular desk lamp, showing the recommended next step, project progress, and completed discovery work.'
+    alt: 'The next step for a desk lamp project reads Find out whether people need it. Use Continue to open the step.'
   },
   studio: {
     label: 'Design Studio',
@@ -55,9 +51,10 @@ const screens = {
 function ProductScreen({ screen, hero = false }: { screen: keyof typeof screens; hero?: boolean }) {
   const { label, alt } = screens[screen];
   const src = `/product-screens/${screen}.webp`;
+  const preview = hero ? '/product-screens/journey-next-step.webp' : src;
   return <figure className={`min-w-0 overflow-hidden rounded-xl border bg-white ${hero ? 'border-[#b2c9ce] shadow-[0_32px_60px_-34px_rgba(16,56,72,0.52)]' : 'border-[#cadade]'}`}>
     <a className="relative block focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-[#1b7185]" href={src} target="_blank" rel="noopener" aria-label={`Enlarge ${label} screenshot (opens in a new tab)`}>
-      <img className="block h-auto w-full" src={src} alt={alt} width={1440} height={860} loading={hero ? 'eager' : 'lazy'} fetchPriority={hero ? 'high' : 'auto'} decoding="async" />
+      <img className="block h-auto w-full" src={preview} alt={alt} width={hero ? 836 : 1440} height={hero ? 180 : 860} loading={hero ? 'eager' : 'lazy'} fetchPriority={hero ? 'high' : 'auto'} decoding="async" />
     </a>
     <figcaption className="flex items-center justify-between gap-2 border-t border-[#e0eaec] px-3 py-2.5 text-xs text-slate-600 sm:px-4">
       <span><strong className="font-semibold text-[#143c52]">{label}</strong> <span className="px-1" aria-hidden="true">·</span> Sample project</span>
@@ -67,11 +64,16 @@ function ProductScreen({ screen, hero = false }: { screen: keyof typeof screens;
 }
 
 const faqs = [
-  { q: 'Who can use Solution Velocity?', a: 'Students, founders and product teams can plan and document physical products, software, electronics, mechanical designs, research projects and hybrid ideas.' },
-  { q: 'Can I try it without an account?', a: 'Yes. Try the demo opens a temporary workspace with sample work. Changes expire after two hours. Create an account for your own projects, Design Studio and AI Assistant.' },
-  { q: 'What can I create in Design Studio?', a: 'Create conceptual diagrams and simple 3D models, save versions and export supported models as STL. You can also attach designs from other tools to a Journey step. Use your engineering tools and review process for production designs.' },
-  { q: 'What can the AI Assistant help with?', a: 'It can explain a Journey step and summarise saved project work. When a provider is configured, it can draft requirements, tasks and documents for you to review. Built-in project summaries use your saved records.' },
-  { q: 'Do I need a credit card?', a: 'The current launch gives access to standard product development features without payment details. Pricing is not currently offered on this website.' }
+  { q: 'Do I need experience?', a: 'You can start with just an idea. A short walkthrough shows you where to make a plan, draw a design and ask for help.' },
+  { q: 'Can I try it without an account?', a: 'Yes. The demo opens a sample project. Demo changes expire after two hours.' },
+  { q: 'Can I work with a team?', a: 'Yes. A workspace admin can invite teammates, assign steps and review their work.' },
+  { q: 'Do I need a credit card?', a: 'You can get started without payment details. Pricing is not currently offered on this website.' }
+];
+
+const steps = [
+  { icon: Route, label: 'Journey', title: 'Get a plan', description: 'Describe your idea in a sentence. See what to do first, then work through the plan one step at a time.' },
+  { icon: PenTool, label: 'Design Studio', title: 'Show what you mean', description: 'Draw a diagram or make a simple 3D model. Save it with the step you’re working on.' },
+  { icon: Sparkles, label: 'AI Assistant', title: 'Ask for help', description: 'Ask what a step means or what to do next. The Assistant can use the work you’ve already saved.' }
 ];
 
 export function LandingPage() {
@@ -83,68 +85,47 @@ export function LandingPage() {
         <div className="mx-auto grid max-w-[1344px] items-center gap-9 lg:grid-cols-[minmax(0,0.73fr)_minmax(0,1.27fr)] lg:gap-10 xl:gap-14">
           <div className="min-w-0">
             <h1 className="max-w-[13ch] text-[clamp(2.65rem,4.4vw,4.8rem)] font-semibold leading-[1.01] tracking-[-0.062em] text-[#102f46]">Turn your idea into a product.</h1>
-            <p className="mt-5 max-w-lg text-base leading-7 text-slate-600 sm:text-lg sm:leading-8">Describe what you’re building. Get a step-by-step plan, keep your designs and evidence together, and see what to do next.</p>
+            <p className="mt-5 max-w-lg text-base leading-7 text-slate-600 sm:text-lg sm:leading-8">Tell us what you want to build. We’ll suggest a plan and show you the next step.</p>
             <div className="mt-7 flex flex-wrap gap-3">
               <Link to="/signup" className={primary}>Get Started <ArrowRight className="size-4" aria-hidden="true" /></Link>
               <Link to="/try-demo" className={secondary}>Try the demo</Link>
             </div>
             <a href="#how-it-works" className={`${textLink} mt-3`}>See how it works <ArrowDown className="size-4" aria-hidden="true" /></a>
           </div>
-          <ProductScreen screen="journey" hero />
+          <div className="rounded-3xl border border-white/80 bg-[#dbecea] p-4 sm:p-7 lg:p-9">
+            <p className="mb-3 text-sm font-semibold text-[#245367]">A desk lamp project in Solution Velocity</p>
+            <ProductScreen screen="journey" hero />
+          </div>
         </div>
       </section>
 
       <section id="how-it-works" className={section} aria-labelledby="how-heading">
-        <span id="about" className="block scroll-mt-32" />
+        <span id="about" className="block scroll-mt-24" />
+        <span id="walkthrough" className="block scroll-mt-24" />
         <div className="mx-auto max-w-[1240px]">
-          <h2 id="how-heading" className={sectionHeading}>Know what to do next.</h2>
-          <div className="mt-8 grid gap-x-10 gap-y-6 sm:grid-cols-3">
-            {[
-              { icon: Layers3, title: 'Start with your idea', description: 'Preview a Journey with stages and tasks tailored to what you’re building.' },
-              { icon: ClipboardCheck, title: 'Show your work', description: 'Save research, requirements, designs and test results in the steps where they matter.' },
-              { icon: GitBranch, title: 'Adapt as you learn', description: 'Review which steps a change affects before updating your plan.' }
-            ].map(({ icon: Icon, title, description }) => <article key={title} className="border-t border-[#cfdee1] pt-5">
-              <Icon className="size-5 text-[#1a727d]" aria-hidden="true" />
-              <h3 className="mt-3 text-lg font-semibold text-[#15384f]">{title}</h3>
-              <p className="mt-2 max-w-[34ch] text-sm leading-6 text-slate-600">{description}</p>
-            </article>)}
+          <h2 id="how-heading" className={sectionHeading}>From idea to first steps</h2>
+          <div className="mt-8 grid gap-4 md:grid-cols-3">
+            {steps.map(({ icon: Icon, label, title, description }) => (
+              <article key={label} className="rounded-2xl border border-[#dce8ea] p-5 sm:p-6">
+                <p className="flex items-center gap-2 text-sm font-medium text-[#165b70]"><Icon className="size-5" aria-hidden="true" />{label}</p>
+                <h3 className="mt-3 text-xl font-semibold text-[#15384f]">{title}</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-600">{description}</p>
+              </article>
+            ))}
           </div>
-        </div>
-      </section>
-
-      <section id="capabilities" className={`${section} border-y border-[#dce8ea] bg-[#f3f7f8]`} aria-labelledby="workspace-heading">
-        <span id="platform" className="block scroll-mt-32" />
-        <span id="walkthrough" className="block scroll-mt-32" />
-        <div className="mx-auto max-w-[1240px]">
-          <h2 id="workspace-heading" className={sectionHeading}>From planning to prototyping.</h2>
-          <p className="mt-4 max-w-xl text-base leading-7 text-slate-600">Follow the same sample project from its Journey into the editor and the Assistant.</p>
-          <div className="mt-8 grid gap-x-7 gap-y-10 md:grid-cols-2">
-            <article id="design" className="min-w-0 scroll-mt-32">
-              <ProductScreen screen="studio" />
-              <h3 className="mt-5 text-xl font-semibold tracking-tight text-[#15384f]">Make a concept you can share</h3>
-              <p className="mt-2 text-sm leading-6 text-slate-600">Draw a diagram or build a simple 3D model. Save revisions and attach your design to the step that needs it.</p>
-              <Link to="/designs" className={`${textLink} mt-2`}>Open Design Studio <ArrowRight className="size-4" aria-hidden="true" /></Link>
-            </article>
-            <article id="intelligence" className="min-w-0 scroll-mt-32">
-              <ProductScreen screen="assistant" />
-              <h3 className="mt-5 text-xl font-semibold tracking-tight text-[#15384f]">Get help with the step you’re on</h3>
-              <p className="mt-2 text-sm leading-6 text-slate-600">Ask about your progress, blockers or a milestone. With an AI provider configured, draft requirements and documents for review.</p>
-              <Link to="/assistant" className={`${textLink} mt-2`}>Open AI Assistant <ArrowRight className="size-4" aria-hidden="true" /></Link>
-            </article>
-          </div>
+          <details id="capabilities" className="group mt-6 scroll-mt-24 rounded-xl border border-[#dce8ea]">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 text-sm font-semibold marker:content-none">
+              See more of the desk lamp project <ChevronDown className="size-4 group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <div className="grid gap-5 border-t border-[#dce8ea] p-4 md:grid-cols-2">
+              <article id="design" className="min-w-0"><ProductScreen screen="studio" /></article>
+              <article id="intelligence" className="min-w-0"><ProductScreen screen="assistant" /></article>
+            </div>
+          </details>
         </div>
       </section>
 
       <EducationSection />
-
-      <section id="security" className={`${section} border-y border-[#dce8ea] bg-[#f3f7f8]`} aria-labelledby="security-heading">
-        <div className="mx-auto grid max-w-[1240px] gap-6 md:grid-cols-[0.9fr_1.1fr] md:items-center">
-          <div><ShieldCheck className="mb-3 size-6 text-[#1a727d]" aria-hidden="true" /><h2 id="security-heading" className={sectionHeading}>Share work on your terms.</h2></div>
-          <ul className="space-y-3 text-sm leading-6 text-slate-600">
-            {['Workspace roles control who can assign, review and approve work.', 'Share selected issues with external reviewers through revocable, read-only links.', 'Activity history and saved revisions let you find earlier decisions and evidence.'].map(item => <li key={item} className="flex gap-3"><Check className="mt-1 size-4 shrink-0 text-[#1a727d]" aria-hidden="true" />{item}</li>)}
-          </ul>
-        </div>
-      </section>
 
       <section id="faq" className={section}>
         <div className="mx-auto grid max-w-[1240px] gap-7 lg:grid-cols-[0.7fr_1.3fr] lg:gap-16">
@@ -158,7 +139,7 @@ export function LandingPage() {
 
       <section className="bg-[#113c55] px-5 py-12 text-white sm:px-8 lg:px-12" aria-labelledby="start-heading">
         <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-6">
-          <div><h2 id="start-heading" className="text-3xl font-semibold tracking-tight sm:text-4xl">What are you building?</h2><p className="mt-3 text-sm leading-6 text-[#d7e7eb]">Start with the idea. Preview your plan before you commit to it.</p></div>
+          <div><h2 id="start-heading" className="text-3xl font-semibold tracking-tight sm:text-4xl">What are you building?</h2><p className="mt-3 text-sm leading-6 text-[#d7e7eb]">Create an account and take the quick walkthrough.</p></div>
           <Link to="/signup" className={secondary}>Get Started <ArrowRight className="size-4" aria-hidden="true" /></Link>
         </div>
       </section>

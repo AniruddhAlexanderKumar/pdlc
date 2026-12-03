@@ -320,7 +320,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
           setVerificationEmail(result.email);
           return;
         }
-        const nextPath = inviteToken ? '/' : safeReturnPath(params.get('next')) ?? '/?create=1';
+        const nextPath = inviteToken ? '/' : safeReturnPath(params.get('next')) ?? '/';
         // Re-read the session cookie on the destination. The guest route
         // otherwise redirects as soon as the client cache becomes signed in.
         window.location.replace(nextPath);
