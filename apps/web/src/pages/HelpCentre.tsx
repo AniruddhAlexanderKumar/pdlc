@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useParams } from 'react-router';
-import { ArrowRight, ChevronDown, Search } from 'lucide-react';
+import { ArrowRight, ChevronDown, Compass, MessageCircle, PenTool, Search } from 'lucide-react';
 import type { Project } from '@sv/shared';
 import { ApiError, get, post } from '../api/client';
 import { useSession } from '../api/hooks';
 import { Button, Card, Field, Input, Select, Spinner, Textarea } from '../components/ui';
-import { WorkspaceWalkthrough } from '../components/journey/WorkspaceWalkthrough';
+import { WorkspaceWalkthrough, useWalkthrough } from '../components/journey/WorkspaceWalkthrough';
 import { searchHelpArticles } from '../lib/help/search';
 
 export type HelpArticle = { id: string; slug: string; title: string; summary: string; body: string; category: string; keywords: string[]; audience: 'everyone' | 'workspace_admin'; status: 'draft' | 'published' | 'archived'; updated_at: string };
@@ -39,7 +39,14 @@ function HelpArticlePage({ slug }: { slug: string }) {
         <p className="text-xs font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-400">{article.data.category}</p>
         <h1 className="mt-2 text-3xl font-semibold">{article.data.title}</h1>
         <p className="mt-3 text-sm text-zinc-500">{article.data.summary}</p>
-        <p className="mt-6 whitespace-pre-wrap text-sm leading-7">{article.data.body}</p>
+        <div className="mt-6 space-y-4 text-sm leading-7">
+          {article.data.body.split(/\n\n+/).map((block, index) => {
+            const lines = block.split('\n');
+            return lines.every(line => /^\d+\. /.test(line))
+              ? <ol key={index} className="list-decimal space-y-3 pl-6 marker:font-semibold">{lines.map(line => <li key={line}>{line.replace(/^\d+\. /, '')}</li>)}</ol>
+              : <p key={index} className="whitespace-pre-wrap">{block}</p>;
+          })}
+        </div>
         {article.data.slug === 'first-project' && canManage && <Link to="/projects?create=1&guide=first-project" className="mt-6 inline-flex text-sm font-semibold text-blue-700 hover:underline dark:text-blue-400">Open project creation →</Link>}
         {article.data.slug === 'external-review' && canManage && !me.demo && <Link to="/external-reviews" className="mt-6 inline-flex text-sm font-semibold text-blue-700 hover:underline dark:text-blue-400">Open External Reviews →</Link>}
       </article>}
@@ -52,9 +59,12 @@ function HelpHome() {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
   const [supportOpen, setSupportOpen] = useState(location.hash === '#support');
+  const guide = useWalkthrough();
+  const [overviewOpen, setOverviewOpen] = useState(location.hash === '#overview');
   const [walkthroughOpen, setWalkthroughOpen] = useState(location.hash === '#walkthrough');
   useEffect(() => {
     if (location.hash === '#support') setSupportOpen(true);
+    if (location.hash === '#overview') setOverviewOpen(true);
     if (location.hash === '#walkthrough') setWalkthroughOpen(true);
   }, [location.hash]);
   const articles = useQuery({
@@ -68,7 +78,7 @@ function HelpHome() {
   const categories = [...new Set(all.map(a => a.category))].sort();
   const filtered = searchHelpArticles(all, search, category);
   const hasFilters = !!search.trim() || category !== 'all';
-  const popular = ['first-project', 'project-issues', 'external-review'].flatMap(slug => {
+  const popular = ['start-with-journey', 'make-and-share-a-design', 'chat-with-ai-assistant'].flatMap(slug => {
     const article = all.find(item => item.slug === slug);
     return article ? [article] : [];
   });
@@ -84,12 +94,34 @@ function HelpHome() {
         <Select aria-label="Filter help category" value={category} onChange={e => setCategory(e.target.value)}><option value="all">All categories</option>{categories.map(c => <option key={c} value={c}>{c}</option>)}</Select>
       </div>
     </header>
+    {!hasFilters && <details id="overview" open={overviewOpen} onToggle={event => setOverviewOpen(event.currentTarget.open)}
+      className="group rounded-xl border border-blue-200 bg-blue-50/70 dark:border-blue-900 dark:bg-blue-950/50">
+      <summary className="flex cursor-pointer items-center justify-between gap-3 p-5 font-semibold">
+        Get a quick overview <ChevronDown className="size-4 group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      {overviewOpen && <div className="px-5 pb-5">
+        <p className="text-sm text-zinc-600 dark:text-zinc-300">Start in Journey, make things in Design Studio, and ask a question whenever you need help.</p>
+        <ul className="mt-4 grid gap-3 sm:grid-cols-3">
+          {[
+            { icon: Compass, label: 'Journey', slug: 'start-with-journey', copy: 'Describe an idea, preview your plan, and save your work one step at a time.' },
+            { icon: PenTool, label: 'Design Studio', slug: 'make-and-share-a-design', copy: 'Draw a diagram or build a simple 3D model and link it to a step.' },
+            { icon: MessageCircle, label: 'AI Assistant', slug: 'chat-with-ai-assistant', copy: 'Send a message to ask about your project or what you can do next.' },
+          ].map(({ icon: Icon, label, slug, copy }) => <li key={slug} className="rounded-lg border border-blue-200 bg-white p-3 dark:border-blue-900 dark:bg-zinc-900">
+            <Link to={`/help/${slug}`} className="flex items-center gap-2 font-semibold text-blue-700 underline dark:text-blue-300">
+              <Icon className="size-4" aria-hidden="true" />{label}
+            </Link>
+            <p className="mt-2 text-sm leading-6">{copy}</p>
+          </li>)}
+        </ul>
+        <a href="#walkthrough" onClick={() => setWalkthroughOpen(true)} className="mt-4 inline-block text-sm font-semibold text-blue-700 underline dark:text-blue-300">Try the interactive walkthrough</a>
+      </div>}
+    </details>}
     {!hasFilters && popular.length > 0 && <section aria-labelledby="popular-help"><h2 id="popular-help" className="text-lg font-semibold">Popular guides</h2><div className="mt-3 grid gap-3 sm:grid-cols-3">{popular.map(a => <Link key={a.id} to={`/help/${a.slug}`} className="flex items-center justify-between gap-3 rounded-lg border bg-white p-4 text-sm font-semibold text-blue-700 hover:border-blue-300 focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-blue-400">{a.title}<ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" /></Link>)}</div></section>}
     <section aria-labelledby="browse-help">
       <div className="flex flex-wrap items-baseline justify-between gap-2"><div><h2 id="browse-help" className="text-xl font-semibold">{hasFilters ? 'Search results' : 'Browse all guides'}</h2><p className="mt-1 text-xs text-zinc-500" aria-live="polite">{filtered.length} {filtered.length === 1 ? 'guide' : 'guides'}</p></div>{hasFilters && <Button size="sm" variant="ghost" onClick={clear}>Clear filters</Button>}</div>
       {filtered.length ? <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{filtered.map(a => <Link key={a.id} to={`/help/${a.slug}`} className="rounded-xl focus-visible:outline-2 focus-visible:outline-blue-500"><Card className="h-full p-4 hover:border-blue-300"><p className="text-xs font-semibold text-blue-700 dark:text-blue-400">{a.category}</p><h3 className="mt-2 font-semibold">{a.title}</h3><p className="mt-2 text-sm leading-6 text-zinc-500">{a.summary}</p></Card></Link>)}</div> : <div className="mt-4 rounded-lg border border-dashed p-5 text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400"><p>No guides matched. Try different words or clear your filters.</p>{hasFilters && <Button size="sm" variant="secondary" className="mt-3" onClick={clear}>Clear filters</Button>}{!me.demo && <a href="#support" onClick={() => setSupportOpen(true)} className="ml-3 inline-block font-semibold text-blue-700 underline dark:text-blue-400">Contact support</a>}</div>}
     </section>
-    {!hasFilters && <details id="walkthrough" open={walkthroughOpen} onToggle={e => setWalkthroughOpen(e.currentTarget.open)} className="group rounded-xl border bg-white dark:border-zinc-800 dark:bg-zinc-900"><summary className="flex cursor-pointer items-center justify-between gap-3 p-5 font-semibold focus-visible:outline-2 focus-visible:outline-blue-500">Quick walkthrough <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>{walkthroughOpen && <div className="px-5 pb-5"><WorkspaceWalkthrough /></div>}</details>}
+    {!hasFilters && <details id="walkthrough" open={walkthroughOpen} onToggle={e => setWalkthroughOpen(e.currentTarget.open)} className="group rounded-xl border bg-white dark:border-zinc-800 dark:bg-zinc-900"><summary className="flex cursor-pointer items-center justify-between gap-3 p-5 font-semibold focus-visible:outline-2 focus-visible:outline-blue-500">Quick walkthrough <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>{walkthroughOpen && <div className="px-5 pb-5"><WorkspaceWalkthrough guide={guide} surface="help" /></div>}</details>}
     {!me.demo && <>
       <details id="support" open={supportOpen} onToggle={e => setSupportOpen(e.currentTarget.open)} className="group rounded-xl border bg-white dark:border-zinc-800 dark:bg-zinc-900"><summary className="flex cursor-pointer items-center justify-between gap-3 p-5 font-semibold focus-visible:outline-2 focus-visible:outline-blue-500">Contact support or check your requests <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>{supportOpen && <div className="px-5 pb-5"><SupportPanel key={me.workspace.id} /></div>}</details>
       <details className="group rounded-xl border bg-white dark:border-zinc-800 dark:bg-zinc-900"><summary className="flex cursor-pointer items-center justify-between gap-3 p-5 font-semibold focus-visible:outline-2 focus-visible:outline-blue-500">Ask a question about a guide <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" /></summary><div className="px-5 pb-5"><HelpAssistant key={me.workspace.id} /></div></details>

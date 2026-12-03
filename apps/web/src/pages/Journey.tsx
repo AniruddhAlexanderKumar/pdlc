@@ -14,14 +14,14 @@ import { Button, Card, EmptyState, Input, Spinner, cx } from '../components/ui';
 import { StepWork } from '../components/journey/StepWork';
 import { stageTitles, stepLabel } from '../components/journey/stepLabels';
 import { useSelectedProjectId, setSelectedProjectId } from '../lib/projectContext';
-import { WorkspaceWalkthrough } from '../components/journey/WorkspaceWalkthrough';
+import { WorkspaceWalkthrough, useWalkthrough } from '../components/journey/WorkspaceWalkthrough';
 
 export function JourneyPage() {
   const me = useSession();
   const [params, setParams] = useSearchParams();
   const contextProjectId = useSelectedProjectId(me.workspace.id);
   const [creating, setCreating] = useState(false);
-  const journeyContent = useRef<HTMLDivElement>(null);
+  const guide = useWalkthrough();
   const requestedCreate = params.get('create') === '1';
   const projects = useQuery({ queryKey: ['projects'], queryFn: () => get<Project[]>('/projects') });
 
@@ -70,8 +70,8 @@ export function JourneyPage() {
     setParams({ project: project.id }, { replace: true });
   }
 
-  const walkthrough = <WorkspaceWalkthrough key={`${me.user.id}:${me.workspace.id}`} automatic
-    projectId={selectedId ?? undefined} onFinish={() => requestAnimationFrame(() => journeyContent.current?.focus())} />;
+  const walkthrough = <WorkspaceWalkthrough key={`${me.user.id}:${me.workspace.id}:${guide.step}`}
+    guide={guide} surface="journey" projectId={selectedId ?? undefined} />;
 
   if (projects.isLoading) return <Spinner label="Loading your journeys" />;
 
@@ -90,7 +90,7 @@ export function JourneyPage() {
     return (
       <div className="mx-auto max-w-3xl space-y-4 px-5 py-6 md:px-8">
         {walkthrough}
-        <div ref={journeyContent} tabIndex={-1}>
+        <div>
           <EmptyState
             icon={<Compass className="h-6 w-6" />}
             title={me.workspace.role === 'member' ? 'No projects yet' : 'Start with your idea'}
@@ -113,7 +113,7 @@ export function JourneyPage() {
     <>
       <JourneyHeader project={project} onSelect={selectProject} onCreate={() => setCreating(true)} />
       <div className="mx-auto max-w-4xl px-4 pt-4 empty:hidden sm:px-8">{walkthrough}</div>
-      <div ref={journeyContent} tabIndex={-1}><JourneyBody key={project.id} projectId={project.id} projectKey={project.key} /></div>
+      <div><JourneyBody key={project.id} projectId={project.id} projectKey={project.key} onStepOpened={() => guide.advance(0)} /></div>
       {creating && <NewProjectModal onClose={() => setCreating(false)} onCreated={projectCreated} />}
     </>
   );
@@ -143,7 +143,7 @@ function JourneyHeader({ project, onSelect, onCreate }: { project: Project; onSe
   );
 }
 
-function JourneyBody({ projectId, projectKey }: { projectId: string; projectKey: string }) {
+function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: string; projectKey: string; onStepOpened: () => void }) {
   const me = useSession();
   const journey = useProjectJourney(projectId);
   const [params, setParams] = useSearchParams();
@@ -164,6 +164,7 @@ function JourneyBody({ projectId, projectKey }: { projectId: string; projectKey:
   }, [journey.isSuccess]);
 
   function open(id: string) {
+    if (id) onStepOpened();
     setParams((next) => {
       next.set('project', projectId);
       next.set('step', id);

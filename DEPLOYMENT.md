@@ -367,3 +367,5 @@ records, back those up separately, wherever they actually live.
 Run the standard database migration before starting this version. Migration `038_journey_records` adds project step records and file versions to PostgreSQL. Include the new tables in database backups. If routing uploads through a reverse proxy, configure the proxy to accept the application's 10 MB file limit on Journey file routes.
 
 Apply migration `039_native_designs` to enable built-in 3D designs. It expands the allowed record types on the existing tables. Built-in 3D models and exports use the application and database alone. Product CAD uses the same model tables and retains its existing STL history.
+
+The Solution Velocity migration `043_practical_help_guides` adds published Help Centre articles. It preserves existing articles and skips any conflicting slugs.

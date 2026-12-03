@@ -11,6 +11,7 @@ import { useProjectParam } from '../lib/useProjectParam';
 import { useSession } from '../api/hooks';
 import { Button, Input, Select, Spinner } from '../components/ui';
 import { useCadDocuments } from './CadDocuments';
+import { WorkspaceWalkthrough, useWalkthrough } from '../components/journey/WorkspaceWalkthrough';
 import { ProjectContextBar } from '../components/journey/ProjectContextBar';
 
 export function DesignStudioHomePage() {
@@ -25,6 +26,7 @@ export function DesignStudioHomePage() {
 }
 
 function DesignStudioHome() {
+  const guide = useWalkthrough();
   const me = useSession();
   const [selected, select] = useProjectParam(me.workspace.id);
   const [params, setParams] = useSearchParams();
@@ -88,6 +90,7 @@ function DesignStudioHome() {
         </p>
       </header>
       <div className="space-y-4 px-5 py-5 md:px-8">
+        <WorkspaceWalkthrough guide={guide} surface="design" projectId={projectId ?? undefined} />
         <ProjectContextBar />
         {projects.isLoading && <Spinner label="Loading projects" />}
         {projects.isError && <Button variant="secondary" onClick={() => void projects.refetch()}>Retry loading projects</Button>}

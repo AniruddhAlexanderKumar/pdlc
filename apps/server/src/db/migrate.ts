@@ -43,6 +43,7 @@ import * as m039 from './migrations/039_native_designs.js';
 import * as m040 from './migrations/040_adaptive_journey.js';
 import * as m041 from './migrations/041_journey_progression.js';
 import * as m042 from './migrations/042_journey_adaptations.js';
+import * as m043 from './migrations/043_practical_help_guides.js';
 
 /**
  * Migrations are imported statically so they are bundled into the production build.
@@ -91,7 +92,8 @@ const migrations: Record<string, Migration> = {
   '039_native_designs': m039,
   '040_adaptive_journey': m040,
   '041_journey_progression': m041,
-  '042_journey_adaptations': m042
+  '042_journey_adaptations': m042,
+  '043_practical_help_guides': m043
 };
 
 const provider: MigrationProvider = { getMigrations: async () => migrations };

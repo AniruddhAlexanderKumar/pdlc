@@ -45,22 +45,37 @@ try {
   await page.getByRole('button', { name: 'Create account' }).click();
   const tour = page.getByRole('region', { name: 'Find your next step' });
   await tour.getByText('Quick walkthrough').waitFor();
-  await tour.getByRole('button', { name: 'Next', exact: true }).click();
-  await page.getByRole('heading', { name: 'Draw or build a model' }).waitFor();
-  await page.reload();
-  const designTour = page.getByRole('region', { name: 'Draw or build a model' });
+  await tour.getByRole('button', { name: 'Open practice step' }).click();
+  await tour.getByRole('heading', { name: 'Find out who needs the lamp' }).waitFor();
+  await tour.getByRole('button', { name: 'I opened the step' }).click();
+  const designTour = page.getByRole('region', { name: 'Try a 3D design' });
   await designTour.getByText('2 of 3').waitFor();
+  await page.reload();
   await designTour.getByRole('link', { name: 'Try Design Studio' }).click();
   await page.getByRole('heading', { name: 'Design Studio', exact: true }).waitFor();
-  await page.getByRole('navigation', { name: 'Main', exact: true }).getByRole('link', { name: 'Journey' }).click();
-  await designTour.getByRole('button', { name: 'Next', exact: true }).click();
-  const assistantTour = page.getByRole('region', { name: 'Ask for help' });
+  await designTour.locator('canvas').waitFor();
+  const nextTour = designTour.getByRole('button', { name: 'Continue walkthrough' });
+  assert(await nextTour.isDisabled());
+  await designTour.getByRole('button', { name: 'Cylinder' }).click();
+  await nextTour.click();
+  const assistantTour = page.getByRole('region', { name: 'Send your first message' });
   await assistantTour.getByText('3 of 3').waitFor();
   await assistantTour.getByRole('link', { name: 'Open AI Assistant' }).click();
   await page.getByRole('heading', { name: 'AI Assistant', exact: true }).waitFor();
-  await page.getByRole('navigation', { name: 'Main', exact: true }).getByRole('link', { name: 'Journey' }).click();
-  await assistantTour.getByRole('button', { name: 'Finish walkthrough' }).click();
+  const composer = page.getByRole('textbox', { name: 'Message AI Assistant' });
+  await composer.fill('How do I create a project?');
+  const [introAnswer] = await Promise.all([
+    page.waitForResponse(response => /\/assistant\/conversations\/[^/]+\/messages$/.test(response.url())),
+    composer.press('Enter')
+  ]);
+  assert.equal(introAnswer.status(), 201);
   await assistantTour.waitFor({ state: 'hidden' });
+  await page.getByRole('log', { name: 'Messages' }).getByText('How do I create a project?').waitFor();
+  await page.goto(base + '/help');
+  await page.locator('summary').filter({ hasText: 'Get a quick overview' }).click();
+  await page.locator('#overview').getByRole('link', { name: 'Design Studio', exact: true }).click();
+  await page.getByRole('heading', { name: 'Make a diagram or simple 3D model' }).waitFor();
+  assert.equal(await page.locator('article ol > li').count(), 5);
   await page.goto(base + '/help#walkthrough');
   await page.getByRole('button', { name: 'Restart walkthrough' }).click();
   const replay = page.getByRole('region', { name: 'Find your next step' });
@@ -143,12 +158,12 @@ try {
   await page.getByRole('heading', { name: 'AI Assistant', exact: true }).waitFor();
   const [answer] = await Promise.all([
     page.waitForResponse(response => /\/assistant\/conversations\/[^/]+\/messages$/.test(response.url())),
-    page.getByRole('button', { name: 'Summarise this journey', exact: true }).click()
+    page.getByRole('button', { name: 'What should I work on next?', exact: true }).click()
   ]);
   assert.equal(answer.status(), 201, await answer.text());
   await page.getByRole('heading', { name: 'Journey progress · 0%', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Show conversations', exact: true }).click();
-  await page.getByRole('button', { name: 'Summarise this journey', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Chats', exact: true }).click();
+  await page.getByRole('complementary', { name: 'Conversation history' }).getByRole('button', { name: 'What should I work on next?', exact: true }).waitFor();
   await page.setViewportSize({ width: 1280, height: 850 });
   assert.equal(await nav.getByRole('link', { name: 'AI Assistant' }).getAttribute('aria-current'), 'page');
   assert.equal(await nav.getByRole('link', { name: 'Journey' }).isVisible(), true);
