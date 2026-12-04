@@ -72,7 +72,7 @@ function makeMemoryStore(initialConversations?: ConversationRow[]): {
   store: RunnerStore;
   runs: Map<string, RunRow>;
   toolCalls: Map<string, ToolCallRow>;
-  messages: Array<{ id: string; conversation_id: string; role: 'user' | 'assistant'; content: string; run_id: string | null; created_at: Date }>;
+  messages: Array<{ id: string; conversation_id: string; role: 'user' | 'assistant'; content: string; sources: unknown[]; run_id: string | null; created_at: Date }>;
 } {
   const conversations = new Map<string, ConversationRow>();
   for (const c of initialConversations ?? [
@@ -93,7 +93,7 @@ function makeMemoryStore(initialConversations?: ConversationRow[]): {
 
   const runs = new Map<string, RunRow>();
   const toolCalls = new Map<string, ToolCallRow>();
-  const messages: Array<{ id: string; conversation_id: string; role: 'user' | 'assistant'; content: string; run_id: string | null; created_at: Date }> = [];
+  const messages: Array<{ id: string; conversation_id: string; role: 'user' | 'assistant'; content: string; sources: unknown[]; run_id: string | null; created_at: Date }> = [];
 
   const store: RunnerStore = {
     async getConversation(id, actor) {
@@ -132,6 +132,7 @@ function makeMemoryStore(initialConversations?: ConversationRow[]): {
         id: randomUUID(),
         conversation_id: input.conversationId,
         workspace_id: input.workspaceId,
+        project_id: input.projectId ?? null,
         user_id: input.userId,
         user_message_id: input.userMessageId,
         assistant_message_id: null,
@@ -140,6 +141,12 @@ function makeMemoryStore(initialConversations?: ConversationRow[]): {
         status: 'running',
         step_count: 0,
         max_steps: input.maxSteps,
+        tokens_used: 0,
+        max_tokens_budget: input.maxTokensBudget ?? 64_000,
+        model_calls_used: 0,
+        max_model_calls: input.maxModelCalls ?? 18,
+        sources_json: structuredClone(input.sourcesJson ?? []),
+        context_hash: input.contextHash ?? null,
         model_messages_json: structuredClone(input.modelMessages),
         pending_approval_json: null,
         environment_snapshot_json: input.environmentSnapshot,
@@ -181,6 +188,13 @@ function makeMemoryStore(initialConversations?: ConversationRow[]): {
       row.updated_at = new Date();
       return true;
     },
+    async updateRunUsage(runId, deltaModelCalls, deltaTokens) {
+      const row = runs.get(runId)!;
+      row.model_calls_used = (row.model_calls_used ?? 0) + deltaModelCalls;
+      row.tokens_used = (row.tokens_used ?? 0) + deltaTokens;
+      row.updated_at = new Date();
+      return { modelCallsUsed: row.model_calls_used, tokensUsed: row.tokens_used };
+    },
     async updateRunModelMessages(runId, modelMessages) {
       const row = runs.get(runId);
       if (row) {
@@ -196,7 +210,7 @@ function makeMemoryStore(initialConversations?: ConversationRow[]): {
       row.model_messages_json = structuredClone(modelMessages);
       row.updated_at = new Date();
     },
-    async completeRun(runId, assistantMessageContent, modelMessages, summary) {
+    async completeRun(runId, assistantMessageContent, modelMessages, summary, messageSources = []) {
       const row = runs.get(runId);
       if (!row) throw new HttpError(404, 'Assistant run not found', 'not_found');
       const assistantMessageId = randomUUID();
@@ -205,6 +219,7 @@ function makeMemoryStore(initialConversations?: ConversationRow[]): {
         conversation_id: row.conversation_id,
         role: 'assistant',
         content: assistantMessageContent,
+        sources: structuredClone(messageSources),
         run_id: runId,
         created_at: new Date()
       });
@@ -236,7 +251,7 @@ function makeMemoryStore(initialConversations?: ConversationRow[]): {
       for (const tc of toolCalls.values()) {
         if (tc.run_id === runId && (tc.status === 'running' || tc.status === 'awaiting_approval')) {
           tc.status = 'failed';
-          tc.error_text = tc.error_text ?? 'Run aborted';
+          tc.error_text = 'Aborted by user';
           tc.completed_at = new Date();
         }
       }
@@ -246,6 +261,27 @@ function makeMemoryStore(initialConversations?: ConversationRow[]): {
       row.updated_at = new Date();
       row.completed_at = new Date();
       return structuredClone(row);
+    },
+    async recoverStaleRuns(reason) {
+      let recovered = 0;
+      for (const row of runs.values()) {
+        if (row.status === 'running') {
+          row.status = 'failed';
+          row.error = reason;
+          row.pending_approval_json = null;
+          row.updated_at = new Date();
+          row.completed_at = new Date();
+          recovered++;
+          for (const tc of toolCalls.values()) {
+            if (tc.run_id === row.id && tc.status === 'running') {
+              tc.status = 'failed';
+              tc.error_text = tc.error_text ?? reason;
+              tc.completed_at = new Date();
+            }
+          }
+        }
+      }
+      return recovered;
     },
     async insertToolCall(input) {
       const row: ToolCallRow = {
@@ -824,7 +860,7 @@ describe('assistant-runner autonomous execution engine', () => {
           withPlugins: () => fakeExecutor,
           withoutPlugins: () => fakeExecutor,
           executeQuery: async (compiled: { sql: string; parameters: readonly unknown[] }) => {
-            if (compiled.sql.includes('SELECT remaining_tokens')) {
+            if (compiled.sql.includes('UPDATE assistant_allowances') && compiled.sql.includes('remaining_tokens >=')) {
               return { rows: [{ remaining_tokens: 100_000 }] };
             }
             if (compiled.sql.includes('INSERT INTO assistant_usage')) {
@@ -856,7 +892,9 @@ describe('assistant-runner autonomous execution engine', () => {
     );
 
     try {
-      const turn = await executeAssistantModelTurn(adminActor, convId, [{ role: 'user', content: 'Inspect README' }]);
+      const turn = await executeAssistantModelTurn(adminActor, convId, [{ role: 'user', content: 'Inspect README' }], {
+        acquireSlot: async () => ({ userRemaining: 29, globalRemaining: 899 })
+      });
       assert.equal(turn.tokensUsed, 42);
       assert.equal(turn.providerName, 'fixture');
       assert.equal(turn.message.tool_calls.length, 1);
@@ -868,5 +906,315 @@ describe('assistant-runner autonomous execution engine', () => {
       if (prevProviders === undefined) delete process.env.ASSISTANT_PROVIDERS;
       else process.env.ASSISTANT_PROVIDERS = prevProviders;
     }
+  });
+
+  it('operates in No Project mode with projectId=null and zero project context', async () => {
+    const mem = makeMemoryStore([
+      {
+        id: convId,
+        workspace_id: memberActor.workspaceId,
+        user_id: memberActor.userId,
+        project_id: null,
+        title: 'General chat',
+        mode: 'workspace',
+        operator_policy: 'autonomous',
+        project_name: null,
+        project_key: null
+      }
+    ]);
+
+    let receivedProjectId: string | null | undefined;
+    let systemPromptText = '';
+
+    const runner = createAssistantRunner({
+      store: mem.store,
+      getAvailableToolDefinitions: async (_actor, _mode, _policy, projectId) => {
+        receivedProjectId = projectId;
+        return { definitions: [] };
+      },
+      executeModelTurn: async (_actor, _convId, messages) => {
+        systemPromptText = String(messages[0].content);
+        return {
+          message: { content: 'Here is general PDLC guidance.', reasoning: null, tool_calls: [] },
+          tokensUsed: 15,
+          promptTokens: 10,
+          completionTokens: 5,
+          providerName: 'mock',
+          model: 'mock'
+        };
+      }
+    });
+
+    const { run } = await runner.startAssistantRun({
+      actor: memberActor,
+      conversationId: convId,
+      content: 'What is a DFMEA?'
+    });
+    assert.equal(run.projectId, null);
+
+    await waitForEvent(runner.subscribeToRun, run.id, ['run_completed']);
+    assert.equal(receivedProjectId, null);
+    assert.match(systemPromptText, /Orbit/);
+    assert.match(systemPromptText, /NO PROJECT SELECTED/i);
+  });
+
+  it('preloads complete project context, workspace files, issues, and persists sources', async () => {
+    const projectId = '77777777-7777-4777-8777-777777777777';
+    const mem = makeMemoryStore([
+      {
+        id: convId,
+        workspace_id: memberActor.workspaceId,
+        user_id: memberActor.userId,
+        project_id: projectId,
+        title: 'Project chat',
+        mode: 'workspace',
+        operator_policy: 'autonomous',
+        project_name: 'Satellite Bus',
+        project_key: 'SAT'
+      }
+    ]);
+
+    let capturedSystemPrompt = '';
+    const runner = createAssistantRunner({
+      store: mem.store,
+      getAvailableToolDefinitions: async (_actor, _mode, _policy, pid) => {
+        assert.equal(pid, projectId);
+        return { definitions: [] };
+      },
+      loadFullProjectContext: async () => ({
+        project: {
+          id: projectId,
+          projectKey: 'SAT',
+          name: 'Satellite Bus',
+          description: 'LEO bus avionics',
+          workspaceRoot: '/tmp/orbit-test-ws'
+        },
+        workspaceFiles: ['README.md', 'src/'],
+        journey: null,
+        openIssues: [
+          {
+            id: '88888888-8888-4888-8888-888888888888',
+            key: 'SAT-1',
+            type: 'Task',
+            status: 'Open',
+            priority: 'High',
+            summary: 'Verify power budget',
+            description: 'Check EPS rail draw'
+          }
+        ],
+        contextHash: 'abc123hash'
+      }),
+      findHelpGuides: async () => [
+        { slug: 'getting-started', title: 'Getting Started', summary: 'Quick guide', body: 'Start here.' }
+      ],
+      executeModelTurn: async (_actor, _convId, messages) => {
+        capturedSystemPrompt = String(messages[0].content);
+        return {
+          message: { content: 'SAT-1 is open and README.md is present.', reasoning: null, tool_calls: [] },
+          tokensUsed: 22,
+          promptTokens: 15,
+          completionTokens: 7,
+          providerName: 'mock',
+          model: 'mock'
+        };
+      }
+    });
+
+    const { run } = await runner.startAssistantRun({
+      actor: memberActor,
+      conversationId: convId,
+      content: 'Summarize project status'
+    });
+    assert.equal(run.projectId, projectId);
+    assert.ok(run.sources?.some((s) => s.kind === 'help' && s.id === 'getting-started'));
+    assert.ok(run.sources?.some((s) => s.kind === 'issue' && s.title.includes('SAT-1')));
+
+    await waitForEvent(runner.subscribeToRun, run.id, ['run_completed']);
+    assert.match(capturedSystemPrompt, /Satellite Bus/);
+    assert.match(capturedSystemPrompt, /README\.md/);
+    assert.match(capturedSystemPrompt, /SAT-1/);
+
+    const finalRun = await runner.getAssistantRun(run.id, memberActor);
+    assert.equal(finalRun.tokensUsed, 22);
+    assert.equal(finalRun.modelCallsUsed, 1);
+    const assistantMsg = mem.messages.find((m) => m.id === finalRun.assistantMessageId);
+    assert.ok(assistantMsg?.sources.some((s: any) => s.type === 'help' && s.slug === 'getting-started'));
+  });
+
+  it('enforces per-run maxModelCalls and maxTokensBudget with a clean partial summary', async () => {
+    const mem = makeMemoryStore();
+    const runner = createAssistantRunner({
+      store: mem.store,
+      maxModelCalls: () => 2,
+      maxTokensBudget: () => 50,
+      collectSystemSnapshot: async () => makeSnapshot(),
+      formatSystemSnapshotForPrompt: () => 'snapshot',
+      getAvailableToolDefinitions: async () => ({ definitions: [] }),
+      inspectToolCall: async (toolName, rawArgs) => ({
+        toolName,
+        category: 'filesystem',
+        riskLevel: 'read',
+        reason: 'Allowed',
+        redactedArgs: rawArgs,
+        requiresApproval: false,
+        blockedByPolicy: false
+      }),
+      executeOperatorTool: async () => ({
+        ok: true,
+        result: { ok: true },
+        redactedArgs: {},
+        redactedResult: { ok: true },
+        durationMs: 1
+      }),
+      executeModelTurn: async () => ({
+        message: {
+          content: null,
+          reasoning: null,
+          tool_calls: [{ id: randomUUID(), type: 'function', function: { name: 'fs_list', arguments: '{"path":"."}' } }]
+        },
+        tokensUsed: 30,
+        promptTokens: 20,
+        completionTokens: 10,
+        providerName: 'mock',
+        model: 'mock'
+      })
+    });
+
+    const { run } = await runner.startAssistantRun({
+      actor: adminActor,
+      conversationId: convId,
+      content: 'Keep reading files'
+    });
+    const ev = await waitForEvent(runner.subscribeToRun, run.id, ['run_completed', 'run_failed']);
+    assert.equal(ev.event.type, 'run_completed');
+    const finalRun = await runner.getAssistantRun(run.id, adminActor);
+    assert.equal(finalRun.status, 'completed');
+    assert.equal(finalRun.modelCallsUsed, 2);
+    assert.equal(finalRun.tokensUsed, 60);
+    assert.match(finalRun.summary ?? '', /budget/i);
+  });
+
+  it('aborts an approved in-flight tool execution cleanly and emits run_aborted only once', async () => {
+    const mem = makeMemoryStore();
+    let execStartedResolve!: () => void;
+    const execStarted = new Promise<void>((r) => {
+      execStartedResolve = r;
+    });
+
+    const runner = createAssistantRunner({
+      store: mem.store,
+      collectSystemSnapshot: async () => makeSnapshot(),
+      formatSystemSnapshotForPrompt: () => 'snapshot',
+      getAvailableToolDefinitions: async () => ({ definitions: [] }),
+      inspectToolCall: async (toolName, rawArgs) => ({
+        toolName,
+        category: 'shell',
+        riskLevel: 'destructive_or_external',
+        reason: 'Needs approval',
+        redactedArgs: rawArgs,
+        requiresApproval: true,
+        blockedByPolicy: false
+      }),
+      executeOperatorTool: async (ctx) => {
+        execStartedResolve();
+        await new Promise<void>((_resolve, reject) => {
+          ctx.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        });
+        return { ok: true, result: {}, redactedArgs: {}, redactedResult: {}, durationMs: 1 };
+      },
+      executeModelTurn: async () => ({
+        message: {
+          content: null,
+          reasoning: null,
+          tool_calls: [{ id: 'tc_app', type: 'function', function: { name: 'shell_exec', arguments: '{"command":"sleep 10"}' } }]
+        },
+        tokensUsed: 10,
+        promptTokens: 5,
+        completionTokens: 5,
+        providerName: 'mock',
+        model: 'mock'
+      })
+    });
+
+    const abortedEvents: AssistantStreamEvent[] = [];
+    const { run } = await runner.startAssistantRun({
+      actor: adminActor,
+      conversationId: convId,
+      content: 'Run slow approved command'
+    });
+    const unsub = runner.subscribeToRun(run.id, (ev) => {
+      if (ev.type === 'run_aborted') abortedEvents.push(ev);
+    });
+
+    await waitForEvent(runner.subscribeToRun, run.id, ['approval_required']);
+    const approvePromise = runner.approveAssistantRun(run.id, adminActor);
+    await execStarted;
+    await runner.abortAssistantRun(run.id, adminActor, 'Aborted by user');
+    const afterApprove = await approvePromise;
+    unsub();
+
+    assert.equal(afterApprove.status, 'aborted');
+    assert.equal(afterApprove.toolCalls?.[0].status, 'failed');
+    assert.equal(afterApprove.toolCalls?.[0].errorText, 'Aborted by user');
+    assert.equal(abortedEvents.length, 1);
+  });
+
+  it('recovers stale running runs on startup and supports AI-disabled deterministic fallback', async () => {
+    const mem = makeMemoryStore();
+    const staleRun = await mem.store.insertRun({
+      conversationId: convId,
+      workspaceId: adminActor.workspaceId,
+      projectId: null,
+      userId: adminActor.userId,
+      userMessageId: randomUUID(),
+      mode: 'workspace',
+      policy: 'autonomous',
+      maxSteps: 10,
+      modelMessages: [],
+      environmentSnapshot: null
+    });
+    await mem.store.insertToolCall({
+      runId: staleRun.id,
+      conversationId: convId,
+      workspaceId: adminActor.workspaceId,
+      userId: adminActor.userId,
+      stepIndex: 1,
+      toolCallId: 'tc_stale',
+      toolName: 'fs_list',
+      category: 'filesystem',
+      riskLevel: 'read',
+      argumentsJson: {},
+      status: 'running'
+    });
+
+    const runner = createAssistantRunner({
+      store: mem.store,
+      aiEnabled: () => false,
+      findHelpGuides: async () => [
+        { slug: 'orbit-guide', title: 'Orbit Guide', summary: 'Overview', body: 'Orbit helps manage projects.' }
+      ]
+    });
+
+    const recovered = await runner.recoverStaleRuns();
+    assert.equal(recovered, 1);
+    const failedStale = await runner.getAssistantRun(staleRun.id, adminActor);
+    assert.equal(failedStale.status, 'failed');
+    assert.equal(failedStale.toolCalls?.[0].status, 'failed');
+
+    const { run } = await runner.startAssistantRun({
+      actor: adminActor,
+      conversationId: convId,
+      content: 'Help with Orbit',
+      mode: 'workspace'
+    });
+    const completed = await waitForEvent(runner.subscribeToRun, run.id, ['run_completed']);
+    assert.equal(completed.event.type, 'run_completed');
+    const finalRun = await runner.getAssistantRun(run.id, adminActor);
+    assert.equal(finalRun.status, 'completed');
+    assert.ok(finalRun.assistantMessageId);
+    const replyMsg = mem.messages.find((m) => m.id === finalRun.assistantMessageId);
+    assert.match(replyMsg?.content ?? '', /Orbit Guide/);
   });
 });

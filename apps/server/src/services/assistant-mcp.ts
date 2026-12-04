@@ -1,7 +1,8 @@
 import {
   WORKSPACE_TOOL_SPECS,
   executeWorkspaceTool,
-  type WorkspaceToolActor
+  type WorkspaceToolActor,
+  type WorkspaceToolContext
 } from './operator/tools-workspace.js';
 
 export interface McpToolDefinition {
@@ -29,10 +30,11 @@ export const ASSISTANT_MCP_TOOLS: McpToolDefinition[] = WORKSPACE_TOOL_SPECS.map
 export async function executeInternalMcpTool(
   actor: WorkspaceToolActor,
   name: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  options?: WorkspaceToolContext
 ): Promise<unknown> {
   try {
-    return await executeWorkspaceTool(actor, name, args);
+    return await executeWorkspaceTool(actor, name, args, options);
   } catch (error) {
     return { error: (error as Error).message };
   }

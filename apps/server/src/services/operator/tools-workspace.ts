@@ -6,7 +6,10 @@ import {
   ISSUE_STATUSES,
   ISSUE_TYPES,
   JOURNEY_TEMPLATES,
-  type ToolRiskLevel
+  type AssistantMode,
+  type Role,
+  type ToolRiskLevel,
+  type WorkspaceMode
 } from '@sv/shared';
 import type { AuthContext } from '../../auth/session.js';
 import { db, type Db } from '../../db/index.js';
@@ -24,9 +27,15 @@ import { listJourneyDesigns } from '../journey-records.js';
 export interface WorkspaceToolActor {
   workspaceId: string;
   userId: string;
-  role?: string;
-  workspaceMode?: string;
+  role?: Role | string;
+  workspaceMode?: WorkspaceMode | string;
   isAdmin?: boolean;
+  projectId?: string | null;
+}
+
+export interface WorkspaceToolContext {
+  projectId?: string | null;
+  mode?: AssistantMode;
 }
 
 export interface WorkspaceToolSpec {
@@ -38,7 +47,11 @@ export interface WorkspaceToolSpec {
     properties: Record<string, unknown>;
     required?: string[];
   };
-  execute: (actor: WorkspaceToolActor, args: Record<string, unknown>) => Promise<unknown>;
+  execute: (
+    actor: WorkspaceToolActor,
+    args: Record<string, unknown>,
+    context?: WorkspaceToolContext
+  ) => Promise<unknown>;
 }
 
 function toAuthContext(actor: WorkspaceToolActor): AuthContext {
@@ -73,6 +86,75 @@ function parseArgs<T extends z.ZodType>(schema: T, raw: unknown): z.infer<T> {
   return parsed.data;
 }
 
+const PROJECT_SCOPE_ERROR = 'Tool access is scoped to the selected project';
+
+function getScopedProjectId(actor: WorkspaceToolActor, context?: WorkspaceToolContext): string | null {
+  return context?.projectId !== undefined ? context.projectId : actor.projectId ?? null;
+}
+
+function assertProjectScopeAccess(
+  actor: WorkspaceToolActor,
+  rawArgs: Record<string, unknown>,
+  context?: WorkspaceToolContext
+): string | null {
+  const scopedProjectId = getScopedProjectId(actor, context);
+  const mode = context?.mode ?? 'workspace';
+  if (!scopedProjectId && mode !== 'operator') {
+    throw new Error(PROJECT_SCOPE_ERROR);
+  }
+  if (scopedProjectId) {
+    const candidateId = rawArgs.projectId ?? rawArgs.project_id;
+    if (typeof candidateId === 'string' && candidateId.trim() && candidateId.trim() !== scopedProjectId) {
+      throw new Error(PROJECT_SCOPE_ERROR);
+    }
+  }
+  return scopedProjectId;
+}
+
+async function assertForeignRecordIdentifiers(
+  workspaceId: string,
+  scopedProjectId: string | null,
+  rawArgs: Record<string, unknown>,
+  executor: Db = db
+): Promise<void> {
+  if (!scopedProjectId) return;
+
+  const issueId = rawArgs.issueId ?? rawArgs.issue_id;
+  if (typeof issueId === 'string' && issueId.trim()) {
+    const trimmed = issueId.trim();
+    if (!uuid.safeParse(trimmed).success) {
+      throw new Error(PROJECT_SCOPE_ERROR);
+    }
+    const row = await executor
+      .selectFrom('issues as i')
+      .innerJoin('projects as p', 'p.id', 'i.project_id')
+      .select('i.project_id')
+      .where('p.workspace_id', '=', workspaceId)
+      .where('i.id', '=', trimmed)
+      .executeTakeFirst();
+    if (!row || row.project_id !== scopedProjectId) {
+      throw new Error(PROJECT_SCOPE_ERROR);
+    }
+  }
+
+  const recordId = rawArgs.recordId ?? rawArgs.record_id;
+  if (typeof recordId === 'string' && recordId.trim()) {
+    const trimmed = recordId.trim();
+    if (!uuid.safeParse(trimmed).success) {
+      throw new Error(PROJECT_SCOPE_ERROR);
+    }
+    const row = await sql<{ project_id: string }>`
+      SELECT r.project_id
+      FROM journey_records r
+      INNER JOIN projects p ON p.id = r.project_id
+      WHERE r.id = ${trimmed}::uuid AND p.workspace_id = ${workspaceId}::uuid
+    `.execute(executor);
+    if (!row.rows[0] || row.rows[0].project_id !== scopedProjectId) {
+      throw new Error(PROJECT_SCOPE_ERROR);
+    }
+  }
+}
+
 async function resolveProject(workspaceId: string, raw: unknown, executor: Db = db) {
   const key = String(raw ?? '').trim();
   if (!key) throw new Error('project_key is required.');
@@ -85,6 +167,42 @@ async function resolveProject(workspaceId: string, raw: unknown, executor: Db = 
     .executeTakeFirst();
   if (!project) {
     throw new Error(`Project '${key}' was not found in this workspace.`);
+  }
+  return project;
+}
+
+async function resolveScopedProject(
+  workspaceId: string,
+  rawTarget: unknown,
+  scopedProjectId: string | null,
+  rawArgs: Record<string, unknown>,
+  executor: Db = db
+) {
+  if (!scopedProjectId) {
+    const fallbackTarget = rawTarget ?? rawArgs.projectKey ?? rawArgs.project_key ?? rawArgs.projectId ?? rawArgs.project_id;
+    return resolveProject(workspaceId, fallbackTarget, executor);
+  }
+
+  const project = await executor
+    .selectFrom('projects')
+    .select(['id', 'workspace_id', 'project_key', 'name', 'description', 'next_issue_number'])
+    .where('workspace_id', '=', workspaceId)
+    .where('id', '=', scopedProjectId)
+    .executeTakeFirst();
+  if (!project) {
+    throw new Error(`Selected project was not found in this workspace.`);
+  }
+
+  const candidate = rawTarget ?? rawArgs.projectKey ?? rawArgs.project_key;
+  if (typeof candidate === 'string' && candidate.trim()) {
+    const normalized = candidate.trim();
+    if (normalized !== project.id && normalized.toUpperCase() !== project.project_key) {
+      throw new Error(PROJECT_SCOPE_ERROR);
+    }
+  }
+  const candidateId = rawArgs.projectId ?? rawArgs.project_id;
+  if (typeof candidateId === 'string' && candidateId.trim() && candidateId.trim() !== project.id) {
+    throw new Error(PROJECT_SCOPE_ERROR);
   }
   return project;
 }
@@ -201,9 +319,17 @@ export const WORKSPACE_TOOL_SPECS: WorkspaceToolSpec[] = [
       },
       required: ['project_key']
     },
-    execute: async (actor, rawArgs) => {
-      const args = parseArgs(z.object({ project_key: z.string().trim().min(1) }), rawArgs);
-      const project = await resolveProject(actor.workspaceId, args.project_key);
+    execute: async (actor, rawArgs, context) => {
+      const scopedProjectId = assertProjectScopeAccess(actor, rawArgs, context);
+      await assertForeignRecordIdentifiers(actor.workspaceId, scopedProjectId, rawArgs);
+      const args = parseArgs(
+        z.object({ project_key: z.string().trim().min(1).optional() }),
+        {
+          ...rawArgs,
+          project_key: rawArgs.project_key ?? rawArgs.projectKey
+        }
+      );
+      const project = await resolveScopedProject(actor.workspaceId, args.project_key, scopedProjectId, rawArgs);
 
       const counts = await sql<{ status: string; count: number }>`
         SELECT status, count(*)::int AS count
@@ -262,14 +388,19 @@ export const WORKSPACE_TOOL_SPECS: WorkspaceToolSpec[] = [
         }
       }
     },
-    execute: async (actor, rawArgs) => {
+    execute: async (actor, rawArgs, context) => {
+      const scopedProjectId = assertProjectScopeAccess(actor, rawArgs, context);
+      await assertForeignRecordIdentifiers(actor.workspaceId, scopedProjectId, rawArgs);
       const args = parseArgs(
         z.object({
           project_key: z.string().trim().optional(),
           status: z.enum(ISSUE_STATUSES).optional(),
           query: z.string().trim().max(200).optional()
         }),
-        rawArgs
+        {
+          ...rawArgs,
+          project_key: rawArgs.project_key ?? rawArgs.projectKey
+        }
       );
 
       let query = db
@@ -288,7 +419,10 @@ export const WORKSPACE_TOOL_SPECS: WorkspaceToolSpec[] = [
         ])
         .where('p.workspace_id', '=', actor.workspaceId);
 
-      if (args.project_key) {
+      if (scopedProjectId) {
+        const scopedProject = await resolveScopedProject(actor.workspaceId, args.project_key, scopedProjectId, rawArgs);
+        query = query.where('p.id', '=', scopedProject.id);
+      } else if (args.project_key) {
         query = query.where('p.project_key', '=', args.project_key.toUpperCase());
       }
       if (args.status) {
@@ -329,8 +463,13 @@ export const WORKSPACE_TOOL_SPECS: WorkspaceToolSpec[] = [
       },
       required: ['issue_key']
     },
-    execute: async (actor, rawArgs) => {
-      const args = parseArgs(z.object({ issue_key: z.string().trim().min(1) }), rawArgs);
+    execute: async (actor, rawArgs, context) => {
+      const scopedProjectId = assertProjectScopeAccess(actor, rawArgs, context);
+      await assertForeignRecordIdentifiers(actor.workspaceId, scopedProjectId, rawArgs);
+      const args = parseArgs(z.object({ issue_key: z.string().trim().min(1) }), {
+        ...rawArgs,
+        issue_key: rawArgs.issue_key ?? rawArgs.issueKey
+      });
       const issueKey = args.issue_key.toUpperCase();
       const match = issueKey.match(/^([A-Z0-9]+)-(\d+)$/);
       if (!match) {
@@ -346,7 +485,13 @@ export const WORKSPACE_TOOL_SPECS: WorkspaceToolSpec[] = [
         .where('project_key', '=', projKey)
         .executeTakeFirst();
       if (!project) {
+        if (scopedProjectId) {
+          throw new Error(PROJECT_SCOPE_ERROR);
+        }
         throw new Error(`Project '${projKey}' not found in this workspace.`);
+      }
+      if (scopedProjectId && project.id !== scopedProjectId) {
+        throw new Error(PROJECT_SCOPE_ERROR);
       }
 
       const issue = await db
@@ -416,9 +561,17 @@ export const WORKSPACE_TOOL_SPECS: WorkspaceToolSpec[] = [
       },
       required: ['project_key']
     },
-    execute: async (actor, rawArgs) => {
-      const args = parseArgs(z.object({ project_key: z.string().trim().min(1) }), rawArgs);
-      const project = await resolveProject(actor.workspaceId, args.project_key);
+    execute: async (actor, rawArgs, context) => {
+      const scopedProjectId = assertProjectScopeAccess(actor, rawArgs, context);
+      await assertForeignRecordIdentifiers(actor.workspaceId, scopedProjectId, rawArgs);
+      const args = parseArgs(
+        z.object({ project_key: z.string().trim().min(1).optional() }),
+        {
+          ...rawArgs,
+          project_key: rawArgs.project_key ?? rawArgs.projectKey
+        }
+      );
+      const project = await resolveScopedProject(actor.workspaceId, args.project_key, scopedProjectId, rawArgs);
       const view = await buildJourneyView(actor.workspaceId, project.id);
       return {
         project: { id: project.id, key: project.project_key, name: project.name },
@@ -479,16 +632,21 @@ export const WORKSPACE_TOOL_SPECS: WorkspaceToolSpec[] = [
       },
       required: ['project_key']
     },
-    execute: async (actor, rawArgs) => {
+    execute: async (actor, rawArgs, context) => {
+      const scopedProjectId = assertProjectScopeAccess(actor, rawArgs, context);
+      await assertForeignRecordIdentifiers(actor.workspaceId, scopedProjectId, rawArgs);
       const args = parseArgs(
         z.object({
-          project_key: z.string().trim().min(1),
+          project_key: z.string().trim().min(1).optional(),
           kind: z.string().trim().optional(),
           activity_id: uuid.optional()
         }),
-        rawArgs
+        {
+          ...rawArgs,
+          project_key: rawArgs.project_key ?? rawArgs.projectKey
+        }
       );
-      const project = await resolveProject(actor.workspaceId, args.project_key);
+      const project = await resolveScopedProject(actor.workspaceId, args.project_key, scopedProjectId, rawArgs);
       const kindFilter = args.kind ? sql`AND r.kind = ${args.kind}` : sql``;
       const activityFilter = args.activity_id ? sql`AND r.activity_id = ${args.activity_id}::uuid` : sql``;
 
@@ -535,17 +693,22 @@ export const WORKSPACE_TOOL_SPECS: WorkspaceToolSpec[] = [
         }
       }
     },
-    execute: async (actor, rawArgs) => {
+    execute: async (actor, rawArgs, context) => {
+      const scopedProjectId = assertProjectScopeAccess(actor, rawArgs, context);
+      await assertForeignRecordIdentifiers(actor.workspaceId, scopedProjectId, rawArgs);
       const args = parseArgs(
         z.object({
           project_key: z.string().trim().optional(),
           kind: z.enum(['diagram', 'sketch', 'model']).optional()
         }),
-        rawArgs
+        {
+          ...rawArgs,
+          project_key: rawArgs.project_key ?? rawArgs.projectKey
+        }
       );
 
-      if (args.project_key) {
-        const project = await resolveProject(actor.workspaceId, args.project_key);
+      if (scopedProjectId || args.project_key) {
+        const project = await resolveScopedProject(actor.workspaceId, args.project_key, scopedProjectId, rawArgs);
         const all = await listJourneyDesigns(project.id, actor.workspaceId);
         const filtered = args.kind ? all.filter((item) => item.kind === args.kind) : all;
         return {
@@ -601,24 +764,26 @@ export const WORKSPACE_TOOL_SPECS: WorkspaceToolSpec[] = [
     },
     execute: async (actor, rawArgs) => {
       const args = parseArgs(z.object({ query: z.string().trim().min(1).max(300) }), rawArgs);
-      const q = args.query.toLowerCase();
-      const docs = await db
+      const pattern = `%${args.query.replace(/[\\%_]/g, '\\$&')}%`;
+      const audiences: Array<'everyone' | 'workspace_admin'> =
+        actor.role === 'member' && !actor.isAdmin ? ['everyone'] : ['everyone', 'workspace_admin'];
+      const matches = await db
         .selectFrom('help_articles')
         .select(['slug', 'title', 'summary', 'body', 'keywords', 'category'])
         .where('status', '=', 'published')
-        .where('audience', 'in', actor.role === 'member' && !actor.isAdmin ? ['everyone'] : ['everyone', 'workspace_admin'])
-        .limit(50)
-        .execute();
-
-      const matches = docs
-        .filter(
-          (d) =>
-            d.title.toLowerCase().includes(q) ||
-            d.summary.toLowerCase().includes(q) ||
-            d.body.toLowerCase().includes(q) ||
-            d.keywords.some((k: string) => k.toLowerCase().includes(q))
+        .where('audience', 'in', audiences)
+        .where((eb) =>
+          eb.or([
+            eb('title', 'ilike', pattern),
+            eb('summary', 'ilike', pattern),
+            eb('body', 'ilike', pattern),
+            sql<boolean>`array_to_string(keywords, ' ') ILIKE ${pattern}`
+          ])
         )
-        .slice(0, 3);
+        .orderBy('updated_at', 'desc')
+        .orderBy('id', 'asc')
+        .limit(3)
+        .execute();
 
       return {
         matches: matches.map((m) => ({
@@ -724,23 +889,28 @@ export const WORKSPACE_TOOL_SPECS: WorkspaceToolSpec[] = [
       },
       required: ['project_key']
     },
-    execute: async (actor, rawArgs) => {
+    execute: async (actor, rawArgs, context) => {
       requireWorkspaceManager(actor, 'update project details');
+      const scopedProjectId = assertProjectScopeAccess(actor, rawArgs, context);
+      await assertForeignRecordIdentifiers(actor.workspaceId, scopedProjectId, rawArgs);
       const args = parseArgs(
         z
           .object({
-            project_key: z.string().trim().min(1),
+            project_key: z.string().trim().min(1).optional(),
             name: shortText(120).min(1).optional(),
             description: shortText(2000).optional()
           })
           .refine((val) => val.name !== undefined || val.description !== undefined, {
             message: 'Provide at least name or description to update.'
           }),
-        rawArgs
+        {
+          ...rawArgs,
+          project_key: rawArgs.project_key ?? rawArgs.projectKey
+        }
       );
 
       const updated = await db.transaction().execute(async (trx) => {
-        const project = await resolveProject(actor.workspaceId, args.project_key, trx);
+        const project = await resolveScopedProject(actor.workspaceId, args.project_key, scopedProjectId, rawArgs, trx);
         await lockJourneyProject(trx, actor.workspaceId, project.id);
         return trx
           .updateTable('projects')
@@ -805,20 +975,25 @@ export const WORKSPACE_TOOL_SPECS: WorkspaceToolSpec[] = [
       },
       required: ['project_key', 'summary']
     },
-    execute: async (actor, rawArgs) => {
+    execute: async (actor, rawArgs, context) => {
+      const scopedProjectId = assertProjectScopeAccess(actor, rawArgs, context);
+      await assertForeignRecordIdentifiers(actor.workspaceId, scopedProjectId, rawArgs);
       const args = parseArgs(
         issueInput.extend({
-          project_key: z.string().trim().min(1),
+          project_key: z.string().trim().min(1).optional(),
           stage_id: uuid.nullable().optional(),
           assignee_id: uuid.nullable().optional()
         }),
-        rawArgs
+        {
+          ...rawArgs,
+          project_key: rawArgs.project_key ?? rawArgs.projectKey
+        }
       );
       const stageId = args.stageId ?? args.stage_id ?? null;
       const assigneeId = args.assigneeId ?? args.assignee_id ?? null;
 
       const created = await db.transaction().execute(async (trx) => {
-        const projectRef = await resolveProject(actor.workspaceId, args.project_key, trx);
+        const projectRef = await resolveScopedProject(actor.workspaceId, args.project_key, scopedProjectId, rawArgs, trx);
         const project = await trx
           .selectFrom('projects')
           .select(['id', 'project_key', 'next_issue_number'])
@@ -897,7 +1072,9 @@ export const WORKSPACE_TOOL_SPECS: WorkspaceToolSpec[] = [
       },
       required: ['issue_key']
     },
-    execute: async (actor, rawArgs) => {
+    execute: async (actor, rawArgs, context) => {
+      const scopedProjectId = assertProjectScopeAccess(actor, rawArgs, context);
+      await assertForeignRecordIdentifiers(actor.workspaceId, scopedProjectId, rawArgs);
       const args = parseArgs(
         issueInput
           .partial()
@@ -907,7 +1084,10 @@ export const WORKSPACE_TOOL_SPECS: WorkspaceToolSpec[] = [
             stage_id: uuid.nullable().optional(),
             assignee_id: uuid.nullable().optional()
           }),
-        rawArgs
+        {
+          ...rawArgs,
+          issue_key: rawArgs.issue_key ?? rawArgs.issueKey
+        }
       );
       const issueKey = args.issue_key.toUpperCase();
       const match = issueKey.match(/^([A-Z0-9]+)-(\d+)$/);
@@ -927,7 +1107,15 @@ export const WORKSPACE_TOOL_SPECS: WorkspaceToolSpec[] = [
           .where('workspace_id', '=', actor.workspaceId)
           .where('project_key', '=', projKey)
           .executeTakeFirst();
-        if (!project) throw new Error(`Project '${projKey}' not found in this workspace.`);
+        if (!project) {
+          if (scopedProjectId) {
+            throw new Error(PROJECT_SCOPE_ERROR);
+          }
+          throw new Error(`Project '${projKey}' not found in this workspace.`);
+        }
+        if (scopedProjectId && project.id !== scopedProjectId) {
+          throw new Error(PROJECT_SCOPE_ERROR);
+        }
 
         await lockJourneyProject(trx, actor.workspaceId, project.id);
         const existing = await trx
@@ -1016,12 +1204,21 @@ export const WORKSPACE_TOOL_SPECS: WorkspaceToolSpec[] = [
       },
       required: ['project_key', 'activity_id', 'kind']
     },
-    execute: async (actor, rawArgs) => {
-      const data = parseArgs(createJourneyRecordSchema, rawArgs);
+    execute: async (actor, rawArgs, context) => {
+      const scopedProjectId = assertProjectScopeAccess(actor, rawArgs, context);
+      await assertForeignRecordIdentifiers(actor.workspaceId, scopedProjectId, rawArgs);
+      const candidateProjectKey =
+        (typeof rawArgs.project_key === 'string' && rawArgs.project_key.trim()) ||
+        (typeof rawArgs.projectKey === 'string' && rawArgs.projectKey.trim()) ||
+        (scopedProjectId ?? undefined);
+      const data = parseArgs(createJourneyRecordSchema, {
+        ...rawArgs,
+        ...(candidateProjectKey ? { project_key: candidateProjectKey } : {})
+      });
       const authCtx = toAuthContext(actor);
 
       return db.transaction().execute(async (trx) => {
-        const project = await resolveProject(actor.workspaceId, data.project_key, trx);
+        const project = await resolveScopedProject(actor.workspaceId, data.project_key, scopedProjectId, rawArgs, trx);
         await lockJourneyProject(trx, actor.workspaceId, project.id);
         const activity = await requireActivityOfProject(data.activity_id, project.id, trx);
         assertCanDoJourneyWork(authCtx, activity);
@@ -1100,13 +1297,14 @@ export const WORKSPACE_TOOL_MAP = new Map(WORKSPACE_TOOL_SPECS.map((spec) => [sp
 export async function executeWorkspaceTool(
   actor: WorkspaceToolActor,
   name: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  context?: WorkspaceToolContext
 ): Promise<unknown> {
   const spec = WORKSPACE_TOOL_MAP.get(name);
   if (!spec) {
     throw new Error(`Unknown workspace tool: ${name}`);
   }
-  return spec.execute(actor, args);
+  return spec.execute(actor, args, context);
 }
 
 // Keep projectKey imported/used cleanly for callers expecting validation consistency

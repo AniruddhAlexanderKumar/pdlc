@@ -75,7 +75,7 @@ export function WorkspaceWalkthrough({ guide, surface, projectId }: {
 
   const title = step === end ? 'Take the walkthrough again'
     : step === 0 ? 'Find your next step' : step === 1 ? 'Try a 3D design' : me.demo ? 'Check your plan' : 'Send your first message';
-  const text = step === end ? me.demo ? 'Try the sample Journey, a practice shape and a quick question.' : 'Try three short activities in Journey, Design Studio and AI Assistant.'
+  const text = step === end ? me.demo ? 'Try the sample Journey, a practice shape and a quick question.' : 'Try three short activities in Journey, Design Studio and Orbit.'
     : step === 0 ? projectId && surface === 'journey'
       ? 'Select Continue or open a step below to see what to do. You can come back here to move on.'
       : 'Open the practice step to see how Journey gives you one thing to do at a time.'
@@ -113,7 +113,7 @@ export function WorkspaceWalkthrough({ guide, surface, projectId }: {
       {step === end ? <Button size="sm" variant="secondary" disabled={save.isPending} onClick={() => update(0)}>Restart walkthrough</Button> : <>
         {surface === 'help' && <Link className="font-semibold text-blue-700 underline dark:text-blue-300" to="/">Open Journey to continue</Link>}
         {step === 1 && !showPractice && surface !== 'help' && <Link className="font-semibold text-blue-700 underline dark:text-blue-300" to={`/designs${query}`}>Try Design Studio</Link>}
-        {step === 2 && !me.demo && surface !== 'assistant' && surface !== 'help' && <Link className="font-semibold text-blue-700 underline dark:text-blue-300" to={`/assistant${query}`}>Open AI Assistant</Link>}
+        {step === 2 && !me.demo && surface !== 'assistant' && surface !== 'help' && <Link className="font-semibold text-blue-700 underline dark:text-blue-300" to={`/assistant${query}`}>Open Orbit</Link>}
         {step > 0 && <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => { setPracticeStep(false); update(step - 1); }}>Back</Button>}
         <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => update(end)}>Skip walkthrough</Button>
       </>}

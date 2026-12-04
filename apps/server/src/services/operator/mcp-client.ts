@@ -3,7 +3,14 @@ import { z } from 'zod';
 import type { OperatorMcpServerStatus } from '@sv/shared';
 import { config } from '../../config.js';
 import { logger } from '../../lib/logger.js';
-import { getProjectRoot, redactSecrets, redactText } from './safety.js';
+import {
+  getProjectRoot,
+  isBlockedNetworkHostOrIp,
+  redactSecrets,
+  redactText,
+  safeFetchWithSsrfGuard,
+  sanitizeSubprocessEnv
+} from './safety.js';
 
 const mcpServerConfigSchema = z.object({
   name: z.string().trim().min(1).max(64),
@@ -44,30 +51,22 @@ interface McpToolWire {
 }
 
 const DISCOVERY_CACHE_TTL_MS = 30_000;
-const BLOCKED_METADATA_HOSTS = new Set([
-  '169.254.169.254',
-  'metadata.google.internal',
-  'metadata.goog',
-  '100.100.100.200'
-]);
 
-function isBlockedMcpUrl(rawUrl: string): string | null {
+export function isBlockedMcpUrl(rawUrl: string): string | null {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
   } catch {
     return 'Invalid MCP server URL';
   }
-  const host = parsed.hostname.toLowerCase();
-  if (BLOCKED_METADATA_HOSTS.has(host) || host.startsWith('169.254.')) {
-    return `Blocked metadata host: ${host}`;
-  }
-  const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
-  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback)) {
-    return 'HTTP MCP servers must use https:// or localhost http://';
+  if (parsed.protocol !== 'https:') {
+    return 'HTTP MCP servers must use https://';
   }
   if (parsed.username || parsed.password) {
     return 'MCP server URL must not contain embedded credentials';
+  }
+  if (isBlockedNetworkHostOrIp(parsed.hostname)) {
+    return `Blocked private, loopback, or metadata host: ${parsed.hostname}`;
   }
   return null;
 }
@@ -129,7 +128,7 @@ class StdioMcpConnection {
     }
     const child = spawn(this.cfg.command, this.cfg.args ?? [], {
       cwd: getProjectRoot(),
-      env: this.cfg.env ? { ...process.env, ...this.cfg.env } : process.env,
+      env: sanitizeSubprocessEnv(this.cfg.env),
       stdio: ['pipe', 'pipe', 'pipe']
     });
     child.unref();
@@ -272,21 +271,25 @@ async function httpJsonRpc(
     throw new Error(urlErr);
   }
 
-  const response = await fetch(cfg.url, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      accept: 'application/json, text/event-stream',
-      ...(cfg.headers ?? {})
+  const { response } = await safeFetchWithSsrfGuard(
+    cfg.url,
+    {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        ...(cfg.headers ?? {})
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: Date.now(),
+        method,
+        params
+      }),
+      signal: AbortSignal.timeout(timeoutMs)
     },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: Date.now(),
-      method,
-      params
-    }),
-    signal: AbortSignal.timeout(timeoutMs)
-  });
+    { allowedProtocols: ['https:'], maxRedirects: 3 }
+  );
 
   if (!response.ok) {
     throw new Error(`HTTP ${response.status} from MCP server "${cfg.name}"`);

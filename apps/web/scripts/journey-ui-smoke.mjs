@@ -60,12 +60,12 @@ try {
   await nextTour.click();
   const assistantTour = page.getByRole('region', { name: 'Send your first message' });
   await assistantTour.getByText('3 of 3').waitFor();
-  await assistantTour.getByRole('link', { name: 'Open AI Assistant' }).click();
-  await page.getByRole('heading', { name: 'AI Assistant', exact: true }).waitFor();
-  const composer = page.getByRole('textbox', { name: 'Message AI Assistant' });
+  await assistantTour.getByRole('link', { name: 'Open Orbit' }).click();
+  await page.getByRole('heading', { name: 'Orbit', exact: true }).waitFor();
+  const composer = page.getByRole('textbox', { name: 'Message Orbit' });
   await composer.fill('How do I create a project?');
   const [introAnswer] = await Promise.all([
-    page.waitForResponse(response => /\/assistant\/conversations\/[^/]+\/messages$/.test(response.url())),
+    page.waitForResponse(response => /\/assistant\/conversations\/[^/]+\/runs$/.test(response.url())),
     composer.press('Enter')
   ]);
   assert.equal(introAnswer.status(), 201);
@@ -191,19 +191,31 @@ try {
   await page.goto(base + `/?project=${projectId}`);
   await page.getByRole('heading', { name: 'Describe your idea' }).waitFor();
   const nav = page.getByRole('navigation', { name: 'Main', exact: true });
-  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Journey','Design Studio','AI Assistant']);
-  await page.getByRole('link', { name: 'Ask AI', exact: true }).click();
-  await page.getByRole('heading', { name: 'AI Assistant', exact: true }).waitFor();
+  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Journey','Design Studio','Orbit']);
+  await page.getByRole('link', { name: 'Ask Orbit', exact: true }).click();
+  await page.getByRole('heading', { name: 'Orbit', exact: true }).waitFor();
+  await page.getByText('DESKLIGHT · Desk light').waitFor();
+  await page.getByText(/Project workspace active/).waitFor();
   const [answer] = await Promise.all([
-    page.waitForResponse(response => /\/assistant\/conversations\/[^/]+\/messages$/.test(response.url())),
+    page.waitForResponse(response => /\/assistant\/conversations\/[^/]+\/runs$/.test(response.url())),
     page.getByRole('button', { name: 'What should I work on next?', exact: true }).click()
   ]);
   assert.equal(answer.status(), 201, await answer.text());
   await page.getByRole('heading', { name: 'Journey progress · 0%', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Choose Project', exact: true }).click();
+  const chooseProjectDialog = page.getByRole('dialog', { name: 'Choose Project' });
+  await chooseProjectDialog.waitFor();
+  await chooseProjectDialog.getByRole('button', { name: /Continue without a project/ }).click();
+  await page.getByText('No project · General mode').waitFor();
+  await page.getByRole('button', { name: 'Choose Project', exact: true }).click();
+  await chooseProjectDialog.waitFor();
+  await chooseProjectDialog.getByRole('option', { name: /Desk light/ }).click();
+  await page.getByText('DESKLIGHT · Desk light').waitFor();
+  assert.equal(await page.getByText(/shell_exec|write_reversible|destructive_or_external|Server Operator/).count(), 0);
   await page.getByRole('button', { name: 'Chats', exact: true }).click();
   await page.getByRole('complementary', { name: 'Conversation history' }).getByRole('button', { name: 'What should I work on next?', exact: true }).waitFor();
   await page.setViewportSize({ width: 1280, height: 850 });
-  assert.equal(await nav.getByRole('link', { name: 'AI Assistant' }).getAttribute('aria-current'), 'page');
+  assert.equal(await nav.getByRole('link', { name: 'Orbit' }).getAttribute('aria-current'), 'page');
   assert.equal(await nav.getByRole('link', { name: 'Journey' }).isVisible(), true);
   await nav.getByRole('link', { name: 'Journey' }).click();
   await page.getByRole('heading', { name: 'Describe your idea', exact: true }).waitFor();

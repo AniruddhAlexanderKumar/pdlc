@@ -105,7 +105,7 @@ function HelpHome() {
           {[
             { icon: Compass, label: 'Journey', slug: 'start-with-journey', copy: 'Describe an idea, preview your plan, and save your work one step at a time.' },
             { icon: PenTool, label: 'Design Studio', slug: 'make-and-share-a-design', copy: 'Draw a diagram or build a simple 3D model and link it to a step.' },
-            { icon: MessageCircle, label: 'AI Assistant', slug: 'chat-with-ai-assistant', copy: 'Send a message to ask about your project or what you can do next.' },
+            { icon: MessageCircle, label: 'Orbit', slug: 'chat-with-ai-assistant', copy: 'Ask Orbit about your project or what you can do next.' },
           ].map(({ icon: Icon, label, slug, copy }) => <li key={slug} className="rounded-lg border border-blue-200 bg-white p-3 dark:border-blue-900 dark:bg-zinc-900">
             <Link to={`/help/${slug}`} className="flex items-center gap-2 font-semibold text-blue-700 underline dark:text-blue-300">
               <Icon className="size-4" aria-hidden="true" />{label}

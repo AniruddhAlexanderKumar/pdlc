@@ -19,6 +19,11 @@ import { projectKey } from '../lib/record-validation.js';
 import { assistantProviderNames, generateAssistantReply } from '../services/assistant-ai.js';
 import { assistantProjectContext } from '../services/assistant-project-context.js';
 import {
+  checkConcurrentRunQuota,
+  getOrbitUsageStats,
+  getUserRpmState
+} from '../services/assistant-rate-limiter.js';
+import {
   abortAssistantRun,
   approveAssistantRun,
   denyAssistantRun,
@@ -26,7 +31,8 @@ import {
   listConversationRuns,
   listOperatorAudit,
   startAssistantRun,
-  subscribeToRun
+  subscribeToRunWithHistory,
+  type SequencedStreamEvent
 } from '../services/assistant-runner.js';
 import { planWorkspaceActions, proposeWorkspaceBatch, resolveWorkspaceBatch } from '../services/assistant-workspace.js';
 import { ensureProjectJourney } from '../services/journey-first.js';
@@ -42,7 +48,7 @@ assistantAdminRouter.use(requireAdmin);
 
 const limiter = rateLimit({
   windowMs: 60_000,
-  limit: 20,
+  limit: config.NODE_ENV === 'test' ? 1000 : Math.max(60, config.ASSISTANT_USER_RPM_LIMIT * 2),
   keyGenerator: (req) => auth(req).userId,
   standardHeaders: 'draft-8',
   legacyHeaders: false
@@ -97,24 +103,6 @@ async function conversation(id: string, userId: string, workspaceId: string): Pr
 
 const convId = (req: import('express').Request) => parse(uuid, param(req, 'id'));
 const runIdParam = (req: import('express').Request) => parse(uuid, param(req, 'runId'));
-
-async function assertDailyMessageLimit(userId: string, isPrivileged: boolean) {
-  if (isPrivileged) return;
-  const countRes = await sql<{ count: number }>`
-    SELECT count(*)::int AS count
-    FROM assistant_messages m
-    JOIN assistant_conversations ac ON ac.id = m.conversation_id
-    WHERE ac.user_id = ${userId}::uuid AND m.role = 'user' AND m.created_at >= date_trunc('day', now())
-  `.execute(db);
-  const countToday = countRes.rows[0]?.count ?? 0;
-  if (countToday >= 10) {
-    throw new HttpError(
-      429,
-      'Daily message limit reached (10 messages per day). Admins have unlimited messages.',
-      'daily_message_limit_reached'
-    );
-  }
-}
 
 assistantRouter.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
@@ -236,7 +224,7 @@ assistantRouter.get(
         ORDER BY created_at
       `.execute(db),
       listConversationRuns(c.id, a),
-      getOperatorCapabilities(a)
+      getOperatorCapabilities(a, c.project_id)
     ]);
     res.json({
       conversation: c,
@@ -264,11 +252,19 @@ assistantRouter.patch(
       z
         .object({
           title: shortText(100).min(1).optional(),
+          projectId: uuid.nullable().optional(),
           mode: z.enum(ASSISTANT_MODES).optional(),
           operatorPolicy: z.enum(OPERATOR_POLICIES).optional()
         })
         .strict()
-        .refine((v) => v.title !== undefined || v.mode !== undefined || v.operatorPolicy !== undefined, 'Specify a field to update'),
+        .refine(
+          (v) =>
+            v.title !== undefined ||
+            v.projectId !== undefined ||
+            v.mode !== undefined ||
+            v.operatorPolicy !== undefined,
+          'Specify a field to update'
+        ),
       req.body
     );
 
@@ -277,19 +273,31 @@ assistantRouter.patch(
       throw forbidden('Server operator mode requires administrator privileges and ASSISTANT_OPERATOR_ENABLED=true.');
     }
 
+    if (b.projectId !== undefined && b.projectId !== null) {
+      const p = await db
+        .selectFrom('projects')
+        .select('id')
+        .where('id', '=', b.projectId)
+        .where('workspace_id', '=', a.workspaceId)
+        .executeTakeFirst();
+      if (!p) throw notFound('Project');
+    }
+
     const nextTitle = b.title ?? existing.title;
+    const nextProjectId = b.projectId === undefined ? existing.project_id : b.projectId;
     const nextMode = b.mode ?? existing.mode;
     const nextPolicy = b.operatorPolicy ?? existing.operatorPolicy;
 
     await sql`
       UPDATE assistant_conversations
       SET title = ${nextTitle},
+          project_id = ${nextProjectId}::uuid,
           mode = ${nextMode},
           operator_policy = ${nextPolicy},
           updated_at = now()
       WHERE id = ${id}::uuid AND user_id = ${a.userId}::uuid AND workspace_id = ${a.workspaceId}::uuid
     `.execute(db);
-    res.json({ ok: true });
+    res.json({ ok: true, conversation: await conversation(id, a.userId, a.workspaceId) });
   })
 );
 
@@ -326,20 +334,23 @@ assistantRouter.get(
   route(async (req, res) => {
     const a = auth(req);
     const isAdmin = Boolean(a.isAdmin || a.role === 'admin' || a.role === 'owner');
-    const countRes = await sql<{ count: number }>`
-      SELECT count(*)::int AS count
-      FROM assistant_messages m
-      JOIN assistant_conversations ac ON ac.id = m.conversation_id
-      WHERE ac.user_id = ${a.userId}::uuid AND m.role = 'user' AND m.created_at >= date_trunc('day', now())
-    `.execute(db);
+    const [countRes, bal, usage, rpmState] = await Promise.all([
+      sql<{ count: number }>`
+        SELECT count(*)::int AS count
+        FROM assistant_messages m
+        JOIN assistant_conversations ac ON ac.id = m.conversation_id
+        WHERE ac.user_id = ${a.userId}::uuid AND m.role = 'user' AND m.created_at >= date_trunc('day', now())
+      `.execute(db),
+      sql<{ remaining_tokens: number }>`SELECT remaining_tokens FROM assistant_allowances WHERE workspace_id=${a.workspaceId}::uuid`.execute(db),
+      sql`
+        SELECT provider, model, charged_tokens, status, created_at
+        FROM assistant_usage
+        WHERE workspace_id=${a.workspaceId}::uuid AND user_id=${a.userId}::uuid
+        ORDER BY created_at DESC LIMIT 20
+      `.execute(db),
+      getUserRpmState(a.userId)
+    ]);
     const countToday = countRes.rows[0]?.count ?? 0;
-    const bal = await sql<{ remaining_tokens: number }>`SELECT remaining_tokens FROM assistant_allowances WHERE workspace_id=${a.workspaceId}::uuid`.execute(db);
-    const usage = await sql`
-      SELECT provider, model, charged_tokens, status, created_at
-      FROM assistant_usage
-      WHERE workspace_id=${a.workspaceId}::uuid AND user_id=${a.userId}::uuid
-      ORDER BY created_at DESC LIMIT 20
-    `.execute(db);
     const providers = assistantProviderNames();
     res.json({
       enabled: providers.length > 0,
@@ -348,7 +359,11 @@ assistantRouter.get(
       unit: 'provider tokens',
       isAdmin,
       dailyMessagesUsed: countToday,
-      dailyMessageLimit: isAdmin ? null : 10,
+      dailyMessageLimit: null,
+      rateLimitRpm: rpmState.rateLimitRpm,
+      remainingRpm: rpmState.remainingRpm,
+      activeRuns: rpmState.activeRuns,
+      maxConcurrentRuns: rpmState.maxConcurrentRuns,
       history: usage.rows
     });
   })
@@ -358,7 +373,8 @@ assistantRouter.get(
   '/operator/capabilities',
   route(async (req, res) => {
     const a = auth(req);
-    res.json(await getOperatorCapabilities(a));
+    const q = parse(z.object({ projectId: uuid.optional() }), req.query);
+    res.json(await getOperatorCapabilities(a, q.projectId ?? null));
   })
 );
 
@@ -391,8 +407,7 @@ assistantRouter.post(
       req.body
     );
 
-    const isPrivilegedForDailyCap = Boolean(a.isAdmin || a.role === 'admin' || a.role === 'owner');
-    await assertDailyMessageLimit(a.userId, isPrivilegedForDailyCap);
+    await checkConcurrentRunQuota(a.workspaceId, a.userId);
 
     const result = await startAssistantRun({
       actor: a,
@@ -422,17 +437,11 @@ assistantRouter.get(
   route(async (req, res) => {
     const a = auth(req);
     const runId = runIdParam(req);
-    const run = await getAssistantRun(runId, a);
-
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.setHeader('X-Accel-Buffering', 'no');
-    res.flushHeaders?.();
 
     let closed = false;
     let replaying = true;
-    const queued: AssistantStreamEvent[] = [];
+    let lastSentSeq = 0;
+    const queued: SequencedStreamEvent[] = [];
 
     const writeEvent = (event: AssistantStreamEvent) => {
       if (closed) return;
@@ -440,126 +449,215 @@ assistantRouter.get(
       res.write(`data: ${JSON.stringify(event)}\n\n`);
     };
 
+    let unsubscribe: () => void = () => {};
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+
     const closeStream = () => {
       if (closed) return;
       closed = true;
-      clearInterval(heartbeat);
+      if (heartbeat) clearInterval(heartbeat);
       unsubscribe();
       res.end();
     };
 
-    const handleLiveEvent = (event: AssistantStreamEvent) => {
+    const handleLiveEvent = (entry: SequencedStreamEvent) => {
       if (closed) return;
       if (replaying) {
-        queued.push(event);
+        queued.push(entry);
         return;
       }
-      writeEvent(event);
-      if (event.type === 'run_completed' || event.type === 'run_failed' || event.type === 'run_aborted') {
+      if (entry.seq <= lastSentSeq) return;
+      lastSentSeq = entry.seq;
+      writeEvent(entry.event);
+      if (
+        entry.event.type === 'run_completed' ||
+        entry.event.type === 'run_failed' ||
+        entry.event.type === 'run_aborted'
+      ) {
         closeStream();
       }
     };
 
-    const unsubscribe = subscribeToRun(run.id, handleLiveEvent);
-    const heartbeat = setInterval(() => {
+    // Subscribe BEFORE fetching DB state so events emitted mid-query are never lost.
+    const subscription = subscribeToRunWithHistory(runId, handleLiveEvent);
+    unsubscribe = subscription.unsubscribe;
+
+    let run: Awaited<ReturnType<typeof getAssistantRun>>;
+    try {
+      run = await getAssistantRun(runId, a);
+    } catch (err) {
+      unsubscribe();
+      throw err;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    heartbeat = setInterval(() => {
       if (!closed) res.write(': heartbeat\n\n');
     }, 15_000);
 
     req.on('close', closeStream);
 
     const now = new Date().toISOString();
-    writeEvent({
-      type: 'run_started',
-      runId: run.id,
-      conversationId: run.conversationId,
-      mode: run.mode,
-      policy: run.policy,
-      maxSteps: run.maxSteps,
-      timestamp: run.createdAt ?? now
-    });
+    const isTerminalType = (t: AssistantStreamEvent['type']) =>
+      t === 'run_completed' || t === 'run_failed' || t === 'run_aborted';
 
-    if (run.stepCount > 0) {
-      writeEvent({
-        type: 'run_step',
-        runId: run.id,
-        stepIndex: run.stepCount,
-        maxSteps: run.maxSteps,
-        timestamp: run.updatedAt ?? now
-      });
-    }
-
-    for (const tc of run.toolCalls ?? []) {
-      if (tc.status === 'running' || tc.status === 'awaiting_approval') {
+    if (subscription.history.length > 0) {
+      if (subscription.history[0].event.type !== 'run_started') {
         writeEvent({
-          type: 'tool_call_started',
+          type: 'run_started',
           runId: run.id,
-          stepIndex: tc.stepIndex,
-          toolCall: tc,
-          timestamp: tc.createdAt
-        });
-      } else {
-        writeEvent({
-          type: 'tool_call_completed',
-          runId: run.id,
-          stepIndex: tc.stepIndex,
-          toolCall: tc,
-          timestamp: tc.completedAt ?? tc.createdAt
+          conversationId: run.conversationId,
+          mode: run.mode,
+          policy: run.policy,
+          maxSteps: run.maxSteps,
+          timestamp: run.createdAt ?? now
         });
       }
-    }
 
-    if (run.status === 'awaiting_approval' && run.pendingApproval) {
-      writeEvent({
-        type: 'approval_required',
-        runId: run.id,
-        stepIndex: run.pendingApproval.stepIndex,
-        approval: run.pendingApproval,
-        timestamp: run.pendingApproval.requestedAt
-      });
-    }
+      let sawTerminal = false;
+      for (const entry of subscription.history) {
+        if (closed) return;
+        if (entry.seq <= lastSentSeq) continue;
+        lastSentSeq = entry.seq;
+        writeEvent(entry.event);
+        if (isTerminalType(entry.event.type)) {
+          sawTerminal = true;
+          closeStream();
+          return;
+        }
+      }
 
-    if (run.status === 'completed') {
+      if (!sawTerminal && (run.status === 'completed' || run.status === 'failed' || run.status === 'aborted')) {
+        if (run.status === 'completed') {
+          writeEvent({
+            type: 'run_completed',
+            runId: run.id,
+            assistantMessageId: run.assistantMessageId,
+            summary: run.summary,
+            stepCount: run.stepCount,
+            timestamp: run.completedAt ?? now
+          });
+        } else if (run.status === 'failed') {
+          writeEvent({
+            type: 'run_failed',
+            runId: run.id,
+            error: run.error ?? 'Assistant run failed',
+            stepCount: run.stepCount,
+            timestamp: run.completedAt ?? now
+          });
+        } else {
+          writeEvent({
+            type: 'run_aborted',
+            runId: run.id,
+            reason: run.error,
+            stepCount: run.stepCount,
+            timestamp: run.completedAt ?? now
+          });
+        }
+        closeStream();
+        return;
+      }
+    } else {
       writeEvent({
-        type: 'run_completed',
+        type: 'run_started',
         runId: run.id,
-        assistantMessageId: run.assistantMessageId,
-        summary: run.summary,
-        stepCount: run.stepCount,
-        timestamp: run.completedAt ?? now
+        conversationId: run.conversationId,
+        mode: run.mode,
+        policy: run.policy,
+        maxSteps: run.maxSteps,
+        timestamp: run.createdAt ?? now
       });
-      closeStream();
-      return;
-    }
 
-    if (run.status === 'failed') {
-      writeEvent({
-        type: 'run_failed',
-        runId: run.id,
-        error: run.error ?? 'Assistant run failed',
-        stepCount: run.stepCount,
-        timestamp: run.completedAt ?? now
-      });
-      closeStream();
-      return;
-    }
+      if (run.stepCount > 0) {
+        writeEvent({
+          type: 'run_step',
+          runId: run.id,
+          stepIndex: run.stepCount,
+          maxSteps: run.maxSteps,
+          timestamp: run.updatedAt ?? now
+        });
+      }
 
-    if (run.status === 'aborted') {
-      writeEvent({
-        type: 'run_aborted',
-        runId: run.id,
-        reason: run.error,
-        stepCount: run.stepCount,
-        timestamp: run.completedAt ?? now
-      });
-      closeStream();
-      return;
+      for (const tc of run.toolCalls ?? []) {
+        if (tc.status === 'running' || tc.status === 'awaiting_approval') {
+          writeEvent({
+            type: 'tool_call_started',
+            runId: run.id,
+            stepIndex: tc.stepIndex,
+            toolCall: tc,
+            timestamp: tc.createdAt
+          });
+        } else {
+          writeEvent({
+            type: 'tool_call_completed',
+            runId: run.id,
+            stepIndex: tc.stepIndex,
+            toolCall: tc,
+            timestamp: tc.completedAt ?? tc.createdAt
+          });
+        }
+      }
+
+      if (run.status === 'awaiting_approval' && run.pendingApproval) {
+        writeEvent({
+          type: 'approval_required',
+          runId: run.id,
+          stepIndex: run.pendingApproval.stepIndex,
+          approval: run.pendingApproval,
+          timestamp: run.pendingApproval.requestedAt
+        });
+      }
+
+      if (run.status === 'completed') {
+        writeEvent({
+          type: 'run_completed',
+          runId: run.id,
+          assistantMessageId: run.assistantMessageId,
+          summary: run.summary,
+          stepCount: run.stepCount,
+          timestamp: run.completedAt ?? now
+        });
+        closeStream();
+        return;
+      }
+
+      if (run.status === 'failed') {
+        writeEvent({
+          type: 'run_failed',
+          runId: run.id,
+          error: run.error ?? 'Assistant run failed',
+          stepCount: run.stepCount,
+          timestamp: run.completedAt ?? now
+        });
+        closeStream();
+        return;
+      }
+
+      if (run.status === 'aborted') {
+        writeEvent({
+          type: 'run_aborted',
+          runId: run.id,
+          reason: run.error,
+          stepCount: run.stepCount,
+          timestamp: run.completedAt ?? now
+        });
+        closeStream();
+        return;
+      }
     }
 
     replaying = false;
     while (queued.length > 0 && !closed) {
       const next = queued.shift()!;
-      writeEvent(next);
-      if (next.type === 'run_completed' || next.type === 'run_failed' || next.type === 'run_aborted') {
+      if (next.seq <= lastSentSeq) continue;
+      lastSentSeq = next.seq;
+      writeEvent(next.event);
+      if (isTerminalType(next.event.type)) {
         closeStream();
         return;
       }
@@ -614,8 +712,6 @@ assistantRouter.post(
       z.object({ content: z.string().trim().min(1).max(200_000), activityId: uuid.optional(), designId: uuid.optional() }).strict(),
       req.body
     );
-    const isAdmin = Boolean(a.isAdmin || a.role === 'admin' || a.role === 'owner');
-    await assertDailyMessageLimit(a.userId, isAdmin);
     if ((b.activityId || b.designId) && !c.project_id) throw badRequest('Select a project for this Journey step or design.');
     const activeJourney = c.project_id
       ? await assistantProjectContext(a.workspaceId, c.project_id, b.activityId, b.designId).catch((error) => {
@@ -840,7 +936,7 @@ Separate recorded project information from your suggestions and assumptions. Fla
             }
           ],
           Boolean(c.project_id),
-          { mode: c.mode, policy: c.operatorPolicy }
+          { mode: c.mode, policy: c.operatorPolicy, projectId: c.project_id }
         );
         isAiGenerated = true;
       } catch (error) {
@@ -1202,6 +1298,14 @@ assistantAdminRouter.post(
     const job = await stopBackgroundJob(jobId);
     if (!job) throw notFound('Background job');
     res.json({ job });
+  })
+);
+
+assistantAdminRouter.get(
+  '/usage/stats',
+  route(async (_req, res) => {
+    const stats = await getOrbitUsageStats();
+    res.set('Cache-Control', 'no-store').json(stats);
   })
 );
 

@@ -498,12 +498,20 @@ export function OperatorStatusPanel({ mode = 'page' }: { mode?: 'drawer' | 'page
                       <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">{tool.name}</span>
                       <CategoryBadge category={tool.category} />
                       <RiskBadge riskLevel={tool.riskLevel} />
+                      {tool.scope && (
+                        <span className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                          {tool.scope}
+                        </span>
+                      )}
                     </div>
                     <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
                       {tool.serverName ? `mcp:${tool.serverName}` : tool.source}
                     </span>
                   </div>
-                  <p className="mt-1 text-[11px] leading-4 text-zinc-600 dark:text-zinc-400">{tool.description}</p>
+                  <p className="mt-1 text-[11px] leading-4 text-zinc-600 dark:text-zinc-400">
+                    {tool.description}
+                    {tool.friendlyLabel ? <span className="ml-1.5 text-zinc-400">({tool.friendlyLabel})</span> : null}
+                  </p>
                 </div>
               ))}
               {filteredTools.length === 0 && (

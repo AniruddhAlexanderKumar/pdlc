@@ -1,9 +1,12 @@
 /**
- * Shared types and constants for the AI Assistant Operator mode.
+ * Shared types and constants for Orbit (AI project companion & operator mode).
  *
  * Used across `@sv/server` (execution engine, DB mapping, SSE streaming, routes)
- * and `@sv/web` (operator mode UI, live run timeline, approval cards).
+ * and `@sv/web` (Orbit UI, live run timeline, approval cards, usage dashboard).
  */
+
+export const ASSISTANT_PRODUCT_NAME = 'Orbit';
+export const ASSISTANT_TAGLINE = 'Your AI project companion';
 
 export const ASSISTANT_MODES = ['workspace', 'operator'] as const;
 export type AssistantMode = (typeof ASSISTANT_MODES)[number];
@@ -15,6 +18,9 @@ export const DEFAULT_OPERATOR_POLICY: OperatorPolicy = 'autonomous';
 
 export const TOOL_RISK_LEVELS = ['read', 'write_reversible', 'destructive_or_external'] as const;
 export type ToolRiskLevel = (typeof TOOL_RISK_LEVELS)[number];
+
+export const TOOL_SCOPES = ['general', 'project_workspace', 'project_dev', 'admin_server'] as const;
+export type ToolScope = (typeof TOOL_SCOPES)[number];
 
 export const TOOL_CATEGORIES = [
   'system',
@@ -73,6 +79,10 @@ export function isToolRiskLevel(value: unknown): value is ToolRiskLevel {
   return typeof value === 'string' && (TOOL_RISK_LEVELS as readonly string[]).includes(value);
 }
 
+export function isToolScope(value: unknown): value is ToolScope {
+  return typeof value === 'string' && (TOOL_SCOPES as readonly string[]).includes(value);
+}
+
 export function isToolCategory(value: unknown): value is ToolCategory {
   return typeof value === 'string' && (TOOL_CATEGORIES as readonly string[]).includes(value);
 }
@@ -96,6 +106,9 @@ export interface AssistantToolCallRecord {
   toolName: string;
   category: ToolCategory;
   riskLevel: ToolRiskLevel;
+  friendlyLabel?: string;
+  friendlyDetail?: string;
+  scope?: ToolScope;
   arguments: Record<string, unknown>;
   status: AssistantToolCallStatus;
   result: unknown | null;
@@ -112,6 +125,9 @@ export interface AssistantPendingApproval {
   toolName: string;
   category: ToolCategory;
   riskLevel: ToolRiskLevel;
+  friendlyLabel?: string;
+  friendlyDetail?: string;
+  scope?: ToolScope;
   stepIndex: number;
   arguments: Record<string, unknown>;
   reason: string;
@@ -153,6 +169,7 @@ export interface AssistantRunRecord {
   id: string;
   conversationId: string;
   workspaceId: string;
+  projectId?: string | null;
   userId: string;
   userMessageId: string | null;
   assistantMessageId: string | null;
@@ -161,6 +178,11 @@ export interface AssistantRunRecord {
   status: AssistantRunStatus;
   stepCount: number;
   maxSteps: number;
+  tokensUsed?: number;
+  maxTokensBudget?: number;
+  modelCallsUsed?: number;
+  maxModelCalls?: number;
+  sources?: Array<{ kind: string; id: string; title: string; path: string }>;
   pendingApproval: AssistantPendingApproval | null;
   environmentSnapshot: OperatorSystemSnapshot | null;
   summary: string | null;
@@ -261,6 +283,8 @@ export interface OperatorToolDescriptor {
   description: string;
   source: 'builtin' | 'workspace_mcp' | 'external_mcp';
   serverName?: string;
+  scope?: ToolScope;
+  friendlyLabel?: string;
 }
 
 export interface OperatorMcpServerStatus {
@@ -274,6 +298,8 @@ export interface OperatorMcpServerStatus {
 export interface OperatorCapabilitySummary {
   enabled: boolean;
   availableToUser: boolean;
+  aiEnabled?: boolean;
+  projectToolsEnabled?: boolean;
   defaultMode: AssistantMode;
   defaultPolicy: OperatorPolicy;
   maxSteps: number;
@@ -283,4 +309,35 @@ export interface OperatorCapabilitySummary {
   categories: readonly ToolCategory[];
   tools: OperatorToolDescriptor[];
   mcpServers: OperatorMcpServerStatus[];
+  rateLimits?: {
+    globalRpmLimit: number;
+    userRpmLimit: number;
+    maxConcurrentRunsPerUser: number;
+    maxModelCallsPerRun: number;
+    maxTokensPerRun: number;
+  };
+}
+
+export interface OrbitUsageStats {
+  globalRpmLimit: number;
+  effectiveRpmLimit: number;
+  globalRpmUsed1m: number;
+  globalRpmRemaining: number;
+  userRpmLimit: number;
+  activeRunsGlobal: number;
+  maxConcurrentRunsGlobal: number;
+  requestsLast1m: number;
+  requestsLast5m: number;
+  requestsLast1h: number;
+  rateLimited429Last1h: number;
+  tokensLast1h: number;
+  tokensLast24h: number;
+  avgModelCallsPerRun: number;
+  topWorkspaces: Array<{ workspaceId: string; name: string; requests: number; tokens: number }>;
+  topUsers: Array<{ userId: string; email: string; name: string; requests: number; tokens: number }>;
+  capacityEstimates: Array<{
+    avgCallsPerMessage: number;
+    maxMessagesPerMinute: number;
+    estimatedConcurrentUsers: number;
+  }>;
 }

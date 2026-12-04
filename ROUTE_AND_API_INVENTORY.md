@@ -19,9 +19,9 @@ Updated after the approved initial Projects/Issues slice; source presence does n
 | `/reset#token` (legacy `/reset/:token`) | Password reset | Token-based |
 | `/join/:token` | Invite join | Public token flow |
 | `/admin` | Admin-only | System dashboard |
-| `/admin/assistant` | Admin-only | Assistant token allowances and Autonomous Server Operator console (environment, tools/MCP, background jobs, audit trail) |
+| `/admin/assistant` | Admin-only | Orbit capacity & RPM telemetry dashboard (`OrbitUsageStats`), token allowances, and Autonomous Server Operator console (environment, tools/MCP, background jobs, audit trail) |
 | `/analytics` | Admin-only | Admin analytics dashboard route |
-| `/assistant` | Authenticated workspace | AI Assistant conversations, workspace tools, and (for system admins) Autonomous Server Operator mode with live SSE run traces & approval cards |
+| `/assistant` | Authenticated workspace | **Orbit** (*"Your AI project companion"*): Choose Project (Existing/New/No Project), project-scoped workspace & dev tools, live SSE run traces (human-readable for users, technical toggle for admins), and admin Operator mode |
 | `/products` | Authenticated workspace | Product portfolio |
 | `/products/:id` | Authenticated workspace | Product detail, defaults to overview |
 | `/products/:id/:tab` | Authenticated workspace | Product tabs: overview, discover, materials, costs, tasks, improve |
@@ -149,18 +149,18 @@ Updated after the approved initial Projects/Issues slice; source presence does n
 | `DELETE /api/journeys/activities/:activityId/dependencies/:dependsOnId` | Authenticated (workspace) | Remove a prerequisite |
 | `POST /api/journeys/activities/:activityId/link` | Authenticated (workspace) | Link a journey artifact (task/diagram/sketch/document) to the activity |
 | `DELETE /api/journeys/activities/:activityId/link/:artifactType/:artifactId` | Authenticated (workspace) | Unlink an artifact |
-| `GET /api/assistant/conversations` | Authenticated (non-demo) | List/search user's assistant conversations in the active workspace (`mode`, `operatorPolicy`) |
-| `POST /api/assistant/conversations` | Authenticated (non-demo) | Create a workspace- or project-scoped assistant conversation |
+| `GET /api/assistant/conversations` | Authenticated (non-demo) | List/search user's Orbit conversations in the active workspace (`mode`, `operatorPolicy`) |
+| `POST /api/assistant/conversations` | Authenticated (non-demo) | Create a workspace- or project-scoped Orbit conversation |
 | `GET /api/assistant/conversations/:id` | Authenticated (non-demo) | Fetch conversation, messages, pending/completed actions, persisted `runs`, and `capabilities` |
-| `PATCH /api/assistant/conversations/:id` | Authenticated (non-demo) | Update `title`, `mode` (`operator` requires `is_admin` and `ASSISTANT_OPERATOR_ENABLED=true`), or `operatorPolicy` |
+| `PATCH /api/assistant/conversations/:id` | Authenticated (non-demo) | Update `title`, `projectId` (switch or unbind project), `mode` (`operator` requires `is_admin` and `ASSISTANT_OPERATOR_ENABLED=true`), or `operatorPolicy` |
 | `DELETE /api/assistant/conversations/:id` | Authenticated (non-demo) | Cancel pending actions and delete conversation |
 | `DELETE /api/assistant/conversations/:id/messages` | Authenticated (non-demo) | Cancel pending actions and clear conversation messages |
-| `GET /api/assistant/usage` | Authenticated (non-demo) | Provider availability, workspace token balance, daily message cap status, and recent usage |
-| `GET /api/assistant/operator/capabilities` | Authenticated (non-demo) | Operator feature status, limits, available tool descriptors, and MCP server status (`system`/`mcp` omitted unless `is_admin`) |
-| `GET /api/assistant/conversations/:id/runs` | Authenticated (non-demo) | List persisted assistant runs and tool calls for a conversation |
-| `POST /api/assistant/conversations/:id/runs` | Authenticated (non-demo), rate-limited | Start a persisted multi-step run (`operator` requires `is_admin` + `ASSISTANT_OPERATOR_ENABLED=true`); returns `201 { userMessage, run }` |
+| `GET /api/assistant/usage` | Authenticated (non-demo) | Provider availability, workspace token balance, per-user RPM & active-run state (`rateLimitRpm`, `remainingRpm`, `activeRuns`, `maxConcurrentRuns`), `dailyMessageLimit: null`, and recent usage |
+| `GET /api/assistant/operator/capabilities` | Authenticated (non-demo) | Orbit capability summary (`aiEnabled`, `projectToolsEnabled`, scoped tool descriptors, rate-limit config, MCP server status; `projectRoot`/`allowedRoots`/`admin_server` omitted unless `is_admin`) |
+| `GET /api/assistant/conversations/:id/runs` | Authenticated (non-demo) | List persisted Orbit runs and tool calls for a conversation |
+| `POST /api/assistant/conversations/:id/runs` | Authenticated (non-demo), rate-limited | Start a persisted multi-step run (checks concurrent run quota; `operator` requires `is_admin` + `ASSISTANT_OPERATOR_ENABLED=true`); returns `201 { userMessage, run }` |
 | `GET /api/assistant/runs/:runId` | Authenticated (non-demo) | Poll a run and its persisted tool calls |
-| `GET /api/assistant/runs/:runId/stream` | Authenticated (non-demo) | Server-Sent Events (`text/event-stream`) stream replaying run state and emitting live `AssistantStreamEvent`s with 15s heartbeats |
+| `GET /api/assistant/runs/:runId/stream` | Authenticated (non-demo) | Server-Sent Events (`text/event-stream`) stream replaying `runEventHistory` / DB state and emitting live `AssistantStreamEvent`s with 15s heartbeats |
 | `POST /api/assistant/runs/:runId/approve` | Authenticated (non-demo), rate-limited | Approve a paused (`awaiting_approval`) tool call and resume the run |
 | `POST /api/assistant/runs/:runId/deny` | Authenticated (non-demo), rate-limited | Deny a paused tool call with optional reason and resume the run |
 | `POST /api/assistant/runs/:runId/abort` | Authenticated (non-demo) | Abort an active or paused run via `AbortController` |
@@ -168,6 +168,7 @@ Updated after the approved initial Projects/Issues slice; source presence does n
 | `POST /api/assistant/actions/:id/confirm` | Authenticated (non-demo), rate-limited | Confirm a pending `assistant_actions` proposal or `workspace_batch` |
 | `POST /api/assistant/actions/:id/history/:operation` | Authenticated (non-demo), rate-limited | `undo` or `redo` a completed `workspace_batch` |
 | `POST /api/assistant/actions/:id/cancel` | Authenticated (non-demo) | Cancel a pending `assistant_actions` record |
+| `GET /api/assistant-admin/usage/stats` | Admin (`requireAdmin`) | Live `OrbitUsageStats` (global/user RPM limits & usage, active runs, 1m/5m/1h requests, `429` count, tokens 1h/24h, top workspaces/users, capacity estimates) |
 | `GET /api/assistant-admin/allowances` | Admin (`requireAdmin`) | List workspaces and remaining assistant token credits |
 | `GET /api/assistant-admin/allowances/:id/usage` | Admin (`requireAdmin`) | List recent provider usage attempts for a workspace |
 | `POST /api/assistant-admin/allowances/:id/grant` | Admin (`requireAdmin`) | Grant provider-token credits to a workspace |

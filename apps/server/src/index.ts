@@ -4,6 +4,7 @@ import { db } from './db/index.js';
 import { migrateToLatest, requireCurrentMigrations } from './db/migrate.js';
 import { logger } from './lib/logger.js';
 import { cleanupExpiredDemos } from './services/demoCleanup.js';
+import { recoverStaleAssistantRuns } from './services/assistant-runner.js';
 import { databaseErrorCode } from './auth/founder-errors.js';
 import { cleanupFounderRateBuckets } from './auth/founder-rate-limit.js';
 
@@ -15,6 +16,9 @@ async function main() {
 
   // Resume cleanup promptly after downtime, not only at the next interval.
   await cleanupExpiredDemos();
+  await recoverStaleAssistantRuns().catch((err) => {
+    logger.warn({ err }, 'Failed to recover stale assistant runs on startup');
+  });
   const app = createApp();
   const server = app.listen(config.PORT, config.HOST, () => {
     logger.info(`Solution Velocity listening on http://${config.HOST}:${config.PORT} (${config.NODE_ENV})`);

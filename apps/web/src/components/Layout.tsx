@@ -25,7 +25,7 @@ export const useVoiceDictation = () => useContext(VoiceDictationCtx);
 const NAV = [
   { to: '/', label: 'Journey', icon: Route, end: true },
   { to: '/designs', label: 'Design Studio', icon: PenTool },
-  { to: '/assistant', label: 'AI Assistant', icon: Sparkles }
+  { to: '/assistant', label: 'Orbit', icon: Sparkles }
 ];
 
 /** Secondary destinations, grouped in the account/workspace menu. */

@@ -45,8 +45,8 @@ const screens = {
     alt: 'The Design Studio editor showing how a USB-C supply, dimmer, LED module, shade and adjustable arm connect in a lamp concept.'
   },
   assistant: {
-    label: 'AI Assistant',
-    alt: 'The AI Assistant showing the recorded instructions for the modular desk lamp’s customer validation step.'
+    label: 'Orbit',
+    alt: 'Orbit showing the recorded instructions for the modular desk lamp’s customer validation step.'
   }
 };
 
@@ -70,14 +70,14 @@ const faqs = [
   { q: 'What kinds of projects can I start?', a: 'You can plan a physical product, an app, or something that combines both. The plan starts from the idea and details you share.' },
   { q: 'What if I’ve already started building?', a: 'Tell us how far along you are when you set up the project. You can preview the suggested plan before saving it and review changes as your project develops.' },
   { q: 'Can I use designs I already have?', a: 'Yes. Upload a drawing or other file to the Journey step where you need it. The built-in Design Studio can also make editable diagrams and simple 3D models.' },
-  { q: 'Can I try it without an account?', a: 'Yes. The demo opens the desk lamp Journey so you can explore its steps. Demo changes expire after two hours. Design Studio and AI Assistant are available in an account.' },
+  { q: 'Can I try it without an account?', a: 'Yes. The demo opens the desk lamp Journey so you can explore its steps. Demo changes expire after two hours. Design Studio and Orbit are available in an account.' },
   { q: 'Do I need a credit card?', a: 'You can get started without payment details. Pricing is not currently offered on this website.' }
 ];
 
 const steps = [
   { icon: Route, label: 'Journey', title: 'Get a plan', description: 'Describe your idea in a sentence. Preview your suggested plan, then see what to do next.', href: '#journey-example' },
   { icon: PenTool, label: 'Design Studio', title: 'Show what you mean', description: 'Draw a diagram or make a simple 3D model. Save it with the step you’re working on.', href: '#design' },
-  { icon: Sparkles, label: 'AI Assistant', title: 'Ask for help', description: 'Ask what a step means or what to do next. The Assistant can use the work you’ve already saved.', href: '#intelligence' }
+  { icon: Sparkles, label: 'Orbit', title: 'Ask for help', description: 'Ask what a step means or what to do next. Orbit can use the work you’ve already saved.', href: '#intelligence' }
 ];
 
 const examples = [
@@ -93,7 +93,7 @@ const examples = [
   },
   {
     id: 'intelligence', screen: 'assistant', title: 'Get help when you’re stuck',
-    description: 'Open the Assistant from the lamp’s research step and ask, “What should I do here?” It can explain the step using the saved project details.',
+    description: 'Open Orbit from the lamp’s research step and ask, “What should I do here?” It can explain the step using the saved project details.',
     actions: ['Ask what’s done and where to pick up.', 'When AI replies are available, request a draft checklist or document to review.']
   }
 ] as const;

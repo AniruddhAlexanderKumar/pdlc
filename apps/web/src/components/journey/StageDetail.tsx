@@ -457,8 +457,8 @@ export function StageDetail({
                         </button>
                         {!me.demo && <button
                           type="button"
-                          aria-label={`Send ${artifact.title} to AI Assistant`}
-                          title="Analyse in AI Assistant"
+                          aria-label={`Send ${artifact.title} to Orbit`}
+                          title="Analyse in Orbit"
                           className="text-zinc-400 hover:text-blue-600"
                           onClick={() =>
                             navigate(

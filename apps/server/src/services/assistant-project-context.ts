@@ -1,8 +1,11 @@
+import { createHash } from 'node:crypto';
+import fsPromises from 'node:fs/promises';
 import { sql } from 'kysely';
 import { db, type Db } from '../db/index.js';
-import { notFound } from '../lib/http.js';
+import { HttpError, notFound } from '../lib/http.js';
 import { listJourneyDesigns } from './journey-records.js';
 import { readJourneyView } from './journey-first.js';
+import { ensureProjectWorkspaceDir } from './operator/safety.js';
 
 interface SavedRecord {
   groupTotal: number;
@@ -17,19 +20,27 @@ interface SavedRecord {
 }
 
 export async function assistantProjectContext(workspaceId: string, projectId: string, activityId?: string, designId?: string) {
-  return db.transaction().setIsolationLevel('repeatable read')
-    .execute(trx => readAssistantProjectContext(trx, workspaceId, projectId, activityId, designId));
+  return db
+    .transaction()
+    .setIsolationLevel('repeatable read')
+    .execute((trx) => readAssistantProjectContext(trx, workspaceId, projectId, activityId, designId));
 }
 
-async function readAssistantProjectContext(executor: Db, workspaceId: string, projectId: string, activityId?: string, designId?: string) {
+async function readAssistantProjectContext(
+  executor: Db,
+  workspaceId: string,
+  projectId: string,
+  activityId?: string,
+  designId?: string
+) {
   const view = await readJourneyView(workspaceId, projectId, executor);
-  const stages = view.stages.map(stage => ({
+  const stages = view.stages.map((stage) => ({
     name: stage.name,
     state: stage.state,
     percent: stage.percent
   }));
-  const activities = view.stages.flatMap(stage => stage.activities.map(activity => ({ ...activity, stage: stage.name })));
-  const focused = activityId ? activities.find(activity => activity.id === activityId) : undefined;
+  const activities = view.stages.flatMap((stage) => stage.activities.map((activity) => ({ ...activity, stage: stage.name })));
+  const focused = activityId ? activities.find((activity) => activity.id === activityId) : undefined;
   if (activityId && !focused) throw notFound('Journey activity');
 
   const [records, changes, designs] = await Promise.all([
@@ -47,7 +58,7 @@ async function readAssistantProjectContext(executor: Db, workspaceId: string, pr
         left(r.data->>'text', 1000) AS text, r.data->>'state' AS state,
         r.data->>'outcome' AS outcome, r.data->>'quantity' AS quantity,
         (SELECT v.filename FROM journey_file_versions v WHERE v.record_id = r.id ORDER BY v.sequence DESC LIMIT 1) AS filename
-      FROM ranked r WHERE r.rank <= 8
+      FROM ranked r WHERE r.rank <= 15
       ORDER BY (r.activity_id = ${activityId ?? null}::uuid) DESC NULLS LAST, r.updated_at DESC, r.id
     `.execute(executor),
     sql<{ kind: string; description: string }>`
@@ -59,10 +70,10 @@ async function readAssistantProjectContext(executor: Db, workspaceId: string, pr
     listJourneyDesigns(projectId, workspaceId, executor)
   ]);
 
-  const focusedDesign = designId ? designs.find(design => design.id === designId) : undefined;
+  const focusedDesign = designId ? designs.find((design) => design.id === designId) : undefined;
   if (designId && !focusedDesign) throw notFound('Project design');
 
-  const describe = (activity: typeof activities[number]) => ({
+  const describe = (activity: (typeof activities)[number]) => ({
     id: activity.id,
     title: activity.title,
     stage: activity.stage,
@@ -70,7 +81,7 @@ async function readAssistantProjectContext(executor: Db, workspaceId: string, pr
     status: activity.state ?? activity.status,
     description: activity.description.slice(0, 800),
     completion: activity.completionPolicy ?? null,
-    waitingOn: activity.waitingOn.map(item => item.title),
+    waitingOn: activity.waitingOn.map((item) => item.title),
     designs: activity.artifacts.slice(0, 5).map(({ title, type }) => ({ title, type })),
     blocker: activity.blockedReason || null,
     missingEvidence: activity.missingEvidence ?? [],
@@ -83,17 +94,133 @@ async function readAssistantProjectContext(executor: Db, workspaceId: string, pr
     percent: view.summary.percent,
     stages,
     readiness: view.summary.readiness ?? null,
-    nextAction: next ? { activityId: next.activityId, stage: next.stageName, title: next.title, kind: next.kind, reason: next.reason } : null,
-    blockers: activities.filter(activity => activity.status === 'blocked').slice(0, 12)
-      .map(activity => `${activity.title}: ${activity.blockedReason || 'Marked as blocked'}`),
-    pendingApprovals: activities.filter(activity => activity.reviewState === 'pending').slice(0, 10).map(activity => activity.title),
+    nextAction: next
+      ? { activityId: next.activityId, stage: next.stageName, title: next.title, kind: next.kind, reason: next.reason }
+      : null,
+    blockers: activities
+      .filter((activity) => activity.status === 'blocked')
+      .slice(0, 15)
+      .map((activity) => `${activity.title}: ${activity.blockedReason || 'Marked as blocked'}`),
+    pendingApprovals: activities
+      .filter((activity) => activity.reviewState === 'pending')
+      .slice(0, 15)
+      .map((activity) => activity.title),
     focusedActivity: focused ? describe(focused) : null,
     focusedDesign: focusedDesign ?? null,
-    recentCompletedActivities: activities.filter(activity => (activity.state ?? activity.status) === 'completed').slice(-12).map(describe),
-    pendingActivities: activities.filter(activity => (activity.state ?? activity.status) !== 'completed').slice(0, 14).map(describe),
+    recentCompletedActivities: activities
+      .filter((activity) => (activity.state ?? activity.status) === 'completed')
+      .slice(-15)
+      .map(describe),
+    pendingActivities: activities
+      .filter((activity) => (activity.state ?? activity.status) !== 'completed')
+      .slice(0, 15)
+      .map(describe),
     recentApprovedChanges: changes.rows,
-    designs: designs.slice(0, 12),
+    designs: designs.slice(0, 15),
     designCount: designs.length,
     savedRecords: records.rows
+  };
+}
+
+export interface OrbitProjectIssueSummary {
+  id: string;
+  key: string;
+  type: string;
+  status: string;
+  priority: string;
+  summary: string;
+  description: string;
+}
+
+export interface OrbitFullProjectContext {
+  project: {
+    id: string;
+    projectKey: string;
+    name: string;
+    description: string;
+    workspaceRoot: string;
+  };
+  workspaceFiles: string[];
+  journey: Awaited<ReturnType<typeof assistantProjectContext>> | null;
+  openIssues: OrbitProjectIssueSummary[];
+  contextHash: string;
+}
+
+export async function loadOrbitProjectContext(
+  workspaceId: string,
+  projectId: string,
+  activityId?: string,
+  designId?: string
+): Promise<OrbitFullProjectContext> {
+  const projectRow = await db
+    .selectFrom('projects')
+    .select(['id', 'project_key', 'name', 'description', 'workspace_root'])
+    .where('id', '=', projectId)
+    .where('workspace_id', '=', workspaceId)
+    .executeTakeFirst();
+
+  if (!projectRow) {
+    throw notFound('Project');
+  }
+
+  const workspaceRoot = await ensureProjectWorkspaceDir(workspaceId, projectId, projectRow.workspace_root);
+
+  const [journey, issueRows, dirEntries] = await Promise.all([
+    assistantProjectContext(workspaceId, projectId, activityId, designId).catch((error) => {
+      if (activityId || designId || !(error instanceof HttpError) || error.status !== 404) throw error;
+      return null;
+    }),
+    sql<{
+      id: string;
+      issue_number: number;
+      type: string;
+      status: string;
+      priority: string;
+      summary: string;
+      description: string;
+    }>`
+      SELECT id, issue_number, type, status, priority, summary, left(description, 400) AS description
+      FROM issues
+      WHERE project_id = ${projectId}::uuid AND status != 'Done'
+      ORDER BY updated_at DESC, issue_number DESC
+      LIMIT 15
+    `.execute(db),
+    fsPromises.readdir(workspaceRoot, { withFileTypes: true }).catch(() => [])
+  ]);
+
+  const workspaceFiles = dirEntries
+    .filter((entry) => entry.name !== '.orbit-backups')
+    .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
+    .sort((a, b) => a.localeCompare(b))
+    .slice(0, 40);
+
+  const openIssues: OrbitProjectIssueSummary[] = issueRows.rows.map((row) => ({
+    id: row.id,
+    key: `${projectRow.project_key}-${row.issue_number}`,
+    type: row.type,
+    status: row.status,
+    priority: row.priority,
+    summary: row.summary,
+    description: row.description
+  }));
+
+  const payload = {
+    project: {
+      id: projectRow.id,
+      projectKey: projectRow.project_key,
+      name: projectRow.name,
+      description: projectRow.description,
+      workspaceRoot
+    },
+    workspaceFiles,
+    journey,
+    openIssues
+  };
+
+  const contextHash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+
+  return {
+    ...payload,
+    contextHash
   };
 }

@@ -151,9 +151,6 @@ export function AssistantChatBubble() {
   ];
 
   const isAiLive = !!usage.data?.enabled;
-  const modelLabel = isAiLive
-    ? (usage.data?.providers?.[0] ? `${usage.data.providers[0]}` : 'Active')
-    : 'Help & Search';
 
   return (
     <>
@@ -167,8 +164,8 @@ export function AssistantChatBubble() {
               ? 'bg-zinc-800 text-white hover:bg-zinc-900 dark:bg-zinc-700 dark:hover:bg-zinc-600'
               : 'bg-gradient-to-tr from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 hover:shadow-2xl hover:scale-105'
           )}
-          aria-label={isOpen ? 'Close AI Assistant' : 'Open AI Assistant'}
-          title="AI Assistant (Lightning 3.5)"
+          aria-label={isOpen ? 'Close Orbit' : 'Open Orbit'}
+          title="Orbit — Your AI project companion"
         >
           {isOpen ? (
             <X className="h-6 w-6 transition-transform duration-200 group-hover:rotate-90" />
@@ -195,7 +192,7 @@ export function AssistantChatBubble() {
       {isOpen && (
         <div
           role="dialog"
-          aria-label="AI Assistant"
+          aria-label="Orbit"
           className="fixed bottom-24 right-4 z-50 flex h-[560px] w-[380px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-7rem)] flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl sm:w-[420px] dark:border-zinc-800 dark:bg-zinc-900 animate-in fade-in zoom-in-95 duration-200"
         >
           {/* Header */}
@@ -206,7 +203,7 @@ export function AssistantChatBubble() {
               </div>
               <div>
                 <div className="flex items-center gap-1.5">
-                  <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">AI Assistant</h2>
+                  <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Orbit</h2>
                   {isAiLive ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
                       <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
@@ -220,7 +217,7 @@ export function AssistantChatBubble() {
                   )}
                 </div>
                 <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                  {me.workspace.name} · Lightning 3.5
+                  {me.workspace.name} · Your AI project companion
                 </p>
               </div>
             </div>
@@ -357,8 +354,8 @@ export function AssistantChatBubble() {
             {/* Waiting for reply */}
             {send.isPending && (
               <div className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 py-1">
-                <Spinner label="AI is thinking and executing tools..." />
-                <span className="text-[11px]">Thinking & executing tools…</span>
+                <Spinner label="Orbit is thinking..." />
+                <span className="text-[11px]">Orbit is working…</span>
               </div>
             )}
 

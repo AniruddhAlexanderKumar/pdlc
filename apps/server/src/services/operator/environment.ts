@@ -5,7 +5,7 @@ import type { OperatorSystemSnapshot } from '@sv/shared';
 import { sql } from 'kysely';
 import { db } from '../../db/index.js';
 import { listBackgroundJobs } from './process-manager.js';
-import { getAllowedRoots, getProjectRoot } from './safety.js';
+import { getAllowedRoots, getProjectRoot, sanitizeSubprocessEnv } from './safety.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -18,6 +18,7 @@ async function execShort(file: string, args: string[], cwd?: string, timeoutMs =
   try {
     const { stdout } = await execFileAsync(file, args, {
       cwd,
+      env: sanitizeSubprocessEnv(undefined, cwd),
       timeout: timeoutMs,
       maxBuffer: 256 * 1024
     });

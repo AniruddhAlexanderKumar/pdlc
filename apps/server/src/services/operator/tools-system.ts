@@ -1,12 +1,11 @@
 import { execFile, spawn } from 'node:child_process';
-import dns from 'node:dns/promises';
 import fsPromises from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import type { ToolCategory, ToolRiskLevel } from '@sv/shared';
+import type { AssistantMode, ToolCategory, ToolRiskLevel } from '@sv/shared';
 import { config } from '../../config.js';
 import { db } from '../../db/index.js';
 import { collectSystemSnapshot, getDiskInfo, getInstalledCliTools } from './environment.js';
@@ -17,28 +16,35 @@ import {
   stopBackgroundJob
 } from './process-manager.js';
 import {
+  assertSafeNetworkTarget,
   classifyShellCommandRisk,
   classifySqlRisk,
   createBackupBeforeWrite,
   getProjectRoot,
+  isBlockedNetworkHostOrIp,
   isSensitiveSecretPath,
+  isWithinRoot,
   redactSecrets,
   redactText,
   resolveSafePath,
-  restoreBackup
+  restoreBackup,
+  safeFetchWithSsrfGuard,
+  sanitizeSubprocessEnv
 } from './safety.js';
 
 const execFileAsync = promisify(execFile);
 
 const MAX_OUTPUT_BYTES = 64 * 1024;
-const BLOCKED_METADATA_HOSTS = new Set([
-  '169.254.169.254',
-  'metadata.google.internal',
-  'metadata.goog',
-  'metadata',
-  '100.100.100.200',
-  'fd00:ec2::254'
-]);
+const PROJECT_COMMAND_MAX_TIMEOUT_MS = 30_000;
+const BLOCKED_DB_QUERY_IDENTIFIERS_RE =
+  /\b(?:sessions|password_resets|email_verifications|founder_sessions|password_hash)\b/i;
+
+export interface SystemToolRunOptions {
+  signal?: AbortSignal;
+  mode?: AssistantMode;
+  projectId?: string | null;
+  projectWorkspaceRoot?: string | null;
+}
 
 export interface SystemToolSpec {
   name: string;
@@ -50,8 +56,15 @@ export interface SystemToolSpec {
     properties: Record<string, unknown>;
     required?: string[];
   };
-  classifyRisk?: (args: Record<string, unknown>) => { riskLevel: ToolRiskLevel; reason: string };
-  execute: (args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>;
+  classifyRisk?: (
+    args: Record<string, unknown>,
+    runOptions?: SystemToolRunOptions
+  ) => { riskLevel: ToolRiskLevel; reason: string };
+  execute: (
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+    runOptions?: SystemToolRunOptions
+  ) => Promise<unknown>;
 }
 
 function parseArgs<T extends z.ZodType>(schema: T, raw: unknown): z.infer<T> {
@@ -75,35 +88,81 @@ function truncateText(text: string, maxBytes = MAX_OUTPUT_BYTES): { text: string
   };
 }
 
-function isLoopbackHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase();
-  return lower === 'localhost' || lower === '127.0.0.1' || lower === '::1' || lower === '[::1]';
+interface ToolPathContext {
+  baseDir: string;
+  allowedRoots?: string[];
+  backupRootDir?: string;
+  isHostRepo: boolean;
 }
 
-function isMetadataIpOrHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (BLOCKED_METADATA_HOSTS.has(lower)) return true;
-  if (lower.startsWith('169.254.')) return true;
-  if (lower.startsWith('fe80:')) return true;
-  return false;
-}
-
-async function assertSafeNetworkTarget(hostname: string): Promise<void> {
-  if (isMetadataIpOrHost(hostname)) {
-    throw new Error(`Access to metadata or link-local host '${hostname}' is blocked.`);
+function resolveToolPathContext(runOptions?: SystemToolRunOptions): ToolPathContext {
+  if (runOptions?.mode !== 'operator') {
+    const rawRoot = runOptions?.projectWorkspaceRoot?.trim();
+    if (!rawRoot) {
+      throw new Error('Project workspace directory is required for project file and development tools.');
+    }
+    const root = path.resolve(rawRoot);
+    return {
+      baseDir: root,
+      allowedRoots: [root],
+      backupRootDir: root,
+      isHostRepo: false
+    };
   }
-  if (net.isIP(hostname)) return;
-  try {
-    const resolved = await dns.lookup(hostname, { all: true });
-    for (const addr of resolved) {
-      if (isMetadataIpOrHost(addr.address)) {
-        throw new Error(`Host '${hostname}' resolved to blocked link-local/metadata IP '${addr.address}'.`);
+  const hostRoot = getProjectRoot();
+  return {
+    baseDir: hostRoot,
+    allowedRoots: undefined,
+    backupRootDir: undefined,
+    isHostRepo: true
+  };
+}
+
+export function validateProjectCommandSafety(
+  command: string,
+  projectWorkspaceRoot?: string | null
+): string | null {
+  const tokens = command.split(/[\s;&|()<>]+/).filter(Boolean);
+  for (const rawTok of tokens) {
+    const cleaned = rawTok.replace(/^['"`]+|['"`]+$/g, '');
+    if (!cleaned) continue;
+    const candidates = [cleaned];
+    const eqIdx = cleaned.indexOf('=');
+    if (eqIdx > 0 && eqIdx < cleaned.length - 1) {
+      candidates.push(cleaned.slice(eqIdx + 1).replace(/^['"]+|['"]+$/g, ''));
+    }
+
+    for (const candidate of candidates) {
+      if (!candidate) continue;
+      if (/^https?:\/\//i.test(candidate)) continue;
+      if (isSensitiveSecretPath(candidate)) {
+        return 'Command blocked: references a sensitive secret path.';
+      }
+      if (candidate === '~' || candidate.startsWith('~/')) {
+        return 'Command blocked: home directory paths are outside the project workspace.';
+      }
+      if (candidate === '..' || candidate.startsWith('../') || candidate.includes('/../') || candidate.endsWith('/..')) {
+        if (projectWorkspaceRoot) {
+          const resolved = path.resolve(projectWorkspaceRoot, candidate);
+          if (!isWithinRoot(resolved, projectWorkspaceRoot)) {
+            return 'Command blocked: path traversal escapes project workspace root.';
+          }
+        } else {
+          return 'Command blocked: parent directory traversal (..) is not allowed.';
+        }
+      }
+      if (candidate.startsWith('/') && candidate !== '/dev/null') {
+        if (projectWorkspaceRoot) {
+          if (!isWithinRoot(candidate, projectWorkspaceRoot)) {
+            return 'Command blocked: absolute path is outside project workspace root.';
+          }
+        } else {
+          return 'Command blocked: absolute paths outside project workspace are not allowed.';
+        }
       }
     }
-  } catch (err) {
-    if ((err as Error).message.includes('blocked')) throw err;
-    // Let fetch/net report DNS resolution failures cleanly if non-metadata
   }
+  return null;
 }
 
 async function runExecFile(
@@ -114,6 +173,7 @@ async function runExecFile(
   try {
     const { stdout, stderr } = await execFileAsync(file, args, {
       cwd: options.cwd,
+      env: sanitizeSubprocessEnv(undefined, options.cwd),
       timeout: options.timeoutMs ?? 15_000,
       maxBuffer: 2 * 1024 * 1024,
       signal: options.signal
@@ -133,6 +193,109 @@ async function runExecFile(
   }
 }
 
+async function runSpawnedShell(
+  command: string,
+  safeCwd: string,
+  env: Record<string, string>,
+  timeoutMs: number,
+  signal?: AbortSignal
+): Promise<{
+  command: string;
+  cwd: string;
+  exitCode: number | null;
+  signal: NodeJS.Signals | null;
+  timedOut: boolean;
+  durationMs: number;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+}> {
+  const start = performance.now();
+  return new Promise((resolve, reject) => {
+    const child = spawn('/bin/bash', ['-lc', command], {
+      cwd: safeCwd,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32'
+    });
+
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    let settled = false;
+
+    const appendBounded = (current: string, chunk: Buffer) => {
+      if (Buffer.byteLength(current, 'utf8') >= MAX_OUTPUT_BYTES) return current;
+      return current + chunk.toString('utf8');
+    };
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdout = appendBounded(stdout, chunk);
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderr = appendBounded(stderr, chunk);
+    });
+
+    const killTree = () => {
+      try {
+        if (child.pid && process.platform !== 'win32') process.kill(-child.pid, 'SIGTERM');
+        else child.kill('SIGTERM');
+      } catch {
+        // Ignore
+      }
+      setTimeout(() => {
+        try {
+          if (child.pid && process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL');
+          else child.kill('SIGKILL');
+        } catch {
+          // Ignore
+        }
+      }, 1000).unref();
+    };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree();
+    }, timeoutMs);
+
+    const onAbort = () => {
+      killTree();
+    };
+    if (signal) {
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    child.once('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      reject(err);
+    });
+
+    child.once('close', (code, sig) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      const outClean = truncateText(redactText(stdout));
+      const errClean = truncateText(redactText(stderr));
+      resolve({
+        command: redactText(command),
+        cwd: safeCwd,
+        exitCode: code,
+        signal: sig,
+        timedOut,
+        durationMs: Math.round(performance.now() - start),
+        stdout: outClean.text,
+        stderr: errClean.text,
+        truncated: outClean.truncated || errClean.truncated
+      });
+    });
+  });
+}
+
 export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
   // ── Filesystem ──────────────────────────────────────────────────────────
   {
@@ -148,7 +311,7 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
         maxEntries: { type: 'number', description: 'Maximum entries to return (default 200, max 500)' }
       }
     },
-    execute: async (rawArgs) => {
+    execute: async (rawArgs, _signal, runOptions) => {
       const args = parseArgs(
         z.object({
           path: z.string().optional(),
@@ -157,7 +320,8 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
         }),
         rawArgs
       );
-      const targetDir = resolveSafePath(args.path?.trim() || getProjectRoot());
+      const pathCtx = resolveToolPathContext(runOptions);
+      const targetDir = resolveSafePath(args.path?.trim() || pathCtx.baseDir, pathCtx.allowedRoots, pathCtx.baseDir);
       const entries: Array<{ name: string; path: string; type: 'file' | 'dir' | 'other'; size: number }> = [];
       let truncated = false;
 
@@ -171,7 +335,13 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
           }
           const full = path.join(dir, item.name);
           if (isSensitiveSecretPath(full)) continue;
-          if (args.recursive && (item.name === '.git' || item.name === 'node_modules' || item.name === '.operator-backups')) {
+          if (
+            args.recursive &&
+            (item.name === '.git' ||
+              item.name === 'node_modules' ||
+              item.name === '.operator-backups' ||
+              item.name === '.orbit-backups')
+          ) {
             continue;
           }
           let size = 0;
@@ -212,7 +382,7 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
       },
       required: ['path']
     },
-    execute: async (rawArgs) => {
+    execute: async (rawArgs, _signal, runOptions) => {
       const args = parseArgs(
         z.object({
           path: z.string().min(1),
@@ -221,7 +391,8 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
         }),
         rawArgs
       );
-      const absPath = resolveSafePath(args.path);
+      const pathCtx = resolveToolPathContext(runOptions);
+      const absPath = resolveSafePath(args.path, pathCtx.allowedRoots, pathCtx.baseDir);
       const raw = await fsPromises.readFile(absPath, 'utf8');
       const allLines = raw.split(/\r?\n/);
       const totalLines = allLines.length;
@@ -253,7 +424,7 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
       },
       required: ['path', 'content']
     },
-    execute: async (rawArgs) => {
+    execute: async (rawArgs, _signal, runOptions) => {
       const args = parseArgs(
         z.object({
           path: z.string().min(1),
@@ -262,8 +433,9 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
         }),
         rawArgs
       );
-      const absPath = resolveSafePath(args.path);
-      const backupPath = await createBackupBeforeWrite(absPath);
+      const pathCtx = resolveToolPathContext(runOptions);
+      const absPath = resolveSafePath(args.path, pathCtx.allowedRoots, pathCtx.baseDir);
+      const backupPath = await createBackupBeforeWrite(absPath, pathCtx.backupRootDir);
       if (args.createDirs) {
         await fsPromises.mkdir(path.dirname(absPath), { recursive: true });
       }
@@ -290,7 +462,7 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
       },
       required: ['path', 'target', 'replacement']
     },
-    execute: async (rawArgs) => {
+    execute: async (rawArgs, _signal, runOptions) => {
       const args = parseArgs(
         z.object({
           path: z.string().min(1),
@@ -300,7 +472,8 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
         }),
         rawArgs
       );
-      const absPath = resolveSafePath(args.path);
+      const pathCtx = resolveToolPathContext(runOptions);
+      const absPath = resolveSafePath(args.path, pathCtx.allowedRoots, pathCtx.baseDir);
       const existing = await fsPromises.readFile(absPath, 'utf8');
       const parts = existing.split(args.target);
       const occurrences = parts.length - 1;
@@ -310,7 +483,7 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
       if (occurrences > 1 && !args.replaceAll) {
         throw new Error(`Target text matched ${occurrences} times in ${absPath}; provide more context or set replaceAll=true.`);
       }
-      const backupPath = await createBackupBeforeWrite(absPath);
+      const backupPath = await createBackupBeforeWrite(absPath, pathCtx.backupRootDir);
       const updated = args.replaceAll
         ? parts.join(args.replacement)
         : existing.replace(args.target, () => args.replacement);
@@ -334,9 +507,10 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
       },
       required: ['path']
     },
-    execute: async (rawArgs) => {
+    execute: async (rawArgs, _signal, runOptions) => {
       const args = parseArgs(z.object({ path: z.string().min(1) }), rawArgs);
-      const absPath = resolveSafePath(args.path);
+      const pathCtx = resolveToolPathContext(runOptions);
+      const absPath = resolveSafePath(args.path, pathCtx.allowedRoots, pathCtx.baseDir);
       await fsPromises.mkdir(absPath, { recursive: true });
       return { path: absPath, created: true };
     }
@@ -354,11 +528,12 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
       },
       required: ['fromPath', 'toPath']
     },
-    execute: async (rawArgs) => {
+    execute: async (rawArgs, _signal, runOptions) => {
       const args = parseArgs(z.object({ fromPath: z.string().min(1), toPath: z.string().min(1) }), rawArgs);
-      const src = resolveSafePath(args.fromPath);
-      const dst = resolveSafePath(args.toPath);
-      const backupPath = await createBackupBeforeWrite(dst);
+      const pathCtx = resolveToolPathContext(runOptions);
+      const src = resolveSafePath(args.fromPath, pathCtx.allowedRoots, pathCtx.baseDir);
+      const dst = resolveSafePath(args.toPath, pathCtx.allowedRoots, pathCtx.baseDir);
+      const backupPath = await createBackupBeforeWrite(dst, pathCtx.backupRootDir);
       await fsPromises.mkdir(path.dirname(dst), { recursive: true });
       try {
         await fsPromises.rename(src, dst);
@@ -386,7 +561,7 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
       },
       required: ['path']
     },
-    execute: async (rawArgs) => {
+    execute: async (rawArgs, _signal, runOptions) => {
       const args = parseArgs(
         z.object({
           path: z.string().min(1),
@@ -394,12 +569,13 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
         }),
         rawArgs
       );
-      const absPath = resolveSafePath(args.path);
-      if (absPath === getProjectRoot() || absPath === '/' || absPath === '/tmp') {
+      const pathCtx = resolveToolPathContext(runOptions);
+      const absPath = resolveSafePath(args.path, pathCtx.allowedRoots, pathCtx.baseDir);
+      if (absPath === pathCtx.baseDir || absPath === getProjectRoot() || absPath === '/' || absPath === '/tmp') {
         throw new Error(`Refusing to delete protected root path: ${absPath}`);
       }
       const stat = await fsPromises.stat(absPath);
-      const backupPath = stat.isFile() ? await createBackupBeforeWrite(absPath) : null;
+      const backupPath = stat.isFile() ? await createBackupBeforeWrite(absPath, pathCtx.backupRootDir) : null;
       if (stat.isDirectory()) {
         if (!args.recursive) {
           await fsPromises.rmdir(absPath);
@@ -427,7 +603,7 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
       },
       required: ['pattern']
     },
-    execute: async (rawArgs, signal) => {
+    execute: async (rawArgs, signal, runOptions) => {
       const args = parseArgs(
         z.object({
           pattern: z.string().min(1).max(300),
@@ -437,7 +613,8 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
         }),
         rawArgs
       );
-      const searchRoot = resolveSafePath(args.path?.trim() || getProjectRoot());
+      const pathCtx = resolveToolPathContext(runOptions);
+      const searchRoot = resolveSafePath(args.path?.trim() || pathCtx.baseDir, pathCtx.allowedRoots, pathCtx.baseDir);
       const tools = await getInstalledCliTools();
 
       if (tools.rg) {
@@ -454,6 +631,8 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
           '!node_modules/**',
           '--glob',
           '!.operator-backups/**',
+          '--glob',
+          '!.orbit-backups/**',
           '--glob',
           '!.env',
           '--glob',
@@ -507,7 +686,14 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
           const items = await fsPromises.readdir(target, { withFileTypes: true });
           for (const item of items) {
             if (matches.length >= args.maxResults) return;
-            if (item.name === '.git' || item.name === 'node_modules' || item.name === '.operator-backups') continue;
+            if (
+              item.name === '.git' ||
+              item.name === 'node_modules' ||
+              item.name === '.operator-backups' ||
+              item.name === '.orbit-backups'
+            ) {
+              continue;
+            }
             await walk(path.join(target, item.name));
           }
         }
@@ -521,7 +707,7 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
     name: 'fs_restore_backup',
     category: 'filesystem',
     defaultRiskLevel: 'write_reversible',
-    description: 'Restore a file from an operator backup created in .operator-backups.',
+    description: 'Restore a file from an automatic backup created in .orbit-backups or .operator-backups.',
     parameters: {
       type: 'object',
       properties: {
@@ -530,18 +716,75 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
       },
       required: ['backupPath', 'targetPath']
     },
-    execute: async (rawArgs) => {
+    execute: async (rawArgs, _signal, runOptions) => {
       const args = parseArgs(z.object({ backupPath: z.string().min(1), targetPath: z.string().min(1) }), rawArgs);
-      await restoreBackup(args.backupPath, args.targetPath);
+      const pathCtx = resolveToolPathContext(runOptions);
+      await restoreBackup(args.backupPath, args.targetPath, pathCtx.allowedRoots, pathCtx.baseDir);
       return {
-        backupPath: resolveSafePath(args.backupPath),
-        targetPath: resolveSafePath(args.targetPath),
+        backupPath: resolveSafePath(args.backupPath, pathCtx.allowedRoots, pathCtx.baseDir),
+        targetPath: resolveSafePath(args.targetPath, pathCtx.allowedRoots, pathCtx.baseDir),
         restored: true
       };
     }
   },
 
   // ── Shell & Process ─────────────────────────────────────────────────────
+  {
+    name: 'project_run_command',
+    category: 'shell',
+    defaultRiskLevel: 'write_reversible',
+    description:
+      'Execute a build, test, or inspection command strictly inside the selected project workspace directory.',
+    parameters: {
+      type: 'object',
+      properties: {
+        command: { type: 'string', description: 'Command to run inside the project workspace' },
+        cwd: { type: 'string', description: 'Optional relative subdirectory inside the project workspace' },
+        timeoutMs: { type: 'number', description: 'Timeout in milliseconds (default 15000, max 30000)' }
+      },
+      required: ['command']
+    },
+    classifyRisk: (rawArgs, runOptions) => {
+      const cmd = typeof rawArgs.command === 'string' ? rawArgs.command : '';
+      const safetyErr = validateProjectCommandSafety(cmd, runOptions?.projectWorkspaceRoot);
+      if (safetyErr) {
+        return { riskLevel: 'destructive_or_external', reason: safetyErr };
+      }
+      return classifyShellCommandRisk(cmd);
+    },
+    execute: async (rawArgs, signal, runOptions) => {
+      const args = parseArgs(
+        z.object({
+          command: z.string().min(1).max(10_000),
+          cwd: z.string().optional(),
+          timeoutMs: z.number().int().min(500).max(PROJECT_COMMAND_MAX_TIMEOUT_MS).optional()
+        }),
+        rawArgs
+      );
+      const rawRoot = runOptions?.projectWorkspaceRoot?.trim();
+      if (!rawRoot) {
+        throw new Error('Project workspace directory is required to run project commands.');
+      }
+      const projectRoot = path.resolve(rawRoot);
+      const safetyErr = validateProjectCommandSafety(args.command, projectRoot);
+      if (safetyErr) {
+        throw new Error(safetyErr);
+      }
+      const safeCwd = resolveSafePath(args.cwd?.trim() || projectRoot, [projectRoot], projectRoot);
+      const stat = await fsPromises.stat(safeCwd);
+      if (!stat.isDirectory()) {
+        throw new Error(`Working directory is not a directory: ${safeCwd}`);
+      }
+      const timeoutMs = Math.min(args.timeoutMs ?? 15_000, PROJECT_COMMAND_MAX_TIMEOUT_MS);
+      return runSpawnedShell(
+        args.command,
+        safeCwd,
+        sanitizeSubprocessEnv(undefined, projectRoot),
+        timeoutMs,
+        signal
+      );
+    }
+  },
   {
     name: 'shell_exec',
     category: 'shell',
@@ -577,91 +820,7 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
       }
 
       const timeoutMs = args.timeoutMs ?? config.OPERATOR_COMMAND_TIMEOUT_MS;
-      const start = performance.now();
-
-      return new Promise((resolve, reject) => {
-        const child = spawn('/bin/bash', ['-lc', args.command], {
-          cwd: safeCwd,
-          env: process.env,
-          stdio: ['ignore', 'pipe', 'pipe'],
-          detached: process.platform !== 'win32'
-        });
-
-        let stdout = '';
-        let stderr = '';
-        let timedOut = false;
-        let settled = false;
-
-        const appendBounded = (current: string, chunk: Buffer) => {
-          if (Buffer.byteLength(current, 'utf8') >= MAX_OUTPUT_BYTES) return current;
-          return current + chunk.toString('utf8');
-        };
-
-        child.stdout?.on('data', (chunk: Buffer) => {
-          stdout = appendBounded(stdout, chunk);
-        });
-        child.stderr?.on('data', (chunk: Buffer) => {
-          stderr = appendBounded(stderr, chunk);
-        });
-
-        const killTree = () => {
-          try {
-            if (child.pid && process.platform !== 'win32') process.kill(-child.pid, 'SIGTERM');
-            else child.kill('SIGTERM');
-          } catch {
-            // Ignore
-          }
-          setTimeout(() => {
-            try {
-              if (child.pid && process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL');
-              else child.kill('SIGKILL');
-            } catch {
-              // Ignore
-            }
-          }, 1000).unref();
-        };
-
-        const timer = setTimeout(() => {
-          timedOut = true;
-          killTree();
-        }, timeoutMs);
-
-        const onAbort = () => {
-          killTree();
-        };
-        if (signal) {
-          if (signal.aborted) onAbort();
-          else signal.addEventListener('abort', onAbort, { once: true });
-        }
-
-        child.once('error', (err) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          if (signal) signal.removeEventListener('abort', onAbort);
-          reject(err);
-        });
-
-        child.once('close', (code, sig) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          if (signal) signal.removeEventListener('abort', onAbort);
-          const outClean = truncateText(redactText(stdout));
-          const errClean = truncateText(redactText(stderr));
-          resolve({
-            command: redactText(args.command),
-            cwd: safeCwd,
-            exitCode: code,
-            signal: sig,
-            timedOut,
-            durationMs: Math.round(performance.now() - start),
-            stdout: outClean.text,
-            stderr: errClean.text,
-            truncated: outClean.truncated || errClean.truncated
-          });
-        });
-      });
+      return runSpawnedShell(args.command, safeCwd, sanitizeSubprocessEnv(), timeoutMs, signal);
     }
   },
   {
@@ -934,6 +1093,12 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
     },
     classifyRisk: (rawArgs) => {
       const q = typeof rawArgs.sql === 'string' ? rawArgs.sql : '';
+      if (BLOCKED_DB_QUERY_IDENTIFIERS_RE.test(q)) {
+        return {
+          riskLevel: 'destructive_or_external',
+          reason: 'Query references restricted authentication table or column'
+        };
+      }
       return classifySqlRisk(q);
     },
     execute: async (rawArgs) => {
@@ -944,11 +1109,17 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
         }),
         rawArgs
       );
+      if (BLOCKED_DB_QUERY_IDENTIFIERS_RE.test(args.sql)) {
+        throw new Error(
+          'Queries referencing restricted authentication tables or columns (sessions, password_resets, email_verifications, founder_sessions, password_hash) are blocked.'
+        );
+      }
       const classification = classifySqlRisk(args.sql);
 
       if (classification.riskLevel === 'read') {
         const res = await db.transaction().execute(async (trx) => {
           await sql`SET TRANSACTION READ ONLY`.execute(trx);
+          await sql`SET LOCAL statement_timeout = '5000ms'`.execute(trx);
           return sql.raw<Record<string, unknown>>(args.sql).execute(trx);
         });
         const rows = res.rows.slice(0, args.limit);
@@ -960,7 +1131,10 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
         };
       }
 
-      const res = await sql.raw<Record<string, unknown>>(args.sql).execute(db);
+      const res = await db.transaction().execute(async (trx) => {
+        await sql`SET LOCAL statement_timeout = '5000ms'`.execute(trx);
+        return sql.raw<Record<string, unknown>>(args.sql).execute(trx);
+      });
       const rows = res.rows.slice(0, args.limit);
       return {
         mode: 'read_write',
@@ -978,7 +1152,7 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
     category: 'network',
     defaultRiskLevel: 'destructive_or_external',
     description:
-      'Perform an HTTP request (blocks cloud metadata IPs). Localhost GET/HEAD requests are read-only; external or mutating requests require approval.',
+      'Perform an HTTP request to public endpoints (blocks private, loopback, link-local, and cloud metadata targets).',
     parameters: {
       type: 'object',
       properties: {
@@ -995,16 +1169,13 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
       const method = typeof rawArgs.method === 'string' ? rawArgs.method.toUpperCase() : 'GET';
       try {
         const parsed = new URL(rawUrl);
-        if (isMetadataIpOrHost(parsed.hostname)) {
-          return { riskLevel: 'destructive_or_external', reason: 'Blocked cloud metadata host' };
-        }
-        if ((method === 'GET' || method === 'HEAD') && isLoopbackHost(parsed.hostname)) {
-          return { riskLevel: 'read', reason: `Localhost ${method} probe` };
+        if (isBlockedNetworkHostOrIp(parsed.hostname)) {
+          return { riskLevel: 'destructive_or_external', reason: 'Blocked private, loopback, or metadata network target' };
         }
       } catch {
         // Invalid URL will be rejected at execution
       }
-      return { riskLevel: 'destructive_or_external', reason: `External or mutating HTTP ${method} request` };
+      return { riskLevel: 'destructive_or_external', reason: `External HTTP ${method} request` };
     },
     execute: async (rawArgs, signal) => {
       const args = parseArgs(
@@ -1021,24 +1192,27 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
         throw new Error('Only http:// and https:// URLs are supported.');
       }
-      await assertSafeNetworkTarget(parsed.hostname);
 
       const timeoutSignal = AbortSignal.timeout(args.timeoutMs);
       const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 
-      const response = await fetch(parsed.toString(), {
-        method: args.method,
-        headers: args.headers,
-        body: args.method === 'GET' || args.method === 'HEAD' ? undefined : args.body,
-        signal: combinedSignal
-      });
+      const { response, finalUrl } = await safeFetchWithSsrfGuard(
+        parsed.toString(),
+        {
+          method: args.method,
+          headers: args.headers,
+          body: args.method === 'GET' || args.method === 'HEAD' ? undefined : args.body,
+          signal: combinedSignal
+        },
+        { maxRedirects: 5, allowedProtocols: ['http:', 'https:'] }
+      );
 
       const rawText = await response.text();
       const { text, truncated } = truncateText(redactText(rawText));
       const responseHeaders = redactSecrets(Object.fromEntries(response.headers.entries()));
 
       return {
-        url: redactText(parsed.toString()),
+        url: redactText(finalUrl),
         status: response.status,
         statusText: response.statusText,
         headers: responseHeaders,
@@ -1051,20 +1225,20 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
     name: 'port_check',
     category: 'network',
     defaultRiskLevel: 'read',
-    description: 'Probe whether a TCP host:port is accepting connections.',
+    description: 'Probe whether a public TCP host:port is accepting connections (blocks private/loopback/metadata targets).',
     parameters: {
       type: 'object',
       properties: {
-        host: { type: 'string', description: 'Hostname or IP (default 127.0.0.1)' },
+        host: { type: 'string', description: 'Public hostname or IP' },
         port: { type: 'number', description: 'TCP port (1-65535)' },
         timeoutMs: { type: 'number', description: 'Timeout in ms (default 2000)' }
       },
-      required: ['port']
+      required: ['host', 'port']
     },
     execute: async (rawArgs) => {
       const args = parseArgs(
         z.object({
-          host: z.string().trim().min(1).optional().default('127.0.0.1'),
+          host: z.string().trim().min(1),
           port: z.number().int().min(1).max(65535),
           timeoutMs: z.number().int().min(100).max(15_000).optional().default(2_000)
         }),
@@ -1110,7 +1284,7 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
       },
       required: ['action']
     },
-    execute: async (rawArgs, signal) => {
+    execute: async (rawArgs, signal, runOptions) => {
       const args = parseArgs(
         z.object({
           action: z.enum(['status', 'diff', 'log', 'branch']),
@@ -1120,8 +1294,9 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
         }),
         rawArgs
       );
-      const root = getProjectRoot();
-      const targetPath = args.path ? resolveSafePath(args.path) : undefined;
+      const pathCtx = resolveToolPathContext(runOptions);
+      const root = pathCtx.baseDir;
+      const targetPath = args.path ? resolveSafePath(args.path, pathCtx.allowedRoots, pathCtx.baseDir) : undefined;
       const gitArgs: string[] = [];
 
       if (args.action === 'status') {
@@ -1147,29 +1322,46 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
     name: 'git_commit',
     category: 'git',
     defaultRiskLevel: 'write_reversible',
-    description: 'Stage specified files (or all changes) and create a local git commit.',
+    description: 'Stage specified files and create a local git commit.',
     parameters: {
       type: 'object',
       properties: {
         message: { type: 'string', description: 'Commit message' },
-        paths: { type: 'array', items: { type: 'string' }, description: 'Specific file paths to stage' },
-        all: { type: 'boolean', description: 'Stage all changes (git add -A) if paths are not specified' }
+        files: { type: 'array', items: { type: 'string' }, description: 'Specific file paths to stage' },
+        paths: { type: 'array', items: { type: 'string' }, description: 'Alias for files: specific file paths to stage' },
+        all: { type: 'boolean', description: 'Stage all changes in a project workspace (disabled in host repo)' }
       },
       required: ['message']
     },
-    execute: async (rawArgs, signal) => {
+    execute: async (rawArgs, signal, runOptions) => {
       const args = parseArgs(
         z.object({
           message: z.string().trim().min(1).max(500),
+          files: z.array(z.string().min(1)).optional(),
           paths: z.array(z.string().min(1)).optional(),
           all: z.boolean().optional().default(false)
         }),
         rawArgs
       );
-      const root = getProjectRoot();
+      const pathCtx = resolveToolPathContext(runOptions);
+      const root = pathCtx.baseDir;
+      const explicitFiles = args.files && args.files.length > 0 ? args.files : args.paths;
 
-      if (args.paths && args.paths.length > 0) {
-        const safePaths = args.paths.map((p) => resolveSafePath(p));
+      if (pathCtx.isHostRepo) {
+        if (!explicitFiles || explicitFiles.length === 0) {
+          throw new Error('git_commit in host repository mode requires explicit files (git add -A is disabled).');
+        }
+        const branchRes = await runExecFile('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root, signal });
+        const branchName = branchRes.stdout.trim();
+        if (branchName === 'main' || branchName === 'master') {
+          throw new Error(
+            `Refusing direct git commit to '${branchName}' in host repository. Create or switch to a feature branch first.`
+          );
+        }
+      }
+
+      if (explicitFiles && explicitFiles.length > 0) {
+        const safePaths = explicitFiles.map((p) => resolveSafePath(p, pathCtx.allowedRoots, pathCtx.baseDir));
         const addRes = await runExecFile('git', ['add', '--', ...safePaths], { cwd: root, signal });
         if (addRes.exitCode !== 0) {
           throw new Error(addRes.stderr || 'git add failed');
@@ -1179,6 +1371,8 @@ export const SYSTEM_TOOL_SPECS: SystemToolSpec[] = [
         if (addRes.exitCode !== 0) {
           throw new Error(addRes.stderr || 'git add -A failed');
         }
+      } else {
+        throw new Error('Provide explicit files to stage for git_commit.');
       }
 
       const commitRes = await runExecFile('git', ['commit', '-m', args.message], { cwd: root, signal });

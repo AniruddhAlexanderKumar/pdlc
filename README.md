@@ -6,7 +6,7 @@ Solution Velocity guides students, founders and teams from a product idea to lau
 2. **Follow the next step.** Open a milestone to see what to do, why it matters and what to save. Attach work, ask for review and see the difference between Journey completion and readiness checks.
 3. **Review changes as you learn.** Preview the impact of a revised requirement, budget or other change. Approved updates add a follow-up step and keep the earlier work in project history.
 
-Design Studio saves editable diagrams and 3D models with revision history and links them to the relevant step. AI Assistant can explain a step, query or update workspace PDLC records, or help draft work for review; system administrators (`users.is_admin`) can also switch conversations to **Autonomous Server Operator** mode (`autonomous`, `supervised`, or `read_only`) with live SSE run traces, approval pauses, and an admin operator console at `/admin/assistant`. The product tools also include question decks, a bill of materials, supplier quotes and costing. See the [Journey guide](JOURNEY_FIRST.md) and [AI Assistant guide](AI_ASSISTANT.md).
+Design Studio saves editable diagrams and 3D models with revision history and links them to the relevant step. **Orbit** (*"Your AI project companion"*, `/assistant`) lets you bind a conversation to an existing project, create a new project, or work without a project (**Choose Project**), using isolated per-project workspaces (`PROJECT_WORKSPACES_ROOT`), PostgreSQL token-bucket rate limiting (`assistant_rate_buckets`), and human-readable activity traces; system administrators (`users.is_admin`) can also switch conversations to **Autonomous Server Operator** mode (`autonomous`, `supervised`, or `read_only`) with a **Technical details** trace toggle and an admin capacity/operator console at `/admin/assistant`. The product tools also include question decks, a bill of materials, supplier quotes and costing. See the [Journey guide](JOURNEY_FIRST.md) and [Orbit / AI Assistant guide](AI_ASSISTANT.md).
 
 ---
 
@@ -192,13 +192,19 @@ npm run migrate
 | `LOG_LEVEL`           | `info`                  | JSON logs to stdout. Cookies and passwords are redacted.                    |
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | Local model defaults | Optional OpenAI-compatible Journey preview guidance and other model features. The preview uses built-in templates when the provider is unavailable. |
 | `INSIGHTS_PROVIDER`   | `rules`                 | Set to `ai` to enable optional model-written explanations for proposed Journey changes. |
-| `ASSISTANT_AI_ENABLED` | Disabled                | Turn on AI Assistant generation with a configured provider. Saved Journey summaries work with generation disabled. See [AI Assistant setup](AI_ASSISTANT.md). |
-| `ASSISTANT_OPERATOR_ENABLED` | `true`            | Enables Autonomous Server Operator mode for `users.is_admin` accounts. See [AI Assistant setup](AI_ASSISTANT.md). |
-| `OPERATOR_PROJECT_ROOT` | `process.cwd()`        | Base working directory and `.operator-backups` root for operator tools.     |
+| `ASSISTANT_AI_ENABLED` | Disabled                | Turn on Orbit AI generation with a configured provider. Saved Journey summaries work with generation disabled. See [Orbit / AI Assistant setup](AI_ASSISTANT.md). |
+| `ASSISTANT_OPERATOR_ENABLED` | `true`            | Enables Autonomous Server Operator mode for `users.is_admin` accounts. See [Orbit / AI Assistant setup](AI_ASSISTANT.md). |
+| `PROJECT_WORKSPACES_ROOT` | `<tmp>/orbit-project-workspaces` | Base directory for isolated per-project development workspaces (`project_dev`). |
+| `OPERATOR_PROJECT_ROOT` | `process.cwd()`        | Base working directory and `.operator-backups` root for `operator` mode.     |
 | `OPERATOR_ALLOWED_ROOTS` | Project root + tmp    | Comma-separated filesystem roots allowed for operator tools, or `'*'`.      |
-| `OPERATOR_MAX_STEPS`  | `25`                     | Maximum autonomous steps per operator run (`1`–`50`).                       |
+| `OPERATOR_MAX_STEPS`  | `25`                     | Maximum autonomous steps per run (`1`–`50`).                                |
 | `OPERATOR_COMMAND_TIMEOUT_MS` | `60000`          | Default timeout in ms for operator shell commands (`1000`–`300000`).        |
 | `OPERATOR_MCP_SERVERS` | `''`                    | Optional JSON array of external MCP server definitions (`stdio` or `http`). |
+| `ASSISTANT_GLOBAL_RPM_LIMIT` | `900`             | Global PostgreSQL token-bucket RPM ceiling (buffer below 1,000 RPM).        |
+| `ASSISTANT_USER_RPM_LIMIT` | `30`                | Per-user PostgreSQL token-bucket RPM ceiling.                               |
+| `ASSISTANT_MAX_CONCURRENT_RUNS_USER` / `_WORKSPACE` / `_GLOBAL` | `2` / `5` / `40` | Active `'running'` Orbit concurrency caps. |
+| `ASSISTANT_RUN_MAX_MODEL_CALLS` / `ASSISTANT_RUN_MAX_TOKENS` | `18` / `64000` | Per-run model call and token budgets. |
+| `ASSISTANT_FAST_MODEL` | `''`                    | Optional fast model override for tool-less Orbit calls.                     |
 
 ### Operations
 

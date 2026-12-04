@@ -146,7 +146,7 @@ function RootApp() {
   useEffect(() => {
     const pathname = location.pathname.replace(/\/+$/, '') || '/';
     const publicPage = pathname === '/' || pathname === '/request-access' || pathname === '/terms' || pathname === '/privacy';
-    const pageName = ({ '/request-access': 'Contact & Access', '/terms': 'Terms of Service', '/privacy': 'Privacy Policy', '/forgot-password': 'Reset Password', '/verify-email': 'Verify Email', '/login': 'Log In', '/signup': 'Get Started', '/register': 'Get Started', '/try-demo': 'Sample Workspace', '/products': 'Products', '/projects': 'Projects', '/teamwork-graph': 'Teamwork Graph', '/materials': 'Materials', '/suppliers': 'Suppliers', '/settings': 'Settings', '/onboarding': 'Get Started', '/achievements': 'Achievements', '/admin': 'Administration' } as Record<string, string>)[pathname];
+    const pageName = ({ '/request-access': 'Contact & Access', '/terms': 'Terms of Service', '/privacy': 'Privacy Policy', '/forgot-password': 'Reset Password', '/verify-email': 'Verify Email', '/login': 'Log In', '/signup': 'Get Started', '/register': 'Get Started', '/try-demo': 'Sample Workspace', '/products': 'Products', '/projects': 'Projects', '/assistant': 'Orbit', '/teamwork-graph': 'Teamwork Graph', '/materials': 'Materials', '/suppliers': 'Suppliers', '/settings': 'Settings', '/onboarding': 'Get Started', '/achievements': 'Achievements', '/admin': 'Administration' } as Record<string, string>)[pathname];
     const title = pathname === '/' ? 'Solution Velocity | Engineering Product Development Lifecycle Management' : `${/^\/founders(?:\/|$)/i.test(pathname) ? (import.meta.env.VITE_FOUNDER_AUTH_EXPERIMENTAL === 'true' ? 'Founder authentication (experimental)' : 'Founders Console unavailable') : pageName ?? 'Engineering Workspace'} | Solution Velocity`;
     const description = pathname === '/request-access'
       ? 'Contact the Solution Velocity team about your engineering workflow, a team or education deployment, or create your account and get started today.'
@@ -229,7 +229,7 @@ const router = createBrowserRouter([
               { path: '/designs/:id', element: <Suspense fallback={<Spinner label="Loading Design Studio" />}><DesignEditorPage /></Suspense> },
               { path: '/designs/cad', element: <CadDocumentsPage /> },
               { path: '/designs/cad/:id', element: <CadDocumentPage /> },
-              { path: '/assistant', element: <Suspense fallback={<Spinner label="Loading AI Assistant" />}><AssistantPage /></Suspense> },
+              { path: '/assistant', element: <Suspense fallback={<Spinner label="Loading Orbit" />}><AssistantPage /></Suspense> },
               { path: '/help', element: <HelpCentrePage /> },
               { path: '/help/:slug', element: <HelpCentrePage /> },
               { path: '/external-reviews', element: <ExternalReviewsPage /> },

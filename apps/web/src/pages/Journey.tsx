@@ -135,7 +135,7 @@ function JourneyHeader({ project, onSelect, onCreate }: { project: Project; onSe
         <div className="flex flex-wrap items-center gap-2">
           <ProjectSelector selectedId={project.id} onSelect={onSelect} onCreate={onCreate} />
           {!me.demo && <Link to={`/assistant?project=${project.id}`} className="inline-flex min-h-10 items-center gap-1.5 px-1 text-sm font-semibold text-blue-700 hover:underline dark:text-blue-300">
-            <Sparkles aria-hidden="true" className="h-4 w-4" /> Ask AI
+            <Sparkles aria-hidden="true" className="h-4 w-4" /> Ask Orbit
           </Link>}
         </div>
       </div>

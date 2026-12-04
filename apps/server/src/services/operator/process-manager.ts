@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import fsPromises from 'node:fs/promises';
 import net from 'node:net';
 import type { BackgroundJobStatus, BackgroundJobSummary } from '@sv/shared';
-import { getProjectRoot, redactText, resolveSafePath } from './safety.js';
+import { getProjectRoot, redactText, resolveSafePath, sanitizeSubprocessEnv } from './safety.js';
 
 const MAX_CONCURRENT_JOBS = 20;
 const MAX_STORED_JOBS = 100;
@@ -175,7 +175,7 @@ export async function startBackgroundJob(
   const id = randomUUID();
   const child = spawn('/bin/bash', ['-lc', options.command], {
     cwd: safeCwd,
-    env: options.env ? { ...process.env, ...options.env } : process.env,
+    env: sanitizeSubprocessEnv(options.env, safeCwd),
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: process.platform !== 'win32'
   });

@@ -87,7 +87,25 @@ const schema = z.object({
   /** Default command execution timeout (ms) for operator shell/process tools. */
   OPERATOR_COMMAND_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300_000).default(60_000),
   /** Optional JSON array describing external MCP servers for the operator. */
-  OPERATOR_MCP_SERVERS: z.string().default('')
+  OPERATOR_MCP_SERVERS: z.string().default(''),
+  /** Base directory for per-project isolated workspace roots (Orbit project assistant). */
+  PROJECT_WORKSPACES_ROOT: z.string().default(''),
+  /** Global RPM ceiling for Orbit AI model calls (10% buffer below 1,000 RPM). */
+  ASSISTANT_GLOBAL_RPM_LIMIT: z.coerce.number().int().min(1).max(10_000).default(900),
+  /** Per-user RPM ceiling for Orbit AI model calls. */
+  ASSISTANT_USER_RPM_LIMIT: z.coerce.number().int().min(1).max(1000).default(30),
+  /** Maximum concurrent active Orbit runs per user. */
+  ASSISTANT_MAX_CONCURRENT_RUNS_USER: z.coerce.number().int().min(1).max(20).default(2),
+  /** Maximum concurrent active Orbit runs per workspace. */
+  ASSISTANT_MAX_CONCURRENT_RUNS_WORKSPACE: z.coerce.number().int().min(1).max(50).default(5),
+  /** Maximum concurrent active Orbit runs globally. */
+  ASSISTANT_MAX_CONCURRENT_RUNS_GLOBAL: z.coerce.number().int().min(1).max(500).default(40),
+  /** Maximum model calls allowed per Orbit run. */
+  ASSISTANT_RUN_MAX_MODEL_CALLS: z.coerce.number().int().min(1).max(50).default(18),
+  /** Maximum token budget allowed per Orbit run. */
+  ASSISTANT_RUN_MAX_TOKENS: z.coerce.number().int().min(1000).max(500_000).default(64_000),
+  /** Optional fast model override for lightweight Orbit classification/summarization tasks. */
+  ASSISTANT_FAST_MODEL: z.string().default('')
 });
 
 const parsed = schema.safeParse(process.env);

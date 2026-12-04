@@ -3,38 +3,46 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import {
   Bot,
+  FolderKanban,
+  Globe,
   History,
   Loader2,
   MessageSquarePlus,
+  RotateCcw,
   Search,
   Send,
   Server,
   ShieldAlert,
+  Sparkles,
   Square,
   Terminal
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type {
-  AssistantMode,
-  AssistantRunRecord,
-  AssistantStreamEvent,
-  AssistantToolCallRecord,
-  OperatorCapabilitySummary,
-  OperatorPolicy,
-  Project
+import {
+  ASSISTANT_PRODUCT_NAME,
+  ASSISTANT_TAGLINE,
+  type AssistantMode,
+  type AssistantRunRecord,
+  type AssistantStreamEvent,
+  type AssistantToolCallRecord,
+  type OperatorCapabilitySummary,
+  type OperatorPolicy,
+  type Project
 } from '@sv/shared';
 import { del, get, patch, post } from '../api/client';
 import { useSession } from '../api/hooks';
 import { WorkspaceWalkthrough, useWalkthrough } from '../components/journey/WorkspaceWalkthrough';
 import { designUrl } from '../components/journey/StepWork';
+import { NewProjectModal } from '../components/journey/NewProjectModal';
 import { recordsPath, useJourneyRecords } from '../api/journeyRecords';
 import { useProjectJourney } from '../api/projectJourney';
 import { getSelectedProjectId, setSelectedProjectId } from '../lib/projectContext';
+import { ChooseProjectModal } from '../components/assistant/ChooseProjectModal';
 import { OperatorApprovalCard } from '../components/assistant/OperatorApprovalCard';
 import { OperatorRunTrace, policyLabel } from '../components/assistant/OperatorRunTrace';
 import { OperatorStatusPanel } from '../components/assistant/OperatorStatusPanel';
-import { Button, Input, Modal, Select, Spinner, Textarea, cx, useConfirm } from '../components/ui';
+import { Button, Input, Modal, Spinner, Textarea, cx, useConfirm } from '../components/ui';
 
 type Conversation = {
   id: string;
@@ -87,6 +95,10 @@ type Usage = {
   isAdmin?: boolean;
   dailyMessagesUsed?: number;
   dailyMessageLimit?: number | null;
+  rateLimitRpm?: number;
+  remainingRpm?: number;
+  activeRuns?: number;
+  maxConcurrentRuns?: number;
   history: { provider: string; model: string; charged_tokens: number | null; status: string; created_at: string }[];
 };
 
@@ -187,11 +199,15 @@ export function AssistantPage() {
 
 function AssistantWorkspace() {
   const me = useSession();
+  const isAdmin = Boolean(me.user.isAdmin);
   const qc = useQueryClient();
   const confirm = useConfirm();
   const [params, setParams] = useSearchParams();
   const [showHistory, setShowHistory] = useState(false);
   const [showOperatorPanel, setShowOperatorPanel] = useState(false);
+  const [showChooseProject, setShowChooseProject] = useState(false);
+  const [showNewProject, setShowNewProject] = useState(false);
+  const [projectSwitchError, setProjectSwitchError] = useState('');
   const guide = useWalkthrough();
   const thread = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -199,12 +215,20 @@ function AssistantWorkspace() {
   const [activityId, setActivityId] = useState(() => params.get('step'));
   const [downloadError, setDownloadError] = useState('');
   const [id, setId] = useState<string | null>(null);
-  const [projectId, setProjectId] = useState(() => params.get('project') ?? getSelectedProjectId(me.workspace.id) ?? '');
+  const [projectId, setProjectId] = useState(() => {
+    const paramProject = params.get('project');
+    if (paramProject) {
+      setSelectedProjectId(me.workspace.id, paramProject);
+      return paramProject;
+    }
+    return getSelectedProjectId(me.workspace.id) ?? '';
+  });
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState(() => params.get('prompt') ?? '');
   const [error, setError] = useState('');
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
 
-  // Operator mode/policy state for uncreated conversations + live run streaming state
+  // Admin operator mode/policy state + live run streaming state
   const [draftMode, setDraftMode] = useState<AssistantMode>('workspace');
   const [draftPolicy, setDraftPolicy] = useState<OperatorPolicy>('autonomous');
   const userTouchedModeRef = useRef(false);
@@ -229,13 +253,6 @@ function AssistantWorkspace() {
     );
   }, [params, setParams]);
 
-  const chooseProject = (nextId: string) => {
-    setProjectId(nextId);
-    setActivityId(null);
-    setDesignId(null);
-    if (nextId) setSelectedProjectId(me.workspace.id, nextId);
-  };
-
   const conversations = useQuery({
     queryKey: ['assistant-conversations', me.workspace.id, search],
     queryFn: () => get<Conversation[]>(`/assistant/conversations?q=${encodeURIComponent(search)}`),
@@ -259,19 +276,19 @@ function AssistantWorkspace() {
   const operatorCapabilities = useQuery({
     queryKey: ['assistant-operator-capabilities', me.workspace.id],
     queryFn: () => get<OperatorCapabilitySummary>('/assistant/operator/capabilities'),
-    enabled: !me.demo && Boolean(me.user.isAdmin),
+    enabled: !me.demo && isAdmin,
     retry: false
   });
 
   const capabilities = selected.data?.capabilities ?? operatorCapabilities.data;
-  const operatorAvailable = Boolean(capabilities?.availableToUser);
+  const operatorAvailable = isAdmin && Boolean(capabilities?.availableToUser);
 
-  // Initialize default mode/policy for new conversations once server capabilities load.
+  // Initialize default mode/policy for new conversations once server capabilities load (admin only).
   useEffect(() => {
-    if (!capabilities?.availableToUser || userTouchedModeRef.current || id) return;
-    setDraftMode(capabilities.defaultMode);
-    setDraftPolicy(capabilities.defaultPolicy);
-  }, [capabilities, id]);
+    if (!operatorAvailable || userTouchedModeRef.current || id) return;
+    setDraftMode(capabilities!.defaultMode);
+    setDraftPolicy(capabilities!.defaultPolicy);
+  }, [capabilities, operatorAvailable, id]);
 
   const active = selected.data?.conversation;
   const activeMode: AssistantMode = operatorAvailable ? (id ? (active?.mode ?? 'workspace') : draftMode) : 'workspace';
@@ -289,6 +306,65 @@ function AssistantWorkspace() {
     }
   };
 
+  // Clear stale localStorage projectId if project no longer exists in this workspace.
+  useEffect(() => {
+    if (id || !projects.isSuccess || !projectId) return;
+    if (!projects.data.some((p) => p.id === projectId)) {
+      setProjectId('');
+      setSelectedProjectId(me.workspace.id, null);
+    }
+  }, [id, projects.isSuccess, projects.data, projectId, me.workspace.id]);
+
+  const switchProject = useMutation({
+    mutationFn: async (nextProject: Project | null) => {
+      const nextId = nextProject ? nextProject.id : null;
+      if (id) {
+        await patch(`/assistant/conversations/${id}`, { projectId: nextId });
+      }
+      return nextProject;
+    },
+    onSuccess: async (nextProject) => {
+      const nextId = nextProject ? nextProject.id : null;
+      setProjectSwitchError('');
+      setProjectId(nextId ?? '');
+      setActivityId(null);
+      setDesignId(null);
+      setSelectedProjectId(me.workspace.id, nextId);
+      if (id) {
+        qc.setQueryData<ConversationData>(['assistant-conversation', me.workspace.id, id], (prev) =>
+          prev
+            ? {
+                ...prev,
+                conversation: {
+                  ...prev.conversation,
+                  project_id: nextId,
+                  project_name: nextProject?.name ?? null,
+                  project_key: nextProject?.key ?? null
+                }
+              }
+            : prev
+        );
+        await qc.invalidateQueries({ queryKey: ['assistant-conversation', me.workspace.id, id] });
+        await qc.invalidateQueries({ queryKey: ['assistant-conversations', me.workspace.id] });
+      }
+      await qc.invalidateQueries({ queryKey: ['projects'] });
+      setShowChooseProject(false);
+    },
+    onError: (err: Error) => {
+      setProjectSwitchError(err.message);
+    }
+  });
+
+  // Keep local projectId + shared localStorage in sync with the active conversation's server project_id.
+  useEffect(() => {
+    if (!active || active.id !== id || switchProject.isPending) return;
+    const serverProjectId = active.project_id ?? '';
+    if (serverProjectId !== projectId) {
+      setProjectId(serverProjectId);
+      setSelectedProjectId(me.workspace.id, active.project_id ?? null);
+    }
+  }, [active, id, projectId, me.workspace.id, switchProject.isPending]);
+
   // Re-attach live streaming/polling if the selected conversation already has an active run (e.g. after reload).
   useEffect(() => {
     if (!id || !selected.data?.runs?.length) return;
@@ -298,7 +374,6 @@ function AssistantWorkspace() {
     if (running) {
       setActiveRun((prev) => {
         if (prev && prev.id === running.id) {
-          // Keep newer tool calls/status if live SSE already progressed past fetched snapshot
           if ((prev.toolCalls?.length ?? 0) > (running.toolCalls?.length ?? 0) || prev.stepCount > running.stepCount) {
             return prev;
           }
@@ -321,7 +396,7 @@ function AssistantWorkspace() {
     let pollTimer: number | null = null;
     let es: EventSource | null = null;
 
-    const finishRun = () => {
+    const finishRun = async () => {
       if (closed) return;
       closed = true;
       es?.close();
@@ -329,11 +404,13 @@ function AssistantWorkspace() {
         window.clearInterval(pollTimer);
         pollTimer = null;
       }
-      setStreamingDelta('');
-      void qc.invalidateQueries({ queryKey: ['assistant-conversation', me.workspace.id, convId] });
-      void qc.invalidateQueries({ queryKey: ['assistant-conversations', me.workspace.id] });
-      void qc.invalidateQueries({ queryKey: ['assistant-usage', me.workspace.id] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['assistant-conversation', me.workspace.id, convId] }),
+        qc.invalidateQueries({ queryKey: ['assistant-conversations', me.workspace.id] }),
+        qc.invalidateQueries({ queryKey: ['assistant-usage', me.workspace.id] })
+      ]);
       refreshWorkspace();
+      setStreamingDelta('');
     };
 
     const startPolling = () => {
@@ -345,14 +422,14 @@ function AssistantWorkspace() {
           if (closed) return;
           setActiveRun(run);
           if (run.status === 'completed' || run.status === 'failed' || run.status === 'aborted') {
-            finishRun();
+            await finishRun();
           }
         } catch {
           // Keep polling on transient network blips until user aborts or navigates away.
         }
       };
       void pollOnce();
-      pollTimer = window.setInterval(pollOnce, 1500);
+      pollTimer = window.setInterval(() => void pollOnce(), 1500);
     };
 
     if (typeof EventSource === 'undefined') {
@@ -373,7 +450,7 @@ function AssistantWorkspace() {
           }
           setActiveRun((prev) => (prev && prev.id === runId ? applyStreamEventToRun(prev, ev) : prev));
           if (ev.type === 'run_completed' || ev.type === 'run_failed' || ev.type === 'run_aborted') {
-            finishRun();
+            void finishRun();
           }
         } catch {
           // Ignore malformed SSE payload
@@ -456,34 +533,27 @@ function AssistantWorkspace() {
     mutationFn: async (text: string) => {
       const isNew = !id;
       const target = id ?? (await post<Conversation>('/assistant/conversations', { projectId: projectId || null })).id;
-      if (isNew && projectId) setSelectedProjectId(me.workspace.id, projectId);
+      if (isNew) {
+        setSelectedProjectId(me.workspace.id, projectId || null);
+      }
       const runMode = operatorAvailable ? activeMode : 'workspace';
       const runPolicy = activePolicy;
 
       try {
-        if (runMode === 'operator' && operatorAvailable) {
-          if (isNew) {
-            await patch(`/assistant/conversations/${target}`, {
-              mode: runMode,
-              operatorPolicy: runPolicy
-            });
-          }
-          const result = await post<StartRunResponse>(`/assistant/conversations/${target}/runs`, {
-            content: text,
-            activityId: activityId ?? undefined,
-            designId: designId ?? undefined,
+        if (isNew && runMode === 'operator' && operatorAvailable) {
+          await patch(`/assistant/conversations/${target}`, {
             mode: runMode,
-            policy: runPolicy
+            operatorPolicy: runPolicy
           });
-          return { target, kind: 'run' as const, result };
         }
-
-        await post(`/assistant/conversations/${target}/messages`, {
+        const result = await post<StartRunResponse>(`/assistant/conversations/${target}/runs`, {
           content: text,
           activityId: activityId ?? undefined,
-          designId: designId ?? undefined
+          designId: designId ?? undefined,
+          mode: runMode,
+          policy: runPolicy
         });
-        return { target, kind: 'message' as const };
+        return { target, result };
       } finally {
         setId(target);
       }
@@ -491,44 +561,44 @@ function AssistantWorkspace() {
     onSuccess: async (outcome, text) => {
       setDraft((current) => (current.trim() === text ? '' : current));
       setError('');
+      setLastFailedPrompt(null);
       setRunActionError('');
       const queryKey = ['assistant-conversation', me.workspace.id, outcome.target];
-      if (outcome.kind === 'run') {
-        const { userMessage, run } = outcome.result;
-        setStreamingDelta('');
-        setActiveRun(run);
-        setStreamNonce((n) => n + 1);
-        qc.setQueryData<ConversationData>(queryKey, (prev) => {
-          if (!prev) return prev;
-          const normalizedUserMsg: Message = {
-            id: userMessage.id,
-            role: userMessage.role,
-            content: userMessage.content,
-            runId: userMessage.runId ?? run.id,
-            created_at: userMessage.created_at ?? userMessage.createdAt ?? new Date().toISOString(),
-            sources: Array.isArray(userMessage.sources) ? userMessage.sources : []
-          };
-          const hasMessage = prev.messages.some((m) => m.id === normalizedUserMsg.id);
-          const hasRun = (prev.runs ?? []).some((r) => r.id === run.id);
-          return {
-            ...prev,
-            messages: hasMessage ? prev.messages : [...prev.messages, normalizedUserMsg],
-            runs: hasRun ? prev.runs : [...(prev.runs ?? []), run]
-          };
-        });
-        await qc.invalidateQueries({ queryKey });
-        refresh();
-        guide.advance(2);
-        return;
-      }
+      const { userMessage, run } = outcome.result;
+      setActiveRun(run);
+      qc.setQueryData<ConversationData>(queryKey, (prev) => {
+        if (!prev) return prev;
+        const normalizedUserMsg: Message = {
+          id: userMessage.id,
+          role: userMessage.role,
+          content: userMessage.content,
+          runId: userMessage.runId ?? run.id,
+          created_at: userMessage.created_at ?? userMessage.createdAt ?? new Date().toISOString(),
+          sources: Array.isArray(userMessage.sources) ? userMessage.sources : []
+        };
+        const hasMessage = prev.messages.some((m) => m.id === normalizedUserMsg.id);
+        const hasRun = (prev.runs ?? []).some((r) => r.id === run.id);
+        return {
+          ...prev,
+          messages: hasMessage ? prev.messages : [...prev.messages, normalizedUserMsg],
+          runs: hasRun ? prev.runs : [...(prev.runs ?? []), run]
+        };
+      });
 
-      await qc.cancelQueries({ queryKey });
-      await qc.invalidateQueries({ queryKey });
+      if (run.status === 'running' || run.status === 'awaiting_approval') {
+        setStreamingDelta('');
+        setStreamNonce((n) => n + 1);
+      } else {
+        await qc.invalidateQueries({ queryKey });
+        setStreamingDelta('');
+        refreshWorkspace();
+      }
       refresh();
       guide.advance(2);
     },
-    onError: (err: Error) => {
+    onError: (err: Error, text) => {
       setError(err.message);
+      setLastFailedPrompt(text);
       refresh(id ?? undefined);
     }
   });
@@ -559,10 +629,11 @@ function AssistantWorkspace() {
 
   const abortRun = useMutation({
     mutationFn: (runId: string) => post<{ run: AssistantRunRecord }>(`/assistant/runs/${runId}/abort`),
-    onSuccess: ({ run }) => {
+    onSuccess: async ({ run }) => {
       setRunActionError('');
-      setStreamingDelta('');
       setActiveRun((prev) => ({ ...run, toolCalls: run.toolCalls ?? prev?.toolCalls }));
+      await qc.invalidateQueries({ queryKey: ['assistant-conversation', me.workspace.id, run.conversationId] });
+      setStreamingDelta('');
       refresh(run.conversationId);
     },
     onError: (err: Error) => setRunActionError(err.message)
@@ -642,6 +713,7 @@ function AssistantWorkspace() {
     const text = draft.trim();
     if (text && !send.isPending && !isRunBusy) {
       setError('');
+      setLastFailedPrompt(null);
       send.mutate(text);
     }
   };
@@ -713,11 +785,12 @@ function AssistantWorkspace() {
     setProjectId(getSelectedProjectId(me.workspace.id) ?? '');
     setDraft('');
     setError('');
+    setLastFailedPrompt(null);
     setRunActionError('');
     setActiveRun(null);
     setStreamingDelta('');
     userTouchedModeRef.current = false;
-    if (capabilities?.availableToUser) {
+    if (operatorAvailable && capabilities) {
       setDraftMode(capabilities.defaultMode);
       setDraftPolicy(capabilities.defaultPolicy);
     } else {
@@ -727,8 +800,18 @@ function AssistantWorkspace() {
     composer.current?.focus();
   };
 
-  // Journey context for the active project: the assistant answers from this.
-  const journeyProjectId = (active?.project_id ?? (!id ? projectId : '')) || null;
+  // Active project for the current chat/workspace
+  const journeyProjectId = (id ? active?.project_id : projectId) || null;
+  const activeProject = useMemo(() => {
+    if (!journeyProjectId) return null;
+    const found = projects.data?.find((p) => p.id === journeyProjectId);
+    if (found) return { id: found.id, key: found.key, name: found.name };
+    if (id && active?.project_id === journeyProjectId && active.project_name && active.project_key) {
+      return { id: active.project_id, key: active.project_key, name: active.project_name };
+    }
+    return null;
+  }, [journeyProjectId, projects.data, id, active]);
+
   const journey = useProjectJourney(journeyProjectId);
   const designRecords = useJourneyRecords(designId ? journeyProjectId : null);
   const focusedDesign = designRecords.data?.designs.find((design) => design.id === designId);
@@ -756,9 +839,10 @@ function AssistantWorkspace() {
   if (me.demo) {
     return (
       <div className="mx-auto max-w-3xl p-6">
-        <h1 className="text-2xl font-semibold">AI Assistant</h1>
+        <h1 className="text-2xl font-semibold">{ASSISTANT_PRODUCT_NAME}</h1>
+        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">{ASSISTANT_TAGLINE}</p>
         <p className="mt-4 text-sm text-zinc-600 dark:text-zinc-400">
-          The assistant is not available in temporary demo workspaces. Sign in to use your own workspace.
+          {ASSISTANT_PRODUCT_NAME} is not available in temporary demo workspaces. Sign in to use your own workspace.
         </p>
         <Link to="/help" className="mt-4 inline-block text-sm font-semibold text-blue-700 dark:text-blue-400">
           Browse Help Centre
@@ -780,26 +864,79 @@ function AssistantWorkspace() {
       <WorkspaceWalkthrough guide={guide} surface="assistant" projectId={journeyProjectId ?? undefined} />
       <section
         className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-        aria-label="Chat with AI Assistant"
+        aria-label={`Chat with ${ASSISTANT_PRODUCT_NAME}`}
       >
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 px-3 py-3 sm:px-5 dark:border-zinc-800">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-              {activeMode === 'operator' ? <Terminal className="size-5" aria-hidden="true" /> : <Bot className="size-5" aria-hidden="true" />}
-            </span>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-semibold sm:text-xl">AI Assistant</h1>
-                {operatorAvailable && activeMode === 'operator' && (
-                  <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300">
-                    Server Operator · {policyLabel(activePolicy)}
-                  </span>
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-3 py-3 sm:px-5 dark:border-zinc-800">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                {isAdmin && activeMode === 'operator' ? (
+                  <Terminal className="size-5" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="size-5" aria-hidden="true" />
                 )}
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-lg font-semibold sm:text-xl">{ASSISTANT_PRODUCT_NAME}</h1>
+                  {isAdmin && operatorAvailable && activeMode === 'operator' && (
+                    <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                      Server Operator · {policyLabel(activePolicy)}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">{ASSISTANT_TAGLINE}</p>
               </div>
             </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<FolderKanban className="size-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />}
+                onClick={() => {
+                  setProjectSwitchError('');
+                  setShowChooseProject(true);
+                }}
+                disabled={send.isPending || isRunBusy}
+              >
+                Choose Project
+              </Button>
+
+              {activeProject ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProjectSwitchError('');
+                    setShowChooseProject(true);
+                  }}
+                  title="Switch active project"
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200 dark:hover:bg-emerald-950"
+                >
+                  <span className="font-bold">
+                    {activeProject.key} · {activeProject.name}
+                  </span>
+                  <span className="text-emerald-700/80 dark:text-emerald-300/80">· Project workspace active</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProjectSwitchError('');
+                    setShowChooseProject(true);
+                  }}
+                  title="Choose a project or stay in General mode"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-200/70 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+                >
+                  <Globe className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" aria-hidden="true" />
+                  <span>No project · General mode</span>
+                </button>
+              )}
+            </div>
           </div>
+
           <div className="flex flex-wrap gap-1">
-            {operatorAvailable && (
+            {isAdmin && operatorAvailable && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -832,7 +969,7 @@ function AssistantWorkspace() {
           </div>
         </header>
 
-        {operatorAvailable && (
+        {isAdmin && operatorAvailable && (
           <div
             role="region"
             aria-label="Operator mode and policy controls"
@@ -910,7 +1047,7 @@ function AssistantWorkspace() {
                 </span>
               )}
               <Link to="/admin/assistant" className="font-semibold text-blue-700 hover:underline dark:text-blue-400">
-                Operator Admin
+                Orbit Admin
               </Link>
             </div>
           </div>
@@ -946,7 +1083,10 @@ function AssistantWorkspace() {
                       setId(c.id);
                       setActivityId(null);
                       setDesignId(null);
+                      setProjectId(c.project_id ?? '');
+                      setSelectedProjectId(me.workspace.id, c.project_id ?? null);
                       setError('');
+                      setLastFailedPrompt(null);
                       setRunActionError('');
                       setActiveRun(null);
                       setStreamingDelta('');
@@ -958,8 +1098,12 @@ function AssistantWorkspace() {
                     {c.title}
                   </button>
                   <div className="flex items-center justify-between gap-2">
-                    <p className="truncate text-xs text-zinc-500">{c.project_name ?? 'Workspace context'}</p>
-                    {c.mode === 'operator' && (
+                    <p className="truncate text-xs text-zinc-500">
+                      {c.project_name
+                        ? `${c.project_key ? `${c.project_key} · ` : ''}${c.project_name}`
+                        : 'General mode'}
+                    </p>
+                    {isAdmin && c.mode === 'operator' && (
                       <span className="shrink-0 rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
                         Operator
                       </span>
@@ -990,45 +1134,36 @@ function AssistantWorkspace() {
         <div className="border-b border-zinc-200 px-4 py-2 text-sm dark:border-zinc-800">
           <details className="group">
             <summary className="cursor-pointer font-medium text-zinc-700 dark:text-zinc-200">
-              {active?.project_name ?? (!id ? projects.data?.find((p) => p.id === projectId)?.name : null) ?? 'General chat'}{' '}
+              {activeProject ? `${activeProject.key} · ${activeProject.name}` : 'General chat'}{' '}
               <span className="ml-2 text-xs font-normal text-zinc-500">Chat details</span>
             </summary>
             <div className="space-y-2 py-2">
-              {!id && (
-                <label className="block max-w-xs text-sm">
-                  Which project? (optional)
-                  <Select className="mt-1" value={projectId} onChange={(e) => chooseProject(e.target.value)}>
-                    <option value="">No project selected</option>
-                    {projects.data?.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-              )}
               {id && (
                 <Button size="sm" variant="ghost" onClick={clear} disabled={send.isPending || action.isPending || isRunBusy}>
                   Clear conversation
                 </Button>
               )}
-              <p className="mt-3 text-xs leading-5 text-zinc-500">
-                An AI service may receive your question and information from your workspace. Keep passwords and sensitive information out of chat. Conversations are private to your account within this workspace.
+              <p className="mt-2 text-xs leading-5 text-zinc-500">
+                Orbit may send your question and selected project details to the configured AI service. Keep passwords and sensitive information out of chat. Conversations are private to your account within this workspace.
               </p>
               <p className="mt-1 text-xs text-zinc-500">
                 {usage.isError
-                  ? 'Usage unavailable'
+                  ? 'Usage status unavailable'
                   : usage.data
-                    ? `${usage.data.isAdmin ? 'Admin account (unlimited messages)' : usage.data.dailyMessageLimit != null ? `${usage.data.dailyMessagesUsed ?? 0} / ${usage.data.dailyMessageLimit} daily messages used` : ''} · ${usage.data.enabled ? 'AI replies available' : 'Saved project answers only'}`
-                    : 'Loading usage…'}{' '}
+                    ? `${usage.data.enabled ? 'AI replies available' : 'Saved project answers only'}${
+                        usage.data.rateLimitRpm != null
+                          ? ` · ${usage.data.remainingRpm ?? usage.data.rateLimitRpm} / ${usage.data.rateLimitRpm} req/min available`
+                          : ''
+                      }`
+                    : 'Loading status…'}{' '}
                 · Quick Journey summaries use saved project data.
               </p>
-              {usage.data?.providers?.length ? (
+              {isAdmin && usage.data?.providers?.length ? (
                 <p className="mt-1 text-xs text-zinc-500">
-                  AI providers in order: {usage.data.providers.join(' → ')}. Requests may be sent to a fallback provider if an earlier provider is unavailable.
+                  AI providers in order: {usage.data.providers.join(' → ')}. Requests may fall back if an earlier provider is unavailable.
                 </p>
               ) : null}
-              {usage.data?.history.length ? (
+              {isAdmin && usage.data?.history.length ? (
                 <details className="mt-2 text-xs text-zinc-500">
                   <summary className="cursor-pointer">Recent AI usage</summary>
                   <ul className="mt-1 space-y-1">
@@ -1097,10 +1232,10 @@ function AssistantWorkspace() {
         <div ref={thread} className="flex h-[47dvh] min-h-52 flex-col gap-4 overflow-y-auto bg-zinc-50/80 p-4 sm:p-5 dark:bg-zinc-950/50" role="log" aria-label="Messages">
           {!id && (
             <div className="max-w-[88%] self-start rounded-2xl rounded-tl-sm border border-zinc-200 bg-white p-4 text-sm leading-6 dark:border-zinc-800 dark:bg-zinc-900">
-              {activeMode === 'operator' ? (
+              {isAdmin && activeMode === 'operator' ? (
                 <>
                   <p>
-                    Server Operator mode is active ({policyLabel(activePolicy)}). Ask me to inspect the server environment, run builds/tests, query the database, manage files, or execute multi-step engineering workflows.
+                    Server Operator mode is active ({policyLabel(activePolicy)}). Ask Orbit to inspect the server environment, run builds/tests, query the database, manage files, or execute multi-step engineering workflows.
                   </p>
                   <div className="mt-2.5 flex flex-wrap gap-2">
                     {[
@@ -1122,13 +1257,17 @@ function AssistantWorkspace() {
                 </>
               ) : (
                 <>
-                  <p>Hi! Ask about your project or tell me what you want to change.</p>
+                  <p>
+                    {activeProject
+                      ? `Hi! I’m ${ASSISTANT_PRODUCT_NAME}, your AI project companion. Ask about ${activeProject.name}, check next steps, or tell me what to update.`
+                      : `Hi! I’m ${ASSISTANT_PRODUCT_NAME}, your AI project companion. Ask general product questions, or click Choose Project above to work inside a project.`}
+                  </p>
                   <details className="mt-2 text-sm">
-                    <summary className="cursor-pointer font-medium text-blue-700 dark:text-blue-300">See examples of changes</summary>
+                    <summary className="cursor-pointer font-medium text-blue-700 dark:text-blue-300">See examples of what to ask</summary>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {(journeyProjectId
                         ? ['Rename this project to "Pilot build"', 'Create a task called "Check dimensions"', 'Set Journey guidance to concise']
-                        : ['Use compact navigation', 'Create a project called "Pilot build" with key PILOT']
+                        : ['How do I create a project?', 'Create a project called "Pilot build" with key PILOT']
                       ).map((prompt) => (
                         <button
                           key={prompt}
@@ -1141,15 +1280,26 @@ function AssistantWorkspace() {
                       ))}
                     </div>
                   </details>
-                  <button
-                    type="button"
-                    className="mt-2 rounded-full border border-blue-200 px-3 py-1 text-left font-medium text-blue-700 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-300 dark:hover:bg-blue-950"
-                    onClick={() => send.mutate(suggestion)}
-                    disabled={send.isPending}
-                  >
-                    {suggestion}
-                  </button>
-                  {activityId && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      className="rounded-full border border-blue-200 px-3 py-1 text-left font-medium text-blue-700 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-300 dark:hover:bg-blue-950"
+                      onClick={() => send.mutate(suggestion)}
+                      disabled={send.isPending}
+                    >
+                      {suggestion}
+                    </button>
+                    {!activeProject && (
+                      <button
+                        type="button"
+                        className="rounded-full border border-zinc-200 px-3 py-1 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                        onClick={() => setShowChooseProject(true)}
+                      >
+                        Choose a project
+                      </button>
+                    )}
+                  </div>
+                  {activityId && journeyProjectId && (
                     <details className="mt-2 text-sm">
                       <summary className="cursor-pointer text-blue-700 dark:text-blue-300">More ways to get help with this step</summary>
                       <div className="mt-2 flex flex-wrap gap-2">
@@ -1174,24 +1324,27 @@ function AssistantWorkspace() {
 
           {selected.isLoading && id && <Spinner label="Loading conversation" />}
           {selected.isError && (
-            <p role="alert" className="text-sm text-rose-700">
-              Could not load this conversation.
-            </p>
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/60 dark:text-rose-300">
+              <span>Could not load this conversation.</span>
+              <Button size="sm" variant="secondary" icon={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />} onClick={() => void selected.refetch()}>
+                Retry
+              </Button>
+            </div>
           )}
 
           {selected.data?.messages.map((m) => {
             const linkedRun = m.role === 'assistant' && m.runId ? runsById.get(m.runId) : undefined;
+            const runSources = linkedRun?.sources?.length
+              ? linkedRun.sources.map((s) => ({ title: s.title, url: s.path }))
+              : [];
+            const displaySources = (m.sources?.length ?? 0) > 0 ? m.sources : runSources;
             return (
               <div key={m.id} className="flex flex-col gap-2">
-                {linkedRun && (
-                  <OperatorRunTrace
-                    run={linkedRun}
-                    onAbort={(runId) => abortRun.mutate(runId)}
-                    isAborting={abortRun.isPending && abortRun.variables === linkedRun.id}
-                  />
-                )}
+                {linkedRun && <OperatorRunTrace run={linkedRun} isAdmin={isAdmin} />}
                 <article className={`min-w-0 max-w-[90%] sm:max-w-[82%] ${m.role === 'user' ? 'self-end' : 'self-start'}`}>
-                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">{m.role === 'user' ? 'You' : 'Assistant'}</p>
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    {m.role === 'user' ? 'You' : ASSISTANT_PRODUCT_NAME}
+                  </p>
                   <div
                     className={`min-w-0 overflow-x-auto whitespace-pre-wrap break-words rounded-xl px-4 py-3 text-sm leading-6 ${
                       m.role === 'user'
@@ -1214,10 +1367,10 @@ function AssistantWorkspace() {
                       {m.content}
                     </ReactMarkdown>
                   </div>
-                  {(m.sources?.length ?? 0) > 0 && (
+                  {displaySources.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                       <span className="text-zinc-500">Sources:</span>
-                      {m.sources.map((s, i) => (
+                      {displaySources.map((s, i) => (
                         <Link key={i} to={s.url} className="text-blue-700 underline dark:text-blue-400">
                           {s.title}
                         </Link>
@@ -1255,13 +1408,13 @@ function AssistantWorkspace() {
             <div key={run.id} className="flex flex-col gap-2">
               <OperatorRunTrace
                 run={run}
+                isAdmin={isAdmin}
                 streamingDelta={run.id === activeRun?.id ? streamingDelta : undefined}
-                onAbort={(runId) => abortRun.mutate(runId)}
-                isAborting={abortRun.isPending && abortRun.variables === run.id}
               />
               {run.status === 'awaiting_approval' && run.pendingApproval && (
                 <OperatorApprovalCard
                   run={run}
+                  isAdmin={isAdmin}
                   onApprove={(runId, reason) => approveRun.mutate({ runId, reason })}
                   onDeny={(runId, reason) => denyRun.mutate({ runId, reason })}
                   isApproving={approveRun.isPending && approveRun.variables?.runId === run.id}
@@ -1361,15 +1514,30 @@ function AssistantWorkspace() {
                 </p>
               )}
               <p role="status" className="self-start rounded-full bg-white px-3 py-1 text-sm text-zinc-500 dark:bg-zinc-900">
-                Assistant is replying…
+                {ASSISTANT_PRODUCT_NAME} is thinking…
               </p>
             </>
           )}
 
           {error && (
-            <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-950 dark:text-rose-300">
-              {error}
-            </p>
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950 dark:text-rose-300">
+              <span>{error}</span>
+              {lastFailedPrompt && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
+                  disabled={send.isPending || isRunBusy}
+                  onClick={() => {
+                    const retryPrompt = lastFailedPrompt;
+                    setError('');
+                    send.mutate(retryPrompt);
+                  }}
+                >
+                  Retry
+                </Button>
+              )}
+            </div>
           )}
         </div>
 
@@ -1390,9 +1558,13 @@ function AssistantWorkspace() {
                 <Loader2 className="h-4 w-4 shrink-0 animate-spin text-blue-600 dark:text-blue-400" aria-hidden="true" />
               )}
               <span className="font-medium">
-                {currentActiveRun.status === 'awaiting_approval'
-                  ? `Paused at Step ${currentActiveRun.stepCount} / ${currentActiveRun.maxSteps} · Waiting for approval on ${currentActiveRun.pendingApproval?.toolName ?? 'tool call'}`
-                  : `Operator running · Step ${currentActiveRun.stepCount} / ${currentActiveRun.maxSteps}`}
+                {isAdmin
+                  ? currentActiveRun.status === 'awaiting_approval'
+                    ? `Paused at Step ${currentActiveRun.stepCount} / ${currentActiveRun.maxSteps} · Waiting for approval on ${currentActiveRun.pendingApproval?.toolName ?? 'action'}`
+                    : `${activeMode === 'operator' ? 'Operator' : ASSISTANT_PRODUCT_NAME} running · Step ${currentActiveRun.stepCount} / ${currentActiveRun.maxSteps}`
+                  : currentActiveRun.status === 'awaiting_approval'
+                    ? 'Waiting for your confirmation to continue'
+                    : `${ASSISTANT_PRODUCT_NAME} is working on your request…`}
               </span>
             </div>
             <Button
@@ -1402,7 +1574,7 @@ function AssistantWorkspace() {
               icon={<Square className="h-3 w-3 fill-current" aria-hidden="true" />}
               onClick={() => abortRun.mutate(currentActiveRun.id)}
             >
-              Stop Run
+              Stop
             </Button>
           </div>
         )}
@@ -1410,7 +1582,7 @@ function AssistantWorkspace() {
         <form onSubmit={submit} className="border-t border-zinc-200 p-3 sm:p-4 dark:border-zinc-800">
           <div className="flex items-end gap-2">
             <label htmlFor="assistant-message" className="sr-only">
-              Message AI Assistant
+              Message {ASSISTANT_PRODUCT_NAME}
             </label>
             <Textarea
               ref={composer}
@@ -1422,9 +1594,9 @@ function AssistantWorkspace() {
               onKeyDown={keyDown}
               className="min-h-11 min-w-0 flex-1 rounded-xl"
               placeholder={
-                activeMode === 'operator'
-                  ? 'Give the Server Operator a task…'
-                  : 'Type a message…'
+                isAdmin && activeMode === 'operator'
+                  ? `Give ${ASSISTANT_PRODUCT_NAME} an operator task…`
+                  : `Message ${ASSISTANT_PRODUCT_NAME}`
               }
             />
             <Button
@@ -1442,7 +1614,36 @@ function AssistantWorkspace() {
         </form>
       </section>
 
-      {showOperatorPanel && operatorAvailable && (
+      {showChooseProject && (
+        <ChooseProjectModal
+          projects={projects.data ?? []}
+          selectedProjectId={journeyProjectId}
+          workspaceRole={me.workspace.role}
+          isLoadingProjects={projects.isLoading}
+          projectsError={projects.isError}
+          isSubmitting={switchProject.isPending}
+          error={projectSwitchError}
+          onRetryProjects={() => void projects.refetch()}
+          onSelectProject={(project) => void switchProject.mutateAsync(project)}
+          onStartCreateProject={() => {
+            setShowChooseProject(false);
+            setShowNewProject(true);
+          }}
+          onClose={() => setShowChooseProject(false)}
+        />
+      )}
+
+      {showNewProject && (
+        <NewProjectModal
+          onClose={() => setShowNewProject(false)}
+          onCreated={async (created) => {
+            setShowNewProject(false);
+            await switchProject.mutateAsync(created);
+          }}
+        />
+      )}
+
+      {showOperatorPanel && isAdmin && operatorAvailable && (
         <Modal
           title={
             <span className="flex items-center gap-2">
@@ -1460,7 +1661,7 @@ function AssistantWorkspace() {
                 className="text-xs font-semibold text-blue-700 hover:underline dark:text-blue-400"
                 onClick={() => setShowOperatorPanel(false)}
               >
-                Open full Assistant Admin →
+                Open full {ASSISTANT_PRODUCT_NAME} Admin →
               </Link>
               <Button size="sm" onClick={() => setShowOperatorPanel(false)}>
                 Close

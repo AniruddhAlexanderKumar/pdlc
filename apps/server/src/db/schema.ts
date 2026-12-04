@@ -147,6 +147,7 @@ export interface ProjectsTable {
   name: string;
   description: Generated<string>;
   next_issue_number: Generated<number>;
+  workspace_root: Generated<string | null>;
   created_by: string | null;
   created_at: CreatedAt;
   updated_at: Timestamp;
