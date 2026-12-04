@@ -271,7 +271,7 @@ const recordLabels: Record<string, { name?: string; details?: string; action: st
 };
 const testOutcomes: Record<string, string> = { passed: 'Passed', failed: 'Failed', inconclusive: 'Inconclusive' };
 
-function RecordForm({ kind, record, pending, adaptive, canComplete, onSave }: {
+export function RecordForm({ kind, record, pending, adaptive, canComplete, onSave }: {
   kind: string; record?: WorkRecord; pending: boolean; adaptive?: boolean; canComplete?: boolean;
   onSave: (body: Record<string, unknown>, done: () => void) => void;
 }) {

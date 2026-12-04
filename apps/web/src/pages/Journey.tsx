@@ -199,6 +199,7 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
   const initialStep = params.get('step');
   const openStep = initialStep === '' || activities.some((activity) => activity.id === initialStep) ? initialStep : next?.id;
   const blocked = activities.filter((activity) => activity.status === 'blocked');
+  const designTask = activities.find(activity => activity.completionPolicy?.studioRequired && activity.state !== 'completed');
   const reviewNext = nextAction?.action === 'review';
   const team = me.workspace.mode === 'team';
   const canReview = (!adaptive && !team) || me.workspace.role !== 'member';
@@ -231,6 +232,11 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
         </div>
       </div>
       <div className="space-y-3 border-t border-zinc-200 bg-zinc-50 px-5 py-4 text-sm dark:border-zinc-800 dark:bg-zinc-900 sm:px-6">
+        {designTask && !me.demo && <p>
+          <Link className="font-semibold text-blue-700 underline dark:text-blue-300"
+            to={`/designs?project=${projectId}&step=${designTask.id}`}>Open Design Studio</Link>
+          {' · Recommended early. Required before prototyping or testing.'}
+        </p>}
         {blocked.length > 0 && <details open={blocked.length < 4}>
           <summary className="cursor-pointer font-semibold">What’s holding up work? ({blocked.length})</summary>
           <ul className="mt-1 space-y-1">

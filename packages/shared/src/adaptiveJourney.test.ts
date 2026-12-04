@@ -77,6 +77,26 @@ test('plain-language cues change the plan unless the user explicitly supplies a 
   assert.ok(work(override).every(step => !['plan-handoffs', 'plan-tradeoff'].includes(step.key)));
 });
 
+test('required Studio work can start early and gates the next build or test', () => {
+  const cases = [
+    { idea: 'A student building a mobile app for class assignments' },
+    { idea: 'A founder launching a sustainable clothing brand' },
+    { idea: 'A modular desk lamp', stage: 'test' as const }
+  ];
+  for (const profile of cases) {
+    const activities = work(makeAdaptivePlan(profile, { requireStudio: true }));
+    const studio = activities.filter(step => step.completionPolicy.studioRequired);
+    assert.equal(studio.length, 1);
+    assert.deepEqual(studio[0].dependencies, []);
+    assert.equal(studio[0].completionPolicy.optional, false);
+    const gate = activities.find(step => step.key === (profile.stage ? 'test-work' : 'prototype-work'));
+    assert.ok(gate?.dependencies.includes(studio[0].key));
+    assert.ok(gate?.dependencies.some(key => key === 'plan-work' || key === 'design-work' && key !== studio[0].key));
+  }
+  assert.ok(work(makeAdaptivePlan({ idea: 'A regulated medical technology concept' }, { requireStudio: true }))
+    .every(step => !step.completionPolicy.studioRequired));
+});
+
 test('invalid dependency graphs and optional prerequisites on required work are rejected', () => {
   const plan = makeAdaptivePlan({ idea: 'An app to track class assignments' });
   const [first, second] = work(plan);

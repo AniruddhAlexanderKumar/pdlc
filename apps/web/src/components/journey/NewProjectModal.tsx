@@ -77,6 +77,7 @@ export function NewProjectModal({
   ] as const;
   const question = questions[questionIndex];
   const [proposal, setProposal] = useState<AdaptiveJourneyProposal | null>(null);
+  const studioRecommended = proposal?.plan.stages.some(stage => stage.activities.some(activity => activity.completionPolicy.studioRequired));
 
   const existing = useQuery({ queryKey: ['projects'], queryFn: () => get<Project[]>('/projects') });
   const key = customKey ?? suggestKey(name, existing.data ?? []);
@@ -105,8 +106,9 @@ export function NewProjectModal({
   });
 
   const create = useMutation({
-    mutationFn: (proposalId: string) => post<Project>('/projects', { proposalId, name: name.trim(), key }),
-    onSuccess: (project) => {
+    mutationFn: ({ proposalId }: { proposalId: string; openStudio: boolean }) =>
+      post<Project>('/projects', { proposalId, name: name.trim(), key }),
+    onSuccess: (project, { openStudio }) => {
       qc.setQueryData<Project[]>(['projects'], (cached) => [
         project,
         ...(cached ?? []).filter((item) => item.id !== project.id)
@@ -114,7 +116,10 @@ export function NewProjectModal({
       void qc.invalidateQueries({ queryKey: ['projects'] });
       setSelectedProjectId(me.workspace.id, project.id);
       toast.success(`Project ${project.key} created. Your Journey is ready.`);
-      if (onCreated) onCreated(project);
+      if (openStudio) {
+        onClose();
+        navigate(`/designs?project=${project.id}&start=1`);
+      } else if (onCreated) onCreated(project);
       else {
         onClose();
         navigate(`/?project=${project.id}`);
@@ -172,7 +177,13 @@ export function NewProjectModal({
       }
     }
     if (step === 'context') showPlan();
-    if (step === 'review' && proposal && name.trim() && validKey && !proposalUnavailable) create.mutate(proposal.proposalId);
+    if (step === 'review' && proposal && name.trim() && validKey && !proposalUnavailable) {
+      const submitter = (event.nativeEvent as SubmitEvent).submitter;
+      create.mutate({
+        proposalId: proposal.proposalId,
+        openStudio: Boolean(studioRecommended && !(submitter instanceof HTMLButtonElement && submitter.value === 'journey'))
+      });
+    }
   }
 
   function goBack() {
@@ -185,14 +196,15 @@ export function NewProjectModal({
   const proposalUnavailable = create.error instanceof ApiError && create.error.code === 'journey_proposal_unavailable';
   const error = preview.error ?? create.error ?? intake.error;
   const canSubmit = step === 'idea' ? Boolean(idea.trim()) : step === 'review' ? Boolean(name.trim() && validKey && !proposalUnavailable) : true;
-  const label = step === 'review' ? 'Create project' : step === 'idea' && !reply ? 'Send idea' : 'See my plan';
+  const label = step === 'review' ? studioRecommended ? 'Create project and open Design Studio' : 'Create project'
+    : step === 'idea' && !reply ? 'Send idea' : 'See my plan';
 
   return (
     <Modal
       title={titles[step]}
       onClose={close}
       footer={
-        <>
+        <div className="flex flex-wrap justify-end gap-2">
           <Button variant="secondary" onClick={step === 'idea' ? close : goBack} disabled={busy}>
             {step === 'idea' ? 'Cancel' : 'Back'}
           </Button>
@@ -200,8 +212,12 @@ export function NewProjectModal({
             ? <Button onClick={() => {
               if (preview.variables) preview.mutate({ ...preview.variables, keepName: true }, { onSuccess: () => create.reset() });
             }} loading={preview.isPending}>Refresh proposal</Button>
-            : <Button type="submit" form={formId} loading={busy} disabled={!canSubmit}>{label}</Button>}
-        </>
+            : <>
+              <Button type="submit" form={formId} loading={busy} disabled={!canSubmit}>{label}</Button>
+              {step === 'review' && studioRecommended && <Button type="submit" form={formId} value="journey"
+                variant="secondary" disabled={busy || !canSubmit}>Start with Journey</Button>}
+            </>}
+        </div>
       }
     >
       {(intake.isPending || preview.isPending) && <p role="status" className="mb-3 text-sm text-blue-700 dark:text-blue-300">
@@ -311,6 +327,10 @@ export function NewProjectModal({
 
         {step === 'review' && proposal && (
           <>
+            {studioRecommended && <div className="space-y-2 rounded-lg bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-950/60 dark:text-blue-100">
+              <p>We recommend starting in Design Studio. Sketch your idea and list any materials you already know you’ll need.
+                Finish the design task before moving on to prototyping or testing.</p>
+            </div>}
             <h3 ref={reviewHeading} tabIndex={-1} className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">
               {proposal.plan.profile.category ? ADAPTIVE_CATEGORY_LABELS[proposal.plan.profile.category] : 'Your development path'}
             </h3>

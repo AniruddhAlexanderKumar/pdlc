@@ -10,9 +10,10 @@ const password = `Journey-${randomUUID()}9`;
 
 function client() {
   let cookie = '';
-  return async (method, path, body, expected) => {
+  return async (method, path, body, expected, contentType = 'application/json') => {
     const response = await fetch(new URL(`/api${path}`, server), {
-      method, headers: { 'content-type': 'application/json', origin, cookie }, body: body === undefined ? undefined : JSON.stringify(body)
+      method, headers: { 'content-type': contentType, origin, cookie },
+      body: body === undefined || contentType !== 'application/json' ? body : JSON.stringify(body)
     });
     const setCookie = response.headers.get('set-cookie');
     if (setCookie) cookie = setCookie.split(';')[0];
@@ -125,6 +126,11 @@ const discovery = discover.activities[0];
 const research = validate.activities[0];
 const [requirements, budget] = planning.activities;
 const designTask = designing.activities[0];
+assert.equal(designTask.completionPolicy.studioRequired, true);
+assert.equal(designTask.state, 'available');
+const prototypeTask = adaptiveJourney.stages.flatMap(stage => stage.activities)
+  .find(task => task.completionPolicy?.evidence === 'prototype');
+assert(prototypeTask?.waitingOn.some(task => task.id === designTask.id && task.required));
 await assignTo(research);
 await assignTo(requirements);
 await assignTo(budget);
@@ -152,6 +158,13 @@ await addRecord(requirements, { kind: 'requirement', label: 'Show available tool
 await complete(requirements);
 await addRecord(budget, { kind: 'budget', label: 'Initial budget', text: 'Use existing laptops and USD 20 for hosting.' });
 await complete(budget);
+await assignTo(prototypeTask);
+await owner('PATCH', activity(prototypeTask), { status: 'in_progress' }, 400);
+await owner('POST', `${activity(designTask)}/skip`, { reason: 'Try to skip the design' }, 400);
+await addRecord(designTask, { kind: 'part', label: 'Test tablet', quantity: 1, text: 'Borrow for usability tests' });
+await owner('POST', `${adaptiveRoot}/records/files/${designTask.id}?filename=external-design.txt`,
+  'Sample drawing notes', 201, 'application/octet-stream');
+await complete(designTask, 400);
 const { data: diagram } = await owner('POST', '/designs', { title: 'Tool screen', projectId: adaptive.id, productId: null }, 201);
 await addRecord(designTask, { kind: 'diagram', designId: diagram.document.id });
 await complete(designTask, 400);
@@ -162,6 +175,7 @@ await owner('PUT', `/designs/${diagram.document.id}`, {
 await complete(designTask, 400);
 await addRecord(designTask, { kind: 'diagram', designId: diagram.document.id });
 await complete(designTask);
+await owner('PATCH', activity(prototypeTask), { status: 'in_progress' }, 200);
 const { data: completed } = await owner('GET', adaptiveRoot, undefined, 200);
 assert.ok(completed.summary.percent > 0 && completed.summary.percent < 100);
 assert.equal(completed.summary.readiness.state, 'not_ready');

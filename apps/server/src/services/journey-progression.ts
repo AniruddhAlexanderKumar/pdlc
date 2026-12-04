@@ -153,6 +153,9 @@ const evidencePrompt: Record<AdaptiveCompletionPolicy['evidence'], string> = {
 
 export function missingJourneyEvidence(policy: AdaptiveCompletionPolicy | null, evidence: JourneyEvidence[]): string[] {
   if (!policy) return [];
+  if (policy.studioRequired && !evidence.some(({ kind }) => ['diagram', 'sketch', 'model'].includes(kind))) {
+    return ['Save a diagram, sketch or 3D model in Design Studio and link it to this task.'];
+  }
   const options = policy.evidence === 'research' ? ['research', 'file']
     : policy.evidence === 'design' || policy.evidence === 'prototype' ? ['diagram', 'sketch', 'model', 'file']
     : [policy.evidence];

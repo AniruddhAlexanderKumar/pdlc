@@ -79,9 +79,10 @@ export async function draftAdaptiveJourney(
   input: AdaptiveProfile,
   useAi: boolean,
   complete: (messages: AiChatMessage[]) => Promise<string> = messages =>
-    chatCompletion(messages, { maxTokens: 1800, temperature: 0.2, timeoutMs: Math.min(config.AI_TIMEOUT_MS, 8000) })
+    chatCompletion(messages, { maxTokens: 1800, temperature: 0.2, timeoutMs: Math.min(config.AI_TIMEOUT_MS, 8000) }),
+  requireStudio = true
 ): Promise<Pick<AdaptiveJourneyProposal, 'plan' | 'source'>> {
-  const plan = makeAdaptivePlan(input, { requireReleaseReview: true });
+  const plan = makeAdaptivePlan(input, { requireReleaseReview: true, requireStudio });
   // Professional-review plans retain their approved descriptions and completion guidance.
   if (!useAi || plan.stages.some(stage => stage.activities.some(step => step.key === 'scope-review'))) return { plan, source: 'template' };
 
@@ -113,7 +114,9 @@ export async function draftAdaptiveJourney(
     const checkTitles = suggestion.checks.map(check => check.title.toLowerCase());
     if (suggestion.checks.some(check => !requiredKeys.has(check.after)) ||
         new Set(checkTitles).size !== checkTitles.length) throw new Error('Invalid personalized check');
-    const withFocus = suggestion.focus.length ? makeAdaptivePlan(input, { requireReleaseReview: true, focus: suggestion.focus }) : plan;
+    const withFocus = suggestion.focus.length ? makeAdaptivePlan(input, {
+      requireReleaseReview: true, requireStudio, focus: suggestion.focus
+    }) : plan;
     const checks = suggestion.checks.map(personalizedCheck);
     const revised = adaptivePlanSchema.parse({
         ...withFocus,
@@ -191,7 +194,7 @@ export function startJourneyConversation(actor: AuthContext, profile: AdaptivePr
 
 export async function proposeAdaptiveJourney(actor: AuthContext, profile: AdaptiveProfile): Promise<AdaptiveJourneyProposal> {
   const completion = journeyCompletion(actor);
-  const draft = await draftAdaptiveJourney(profile, Boolean(completion), completion);
+  const draft = await draftAdaptiveJourney(profile, Boolean(completion), completion, !actor.isDemo);
   const { id } = await db.transaction().execute(async trx => {
     await trx.deleteFrom('journey_onboarding_proposals').where('expires_at', '<=', sql<Date>`now()`).execute();
     return trx.insertInto('journey_onboarding_proposals')

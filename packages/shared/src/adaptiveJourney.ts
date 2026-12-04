@@ -59,6 +59,7 @@ export const adaptiveCompletionPolicySchema = z.object({
   evidence: z.enum(['note', 'research', 'file', 'requirement', 'budget', 'design', 'prototype', 'test', 'decision']),
   reviewRequired: z.boolean(),
   readinessRequired: z.boolean().optional(),
+  studioRequired: z.boolean().optional(),
   optional: z.boolean(),
   instructions: z.array(z.string().trim().min(1).max(240)).min(1).max(5),
   why: z.string().trim().min(1).max(300),

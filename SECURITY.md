@@ -2,6 +2,8 @@
 
 ## Solution Velocity Journey permissions
 
+The Design Studio task uses the same server-side assignment and progression checks as other Journey tasks. Prototyping or testing checks the required Studio prerequisite against saved, project-scoped design revisions. A materials entry or uploaded file does not satisfy that prerequisite.
+
 The Express application scopes Journey, design, evidence, proposals and Assistant conversations to the authenticated workspace and selected project. Sign-up requires explicit acceptance of terms for both new workspaces and invitations. When email confirmation is enforced, the verification response is handled before the browser enters the workspace. Project brief downloads require the current workspace session. Workspace owners and admins manage team assignments and approve Journey updates. In teams, Journey activity and stage-linked task writes that advance work verify the effective assignee under the project lock. Review approval and completion are separate actions. Editing a native design directly linked to a team step follows the step's current assignment, including after reassignment. The scoped Assistant validates design IDs against its selected project. A project-scoped Assistant can use saved project context and Help Centre search. It has no tool access to write project records or look up other projects. [Journey scope and approvals](JOURNEY_FIRST.md)
 
 

@@ -115,7 +115,7 @@ try {
   assert.ok(physicalStages.length < 9);
   assert.equal((await api('/projects')).length, 0);
   await onboarding.getByLabel('Project name').fill('Adaptive lamp');
-  await onboarding.getByRole('button', { name: 'Create project' }).click();
+  await onboarding.getByRole('button', { name: 'Start with Journey', exact: true }).click();
   await page.getByRole('heading', { name: /Adaptive lamp/ }).waitFor();
   const adaptiveId = new URL(page.url()).searchParams.get('project');
   assert(adaptiveId);
@@ -154,6 +154,34 @@ try {
   assert.ok(softwareStages.length < 9);
   assert.notDeepEqual(softwareStages, physicalStages);
   assert.equal((await api('/projects')).length, 1, 'a preview must not create a project');
+  await onboarding.getByRole('button', { name: 'Create project and open Design Studio', exact: true }).click();
+  await page.getByRole('heading', { name: 'Start with your design' }).waitFor();
+  const studioProjectId = new URL(page.url()).searchParams.get('project');
+  assert(studioProjectId);
+  await page.getByText('View the full Journey plan', { exact: true }).click();
+  assert.equal(await page.locator('details').filter({ has: page.getByText('View the full Journey plan', { exact: true }) })
+    .locator(':scope > ol > li').count(), softwareStages.length);
+  const studioTask = (await api(`/journeys/projects/${studioProjectId}`)).stages.flatMap(stage => stage.activities)
+    .find(activity => activity.completionPolicy?.studioRequired);
+  assert(studioTask);
+  assert(await page.getByRole('button', { name: 'Complete design task' }).isDisabled());
+  await page.getByText('Add materials (optional)', { exact: true }).click();
+  await page.getByLabel('Part or material name').fill('Shared test tablet');
+  await page.getByRole('button', { name: 'Add part', exact: true }).click();
+  await page.getByText('Shared test tablet × 1', { exact: true }).waitFor();
+  await page.getByText('Add materials (optional)', { exact: true }).click();
+  await page.getByLabel('Design name').fill('Reading list example');
+  await page.getByRole('button', { name: 'Create diagram', exact: true }).click();
+  await page.getByRole('heading', { name: 'Reading list example' }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('step'), studioTask.id);
+  await page.getByRole('button', { name: 'Add box', exact: true }).click();
+  const finishDesign = page.getByRole('button', { name: 'Complete design task', exact: true });
+  await finishDesign.click();
+  await page.getByText('Design task complete', { exact: true }).waitFor();
+  const studioJourney = await api(`/journeys/projects/${studioProjectId}`);
+  assert.equal(studioJourney.stages.flatMap(stage => stage.activities).find(activity => activity.id === studioTask.id).state, 'completed');
+  await page.getByRole('link', { name: 'Back to Journey', exact: true }).click();
+  await page.waitForURL(url => url.pathname === '/' && url.searchParams.get('step') === studioTask.id);
 
   // Keep exercising the existing lifecycle and CAD behavior on a legacy journey.
   const legacy = await api('/projects', 'POST', { name: 'Desk light', key: 'DESKLIGHT', template: 'hardware' });

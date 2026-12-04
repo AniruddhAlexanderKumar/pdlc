@@ -282,7 +282,7 @@ const followUpTopics: Record<Focus, Topic> = {
     'Save a short set of handover notes and ask someone unfamiliar with the project to read it.', 'A clear handover reduces delays when someone else takes over.']
 };
 
-export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { requireReleaseReview?: boolean; focus?: readonly Focus[] } = {}): AdaptivePlan {
+export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { requireReleaseReview?: boolean; requireStudio?: boolean; focus?: readonly Focus[] } = {}): AdaptivePlan {
   const input = interpretAdaptiveProfile(rawProfile);
   const fit = classify(input);
   const category = input.category ?? (fit.computation ? 'research' : fit.robotics ? 'mechanical' : inferAdaptiveCategory(input.idea)) ?? 'hybrid';
@@ -384,9 +384,29 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
     return adaptivePlanSchema.parse({ name: localName(profile.idea), profile, stages });
   }
 
+  const studioRequired = options.requireStudio && !fit.regulated;
+  function studioDesign(step: AdaptiveActivity) {
+    step.completionPolicy.studioRequired = true;
+    step.completionPolicy.instructions = [
+      'Open Design Studio and create a diagram, sketch or simple 3D model that shows your idea.',
+      'Save your design on this step and mark the design task complete.'
+    ];
+    step.completionPolicy.criteria = 'Save a design with work in it in Design Studio, then finish this step.';
+    return step;
+  }
+  function standaloneStudioDesign() {
+    return studioDesign(activity('studio-design', [
+      'Design Studio', 'Save your project design in Design Studio', 'design',
+      'Show the main parts, screens or steps of your idea in a diagram, sketch or 3D model.',
+      'A saved design gives you and your team one place to see how the idea works.'
+    ], []));
+  }
   if (!pastPrototype) {
-    const design = phase('design', prior);
-    const prototype = phase('prototype', ['design-work']);
+    const useStudioForDesign = studioRequired && topics.design[2] === 'design';
+    const design = phase('design', useStudioForDesign ? [] : prior);
+    const extraStudio = studioRequired && !useStudioForDesign ? [standaloneStudioDesign()] : [];
+    if (useStudioForDesign) studioDesign(design);
+    const prototype = phase('prototype', ['design-work', ...(useStudioForDesign ? prior : extraStudio.map(step => step.key))]);
     if (complex) {
       const integration = activity('design-integration', [
         'Parallel checks', 'Document what must work together', 'requirement',
@@ -394,14 +414,18 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
         'Interface checks let work advance in parallel and give the team a shared target.'
       ], prior);
       prototype.dependencies.push(integration.key);
-      group('design', topics.design[0], design, integration);
+      group('design', topics.design[0], design, ...extraStudio, integration);
       group('prototype', topics.prototype[0], prototype);
     } else if (operational || research) {
-      group('prototype', topics.prototype[0], design, prototype);
+      group('prototype', topics.prototype[0], design, ...extraStudio, prototype);
     } else {
-      group('design', 'Design and first version', design, prototype);
+      group('design', 'Design and first version', design, ...extraStudio, prototype);
     }
     prior = ['prototype-work'];
+  } else if (studioRequired) {
+    const design = standaloneStudioDesign();
+    group('studio-design', 'Design Studio', design);
+    prior = [...prior, design.key];
   }
 
   const checks = [...new Set(options.focus ?? [])];

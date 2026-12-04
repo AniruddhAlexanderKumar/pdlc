@@ -13,6 +13,7 @@ import { Button, Input, Select, Spinner } from '../components/ui';
 import { useCadDocuments } from './CadDocuments';
 import { WorkspaceWalkthrough, useWalkthrough } from '../components/journey/WorkspaceWalkthrough';
 import { ProjectContextBar } from '../components/journey/ProjectContextBar';
+import { StudioJourneyPlan, StudioTask } from '../components/journey/StudioTask';
 
 export function DesignStudioHomePage() {
   const me = useSession();
@@ -35,7 +36,8 @@ function DesignStudioHome() {
   const journey = useProjectJourney(projectId);
   const activities = journey.data?.stages.flatMap(stage => stage.activities) ?? [];
   const requestedStep = params.get('step');
-  const suggestedStep = activities.find(activity =>
+  const designTask = activities.find(activity => activity.completionPolicy?.studioRequired);
+  const suggestedStep = designTask ?? activities.find(activity =>
     ['design', 'prototype'].includes(stepLabel(activity).tool) && !['locked', 'completed'].includes(activity.state ?? '')
       && activity.status !== 'completed' && activity.status !== 'blocked' && !activity.waitingOn?.length
       && (me.workspace.mode !== 'team' || activity.assigneeId === me.user.id)
@@ -95,6 +97,12 @@ function DesignStudioHome() {
         {projects.isLoading && <Spinner label="Loading projects" />}
         {projects.isError && <Button variant="secondary" onClick={() => void projects.refetch()}>Retry loading projects</Button>}
         {projects.isSuccess && !projectId && <p className="text-sm">Start a project in <Link to="/?create=1" className="underline">Journey</Link> to save its designs here.</p>}
+        {projectId && params.get('start') === '1' && designTask && <section className="space-y-2 rounded-xl bg-blue-50 p-4 text-sm text-blue-950 dark:bg-blue-950/60 dark:text-blue-100">
+          <h2 className="font-semibold">Start with your design</h2>
+          <p>We recommend making a first design and adding any materials you already know you’ll use. You can also start with the first step in Journey.</p>
+          <Link className="font-semibold underline" to={`/?project=${projectId}`}>Start with Journey</Link>
+        </section>}
+        {projectId && journey.data && <StudioJourneyPlan projectId={projectId} stages={journey.data.stages} />}
         {projectId && <section aria-label="Project designs" className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="font-semibold">Project designs</h2>
           {activities.length > 0 && <label className="block max-w-md text-sm">Link new work to
@@ -132,6 +140,8 @@ function DesignStudioHome() {
             <Button type="submit" value="diagram" variant="secondary" disabled={create.isPending || journey.isLoading || !canLink || !title.trim()}>Create diagram</Button>
           </form>
           {(create.error || records.error || journey.error) && <p role="alert" className="text-sm">{(create.error || records.error || journey.error)?.message}</p>}
+          {step && <StudioTask key={step.id} projectId={projectId} activity={step} />}
+          {!step && <Link to="/materials" className="text-sm font-medium text-blue-700 underline dark:text-blue-300">Add materials to the workspace library</Link>}
           {step && <details className="rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-700">
             <summary className="cursor-pointer font-semibold">Files and designs for this step</summary>
             <StepFiles key={step.id} projectId={projectId} activity={step} disabled={!canLink} />
