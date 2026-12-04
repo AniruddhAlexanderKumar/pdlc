@@ -72,7 +72,7 @@ billing preference. Public submissions are rate-limited.
 
 ## Run it locally
 
-Requirements: Node.js 20.19+ (tested on 26). No Docker or system Postgres needed for development.
+Use Node.js 22.22.0 or later. The development database can run without Docker or a system PostgreSQL installation.
 
 ```bash
 npm install

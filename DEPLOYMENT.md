@@ -4,6 +4,8 @@
 
 The Express application uses the Kysely migrations under `apps/server/src/db/migrations`. Run `npm run migrate` before starting a new build when `MIGRATIONS_ON_STARTUP=false`. Adaptive Journey migrations 040–042 add onboarding previews, evidence and activity history, and adaptation versions. Existing project rows and evidence are preserved. The application uses built-in Journey templates when the AI provider is unavailable. [Solution Velocity setup](README.md)
 
+Render builds the root Dockerfile and checks `GET /api/health`, which verifies the PostgreSQL connection. The pitch site has a separate GitHub Pages workflow. For automatic pitch publishing, enable GitHub Actions as the Pages source and set the repository variable `DEPLOY_PITCH_TO_PAGES` to `true`. A manual workflow run also requires Pages to be configured.
+
 
 > **Scope warning:** The remainder of this file describes the separate Next/Prisma tree and must not be used as the deployment guide for the root `apps/*` Solution Velocity workspace or the current Dockerfile. That workspace uses Kysely migrations and an Express/Vite build; consult `README.md`, `SERVER_SETUP.md`, and `docs/design-studio.md`. CI tests only disposable PostgreSQL and does not establish deployed migration, backup or secret status. The main Design Studio route uses local editors and the application database. Product CAD uses the same 3D editor and retains previously stored STL versions.
 
