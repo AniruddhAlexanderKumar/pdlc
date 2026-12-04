@@ -59,3 +59,5 @@ The Journey records API resolves the project in the caller's current workspace b
 Built-in STL downloads resolve the design through the existing workspace access check before reading its exact revision. Downloaded bytes are generated from validated shape parameters. Model saves and restores use the same owner/admin authorization and expected revision checks as diagrams.
 
 Assistant workspace edits use a strict action registry. Only exact personal layout commands execute immediately. Other edits require confirmation against the actor's workspace and selected project. Execution and undo/redo recheck authorization, current values and relevant dependencies. The model receives bounded project context as data. Raw SQL, system configuration, credentials, external communications, and permanent deletion are outside the action registry.
+
+The Journey planner sends the idea, optional setup answers and bounded draft plan to the configured provider. This request has no tools. The server validates proposed optional checks and keeps required evidence and approvals under server control. Projects flagged for professional review use the built-in planner.

@@ -171,10 +171,11 @@ export function NewProjectModal({
         </>
       }
     >
+      {preview.isPending && <p role="status" className="mb-3 text-sm text-blue-700 dark:text-blue-300">Reading your idea and preparing your plan…</p>}
       <form id={formId} onSubmit={submit} className="space-y-4" aria-busy={busy}>
         {step === 'idea' && (
           <>
-          <p className="text-sm text-zinc-600 dark:text-zinc-300">A sentence is enough to start. You can look over the plan before creating a project.</p>
+          <p className="text-sm text-zinc-600 dark:text-zinc-300">A sentence is enough to start. Journey uses your idea and any details you share to suggest what to do next.</p>
           <Textarea
             ref={ideaInput}
             disabled={busy}
@@ -251,17 +252,23 @@ export function NewProjectModal({
             <ol aria-label="Proposed stages" className="space-y-2 border-l border-slate-200 pl-3 dark:border-zinc-700">
               {proposal.plan.stages.map((stage) => (
                 <li key={stage.key}>
-                  <details className="rounded-md bg-slate-50 px-3 py-2 dark:bg-zinc-800/60">
+                  <details open={stage.key.startsWith('idea-checks-') ? true : undefined} className="rounded-md bg-slate-50 px-3 py-2 dark:bg-zinc-800/60">
                     <summary className="cursor-pointer text-sm font-semibold">{stage.name}</summary>
                     <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">{stage.description}</p>
                     <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
-                      {stage.activities.map((activity) => <li key={activity.key}>{activity.title}</li>)}
+                      {stage.activities.map(activity => <li key={activity.key}>
+                        {activity.title}
+                        {activity.completionPolicy.optional && <span className="ml-2 text-xs text-zinc-500 dark:text-zinc-400">Optional</span>}
+                        {activity.key.startsWith('idea-check-') && <p className="mt-0.5 text-zinc-600 dark:text-zinc-300">{activity.description}</p>}
+                      </li>)}
                     </ul>
                   </details>
                 </li>
               ))}
             </ol>
-            {proposal.source === 'ai' && <p className="text-xs text-zinc-500">AI helped tailor the plan. Review it before creating your project.</p>}
+            <p className="text-xs text-zinc-600 dark:text-zinc-400">{proposal.source === 'ai'
+              ? 'AI reviewed your idea and helped tailor this plan. Check that it fits before creating your project.'
+              : 'This plan uses the details you shared and Journey’s built-in planning rules.'}</p>
           </>
         )}
         {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error.message}</p>}

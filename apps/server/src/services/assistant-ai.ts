@@ -15,7 +15,7 @@ function configuredProviders(): Provider[] {
 export function assistantProviderNames() { return configuredProviders().map(provider => provider.name); }
 
 /** Reserve before each attempt. On ambiguous transport errors the reservation is charged, never silently released. */
-async function reserve(workspaceId:string,userId:string,conversationId:string,provider:Provider,amount:number) {
+async function reserve(workspaceId:string,userId:string,conversationId:string|null,provider:Provider,amount:number) {
  return db.transaction().execute(async trx=>{
   const isFree = provider.model.includes(':free');
   let balance=await sql<{remaining_tokens:number}>`SELECT remaining_tokens FROM assistant_allowances WHERE workspace_id=${workspaceId}::uuid FOR UPDATE`.execute(trx);
@@ -40,16 +40,22 @@ async function settle(id:string,workspaceId:string,reserved:number,charged:numbe
   if(row.rows.length && reserved > 0) await sql`UPDATE assistant_allowances SET remaining_tokens=remaining_tokens+${reserved-charged},updated_at=now() WHERE workspace_id=${workspaceId}::uuid`.execute(trx);
  });
 }
-export async function generateAssistantReply(actor:{workspaceId:string;userId:string;role?:string;isAdmin?:boolean},conversationId:string,messages:AiChatMessage[], projectScoped = false):Promise<string> {
+export async function generateAssistantReply(actor:{workspaceId:string;userId:string;role?:string;isAdmin?:boolean},conversationId:string|null,messages:AiChatMessage[], projectScoped = false,
+  options?: { deadlineMs?: number; noTools?: boolean }):Promise<string> {
  const providers=configuredProviders();
  // A selected project's data is already projected into the request. No tool
  // can widen that scope or write project records.
- const tools = projectScoped ? ASSISTANT_MCP_TOOLS.filter(tool => tool.function.name === 'search_help_centre') : ASSISTANT_MCP_TOOLS;
+ const deadline = options?.deadlineMs ? Date.now() + options.deadlineMs : null;
+ const tools = options?.noTools ? [] : projectScoped ? ASSISTANT_MCP_TOOLS.filter(tool => tool.function.name === 'search_help_centre') : ASSISTANT_MCP_TOOLS;
  const allowedTools = new Set(tools.map(tool => tool.function.name));
  if(!providers.length) throw new HttpError(503,'AI generation is not configured. Project summaries and Help Centre search remain available.','assistant_ai_unavailable');
  // Conservative UTF-8 byte budget; charge reported actual tokens and allow a negative balance if a provider exceeds its reservation.
  const maxOutput=2048, budget=Math.min(100000,Buffer.byteLength(JSON.stringify(messages),'utf8')*2+maxOutput+512);
  for(const [index,provider] of providers.entries()) {
+  const remaining = deadline === null ? 30_000 : deadline - Date.now();
+  if (remaining <= 0) break;
+  // Give the first provider room to respond while reserving time for configured fallbacks.
+  const timeout = Math.min(30_000, deadline === null ? remaining : Math.ceil(remaining / (providers.length - index)));
   const usageId=await reserve(actor.workspaceId,actor.userId,conversationId,provider,budget);
   let response:Response;
   const currentMessages: any[] = [...messages];
@@ -58,7 +64,7 @@ export async function generateAssistantReply(actor:{workspaceId:string;userId:st
      method:'POST',
      headers:{'content-type':'application/json',...(provider.apiKey?{authorization:`Bearer ${provider.apiKey}`}:{})},
      body:JSON.stringify(assistantRequestBody(provider,currentMessages,maxOutput,tools)),
-     signal:AbortSignal.timeout(30000)
+     signal:AbortSignal.timeout(timeout)
    });
   } catch {
    await settle(usageId,actor.workspaceId,budget,budget,'uncertain');
@@ -86,6 +92,7 @@ export async function generateAssistantReply(actor:{workspaceId:string;userId:st
      usage?:{total_tokens?:unknown};
    };
    let msg=data.choices?.[0]?.message;
+   if (options?.noTools && msg?.tool_calls?.length) throw new Error('Tool calls are unavailable for this request');
    let cumulativeTokens=Number(data.usage?.total_tokens??0);
 
    // If the model invoked internal MCP tools, execute them and request follow-up response (up to 3 turns)
@@ -132,7 +139,7 @@ export async function generateAssistantReply(actor:{workspaceId:string;userId:st
    }
 
    let text=typeof msg?.content==='string'&&msg.content.trim()?msg.content:'';
-   if(!text&&typeof msg?.reasoning==='string'&&msg.reasoning.trim()){
+   if(!options?.noTools&&!text&&typeof msg?.reasoning==='string'&&msg.reasoning.trim()){
      text=msg.reasoning;
    }
    const tokens=Number.isSafeInteger(cumulativeTokens)&&cumulativeTokens>=0?cumulativeTokens:1;

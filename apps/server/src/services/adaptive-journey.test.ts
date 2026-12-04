@@ -63,3 +63,43 @@ test('AI can select approved optional work but cannot remove the professional re
   })));
   assert.equal((await draftAdaptiveJourney(profile, true)).source, 'template');
 });
+
+test('two ideas in the same product category receive different optional work from the model', async () => {
+  const examples = [
+    ['An app to track chores on one shared family tablet', 'Check whether siblings need separate lists', 'Which chores should each child be able to see on the shared tablet?'],
+    ['An app for hikers to track their routes offline', 'Find out what hikers need to see offline', 'Which route details do hikers need when there is no signal?']
+  ];
+  const results = await Promise.all(examples.map(async ([idea, title, question]) => {
+    const input = { idea, category: 'software' as const, resources: 'One test device' };
+    const baseline = await draftAdaptiveJourney(input, false);
+    const result = await draftAdaptiveJourney(input, true, async messages => {
+      const { profile, stages } = JSON.parse(messages[1].content);
+      assert.equal(profile.idea, idea);
+      assert.equal(profile.resources, 'One test device');
+      assert.ok(stages.some((stage: {key: string}) => stage.key === 'discover'));
+      return JSON.stringify({ checks: [{ after: 'discover-work', title, question, why: 'This question depends on the audience described.', type: 'research' }] });
+    });
+    assert.equal(result.source, 'ai');
+    const added = result.plan.stages[1].activities[0];
+    assert.equal(added.title, title);
+    assert.equal(added.description, question);
+    assert.equal(added.completionPolicy.optional, true);
+    assert.deepEqual(added.dependencies, ['discover-work']);
+    assert.deepEqual(result.plan.stages.filter(stage => !stage.key.startsWith('idea-checks-')), baseline.plan.stages);
+    return added;
+  }));
+  assert.notEqual(results[0].title, results[1].title);
+});
+
+test('protected work and unknown, optional or fabricated prerequisites cannot enter the AI path', async () => {
+  const regulated = { idea: 'A clinical medical device for patients' };
+  let called = false;
+  assert.equal((await draftAdaptiveJourney(regulated, true, async () => { called = true; return '{}'; })).source, 'template');
+  assert.equal(called, false);
+  for (const after of ['fake-step', 'improve-work', 'deliver-review']) {
+    const result = await draftAdaptiveJourney(profile, true, async () => JSON.stringify({
+      checks: [{ after, title: 'Check audience fit', question: 'Would people try it?', type: 'decision', why: 'Test an assumption.' }]
+    }));
+    assert.equal(result.source, 'template');
+  }
+});

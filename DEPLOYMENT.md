@@ -371,3 +371,5 @@ Apply migration `039_native_designs` to enable built-in 3D designs. It expands t
 The Solution Velocity migration `043_practical_help_guides` adds published Help Centre articles. It preserves existing articles and skips any conflicting slugs.
 
 Migration `044_assistant_workspace_batches` extends the existing Assistant action-kind check. Deploy it with the server. The migration preserves existing actions and requires no new runtime configuration.
+
+Journey previews for authenticated accounts use the configured Assistant providers and allowance when available. The separate OpenAI-compatible `AI_BASE_URL` can also be set explicitly for Journey previews. Guest demos use built-in rules. No new migration is required.
