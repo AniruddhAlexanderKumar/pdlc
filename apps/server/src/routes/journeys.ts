@@ -22,7 +22,7 @@ import {
   requireStageOfProject
 } from '../services/journey-first.js';
 import {
-  appendJourneyRevision,
+  appendJourneyRevision, assertAcyclicJourneyDependency,
   assertCanDoJourneyWork,
   invalidateJourneyReview,
   journeyCompletionPolicy,
@@ -311,16 +311,7 @@ journeysRouter.post('/activities/:activityId/dependencies', route(async (req, re
     const target = await trx.selectFrom('journey_activities').select('title')
       .where('id', '=', dependsOnId).where('project_id', '=', activity.project_id).executeTakeFirst();
     if (!target) throw notFound('Activity to depend on');
-    const cycle = await sql`
-      WITH RECURSIVE prerequisites(id) AS (
-        SELECT ${dependsOnId}::uuid
-        UNION
-        SELECT d.depends_on_id FROM journey_dependencies d JOIN prerequisites p ON p.id=d.activity_id
-        WHERE d.project_id=${activity.project_id}::uuid
-      )
-      SELECT id FROM prerequisites WHERE id=${activityId}::uuid
-    `.execute(trx);
-    if (cycle.rows.length) throw badRequest('This dependency would make a circular chain');
+    await assertAcyclicJourneyDependency(trx, activity.project_id, activityId, dependsOnId);
     const inserted = await trx.insertInto('journey_dependencies')
       .values({ project_id: activity.project_id, activity_id: activityId, depends_on_id: dependsOnId, created_by: actor.userId })
       .onConflict((oc) => oc.columns(['activity_id', 'depends_on_id']).doNothing()).returning('id').executeTakeFirst();

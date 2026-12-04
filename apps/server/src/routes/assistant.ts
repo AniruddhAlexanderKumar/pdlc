@@ -9,6 +9,9 @@ import { badRequest, conflict, forbidden, HttpError, notFound, parse, route, sho
 import { assistantProviderNames, generateAssistantReply } from '../services/assistant-ai.js';
 import { assertCanDoJourneyWork } from '../services/journey-progression.js';
 import { assistantProjectContext } from '../services/assistant-project-context.js';
+import { planWorkspaceActions, proposeWorkspaceBatch, resolveWorkspaceBatch } from '../services/assistant-workspace.js';
+import { projectKey } from '../lib/record-validation.js';
+import { ensureProjectJourney } from '../services/journey-first.js';
 import { param } from './util.js';
 
 export const assistantRouter = Router();
@@ -44,7 +47,12 @@ assistantRouter.get('/conversations/:id',route(async(req,res)=>{
   return false;
  })?{...m,content:'This response referenced a source that is no longer available or has changed. Ask again for current information.',sources:[]}:{...m,sources:m.sources.map(({recordId:_recordId,slug:_slug,...source})=>source)});
  const actions=await sql<Action>`SELECT id,kind,payload,status,result,created_at FROM assistant_actions WHERE conversation_id=${c.id}::uuid AND user_id=${a.userId}::uuid AND workspace_id=${a.workspaceId}::uuid ORDER BY created_at`.execute(db);
- res.json({conversation:c,messages,actions:actions.rows.map(act=>{const {projectId:_projectId,issueId:_issueId,...payload}=act.payload;return {...act,payload};})});
+ res.json({conversation:c,messages,actions:actions.rows.map(act=>{
+  if (String(act.kind) === 'workspace_batch') {
+    const batch = act.payload as unknown as { changes: { summary: string }[] };
+    return { ...act, payload: { changes: batch.changes.map(change => change.summary) } };
+  }
+  const {projectId:_projectId,issueId:_issueId,...payload}=act.payload;return {...act,payload};})});
 }));
 assistantRouter.patch('/conversations/:id',route(async(req,res)=>{const a=auth(req),id=convId(req),b=parse(z.object({title:shortText(100).min(1)}).strict(),req.body);await conversation(id,a.userId,a.workspaceId);await sql`UPDATE assistant_conversations SET title=${b.title},updated_at=now() WHERE id=${id}::uuid AND user_id=${a.userId}::uuid AND workspace_id=${a.workspaceId}::uuid`.execute(db);res.json({ok:true});}));
 assistantRouter.delete('/conversations/:id',route(async(req,res)=>{const a=auth(req),id=convId(req);await conversation(id,a.userId,a.workspaceId);await db.transaction().execute(async trx=>{await sql`UPDATE assistant_actions SET status='cancelled' WHERE conversation_id=${id}::uuid AND status='pending'`.execute(trx);await sql`DELETE FROM assistant_conversations WHERE id=${id}::uuid AND user_id=${a.userId}::uuid AND workspace_id=${a.workspaceId}::uuid`.execute(trx);});res.status(204).end();}));
@@ -88,6 +96,50 @@ assistantRouter.post('/conversations/:id/messages',limiter,route(async(req,res)=
  await sql`INSERT INTO assistant_messages(conversation_id,role,content) VALUES(${c.id}::uuid,'user',${b.content})`.execute(db);
  await sql`UPDATE assistant_conversations SET title=CASE WHEN title='New conversation' THEN ${b.content.slice(0,80)} ELSE title END,updated_at=now() WHERE id=${c.id}::uuid`.execute(db);
  let reply='',sources:Source[]=[],isAiGenerated=false;const text=b.content.trim();
+ const historyRequest = text.match(/^(undo|redo)(?: everything you changed in your previous action| (?:my |the |your )?(?:last |previous )?(?:workspace )?(?:edit|change|batch))?[.!]?$/i);
+ let editReply: string | undefined;
+ try {
+   if (historyRequest) {
+     const operation = historyRequest[1].toLowerCase() === 'undo' ? 'undo' : 'redo';
+     const result = await db.transaction().execute(async trx => {
+       const rows = await sql<Parameters<typeof resolveWorkspaceBatch>[2]>`SELECT * FROM assistant_actions
+         WHERE workspace_id=${a.workspaceId}::uuid AND user_id=${a.userId}::uuid AND conversation_id=${c.id}::uuid
+           AND kind='workspace_batch' AND status='completed'
+         ORDER BY completed_at DESC, id DESC LIMIT 1 FOR UPDATE`.execute(trx);
+       if (!rows.rows[0]) return null;
+       return resolveWorkspaceBatch(trx, a, rows.rows[0], operation);
+     });
+     editReply = result ? result.label + '.' : 'There is no workspace edit to undo or redo in this chat.';
+   } else {
+     const projectRequest = text.match(/^create (?:a )?project (?:named |called )?["“]([^"”]+)["”] with key ([a-z0-9]+)[.!]?$/i);
+     const taskRequest = text.match(/^create (?:a )?task (?:named |called )?["“]([^"”]+)["”][.!]?$/i);
+     if (projectRequest || taskRequest) {
+       if (projectRequest && a.role === 'member') throw forbidden('Only owners and admins can create projects');
+       if (taskRequest && !c.project_id) throw badRequest('Choose a project before creating a task');
+       const payload = projectRequest
+         ? { name: parse(shortText(120).min(1),projectRequest[1]), key: parse(projectKey,projectRequest[2]) }
+         : { projectId: c.project_id, projectName: c.project_name, summary: parse(shortText(200).min(1),taskRequest![1]) };
+       const kind = projectRequest ? 'create_project' : 'create_issue';
+       await sql`INSERT INTO assistant_actions(conversation_id,workspace_id,user_id,kind,payload)
+         SELECT id,workspace_id,user_id,${kind},${JSON.stringify(payload)}::jsonb FROM assistant_conversations
+         WHERE id=${c.id}::uuid AND workspace_id=${a.workspaceId}::uuid AND user_id=${a.userId}::uuid`.execute(db);
+       editReply = 'Review the details below and confirm to create it.';
+     } else {
+       const plan = await planWorkspaceActions(a, { id: c.id, projectId: c.project_id }, text);
+       if (plan) editReply = plan.actions.length
+         ? await proposeWorkspaceBatch(a, { id: c.id, projectId: c.project_id }, plan.actions, plan.automatic)
+         : 'I couldn’t prepare that workspace change. Choose a project and name the items and new values you want changed.';
+     }
+   }
+ } catch (error) {
+   if (!(error instanceof HttpError)) throw error;
+   editReply = error.message;
+ }
+ if (editReply) {
+   await sql`INSERT INTO assistant_messages(conversation_id,role,content) VALUES(${c.id}::uuid,'assistant',${editReply})`.execute(db);
+   return void res.status(201).json({ ok: true });
+ }
+
    const words = [...new Set((text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter(w => !['how','the','and','can','you','does','for','what','with','from','this','that','help'].includes(w)))];
    const docs = await db.selectFrom('help_articles').select(['slug','title','summary','body','keywords','category']).where('status','=','published').where('audience','in',a.role==='member'&&!a.isAdmin?['everyone']:['everyone','workspace_admin']).limit(200).execute();
    const guides = docs.map(d => ({d, score: words.reduce((n, w) => n + (`${d.title} ${d.summary} ${d.body} ${(Array.isArray(d.keywords) ? d.keywords.join(' ') : '')} ${d.category}`.toLowerCase().includes(w) ? 1 : 0), 0)})).filter(x => x.score > 0).sort((x, y) => y.score - x.score).slice(0, 3).map(x => x.d);
@@ -229,11 +281,12 @@ Separate recorded project information from your suggestions and assumptions. Fla
 assistantRouter.post('/actions/:id/confirm',limiter,route(async(req,res)=>{
  const a=auth(req),id=convId(req);const result=await db.transaction().execute(async trx=>{
   const r=await sql<Action & {workspace_id:string;user_id:string;conversation_id:string|null}>`SELECT * FROM assistant_actions WHERE id=${id}::uuid AND workspace_id=${a.workspaceId}::uuid AND user_id=${a.userId}::uuid FOR UPDATE`.execute(trx);const act=r.rows[0];if(!act||!act.conversation_id)throw notFound('Action');if(act.status==='completed')return act.result;if(act.status!=='pending')throw badRequest('Action is no longer pending');
+  if (String(act.kind) === 'workspace_batch') return resolveWorkspaceBatch(trx, a, act as unknown as Parameters<typeof resolveWorkspaceBatch>[2], 'confirm');
   let outcome:{url:string;label:string};
   if(act.kind==='create_project'){
    if(a.role==='member')throw forbidden('Only owners and admins can create projects');const p=parse(z.object({name:shortText(120).min(1),key:z.string().regex(/^[A-Z][A-Z0-9]{1,9}$/)}).strict(),act.payload);
    const existing=await trx.selectFrom('projects').select('id').where('workspace_id','=',a.workspaceId).where('project_key','=',p.key).executeTakeFirst();if(existing)throw new HttpError(409,'That project key is already in use. Start a new proposal or create the project manually.','project_key_taken');
-   const project=await trx.insertInto('projects').values({workspace_id:a.workspaceId,project_key:p.key,name:p.name,description:'',created_by:a.userId,updated_at:new Date()}).returning('id').executeTakeFirstOrThrow();outcome={url:`/projects/${project.id}/issues`,label:`Project ${p.key} · ${p.name} created`};
+   const project=await trx.insertInto('projects').values({workspace_id:a.workspaceId,project_key:p.key,name:p.name,description:'',created_by:a.userId,updated_at:new Date()}).returning('id').executeTakeFirstOrThrow();await ensureProjectJourney(trx,project,'general',a.userId);outcome={url:`/?project=${project.id}`,label:`Project ${p.key} · ${p.name} created`};
   } else if(act.kind==='create_issue') {
    const p=parse(z.object({projectId:uuid,projectName:z.string().nullable(),summary:shortText(200).min(1)}).strict(),act.payload);
    const project=await trx.selectFrom('projects').select(['id','project_key','next_issue_number']).where('id','=',p.projectId).where('workspace_id','=',a.workspaceId).forUpdate().executeTakeFirst();if(!project)throw notFound('Project');
@@ -258,6 +311,18 @@ assistantRouter.post('/actions/:id/confirm',limiter,route(async(req,res)=>{
   await sql`UPDATE assistant_actions SET status='completed',result=${JSON.stringify(outcome)}::jsonb,completed_at=now() WHERE id=${id}::uuid`.execute(trx);return outcome;
  }).catch((err:unknown)=>{if(typeof err==='object'&&err!==null&&'code' in err&&err.code==='23505')throw conflict('The project key or issue number is already in use. Please try a new proposal.');throw err;});res.json(result);
 }));
+assistantRouter.post('/actions/:id/history/:operation', limiter, route(async(req,res)=>{
+ const actor=auth(req), id=convId(req);
+ const operation=parse(z.enum(['undo','redo']),param(req,'operation'));
+ const result=await db.transaction().execute(async trx=>{
+   const rows=await sql<Parameters<typeof resolveWorkspaceBatch>[2]>`SELECT * FROM assistant_actions WHERE id=${id}::uuid
+     AND workspace_id=${actor.workspaceId}::uuid AND user_id=${actor.userId}::uuid AND kind='workspace_batch' FOR UPDATE`.execute(trx);
+   if (!rows.rows[0]) throw notFound('Workspace change');
+   return resolveWorkspaceBatch(trx,actor,rows.rows[0],operation);
+ });
+ res.json(result);
+}));
+
 assistantRouter.post('/actions/:id/cancel',route(async(req,res)=>{const a=auth(req),id=convId(req);const r=await sql`UPDATE assistant_actions SET status='cancelled' WHERE id=${id}::uuid AND workspace_id=${a.workspaceId}::uuid AND user_id=${a.userId}::uuid AND status='pending' RETURNING id`.execute(db);if(!r.rows.length)throw notFound('Pending action');res.json({ok:true});}));
 
 assistantAdminRouter.get('/allowances',route(async(_req,res)=>{const r=await sql`SELECT w.id,w.name,coalesce(a.remaining_tokens,0)::bigint AS remaining_tokens FROM workspaces w LEFT JOIN assistant_allowances a ON a.workspace_id=w.id ORDER BY w.name LIMIT 500`.execute(db);res.set('Cache-Control','no-store').json(r.rows);}));

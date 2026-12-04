@@ -17,7 +17,7 @@ import { Button, Input, Select, Spinner, Textarea, useConfirm } from '../compone
 type Conversation={id:string;title:string;project_id:string|null;project_name:string|null;project_key:string|null};
 type Source={type:'project'|'issue'|'help';title:string;url:string};
 type Message={id:string;role:'user'|'assistant';content:string;sources:Source[];created_at:string};
-type Action={id:string;kind:'create_project'|'create_issue'|'update_issue_status'|'update_issue_priority';payload:{name?:string;key?:string;projectName?:string;summary?:string;issueKey?:string;previousStatus?:string;nextStatus?:string;previousPriority?:string;nextPriority?:string};status:string;result:{url:string;label:string}|null};
+type Action={id:string;kind:'create_project'|'create_issue'|'update_issue_status'|'update_issue_priority'|'workspace_batch';payload:{changes?:string[];name?:string;key?:string;projectName?:string;summary?:string;issueKey?:string;previousStatus?:string;nextStatus?:string;previousPriority?:string;nextPriority?:string};status:string;result:{url:string;label:string;applied?:boolean;history?:{action:string;at:string}[]}|null};
 type ConversationData={conversation:Conversation;messages:Message[];actions:Action[]};
 type Usage={enabled:boolean;providers?:string[];remainingTokens:number;unit:string;isAdmin?:boolean;dailyMessagesUsed?:number;dailyMessageLimit?:number|null;history:{provider:string;model:string;charged_tokens:number|null;status:string;created_at:string}[]};
 
@@ -79,7 +79,17 @@ function AssistantWorkspace(){
    },
    onError: (error: Error) => { setError(error.message); refresh(id ?? undefined); }
  });
- const action=useMutation({mutationFn:({actionId,kind}:{actionId:string;kind:'confirm'|'cancel'})=>post(`/assistant/actions/${actionId}/${kind}`),onSuccess:()=>{setError('');refresh(id??undefined);qc.invalidateQueries({queryKey:['assistant-conversation',me.workspace.id]});qc.invalidateQueries({queryKey:['projects']});qc.invalidateQueries({queryKey:['project-issues']});},onError:(e:Error)=>setError(e.message)});
+ const refreshWorkspace = () => {
+   for (const key of ['projects', 'project-issues', 'project-journey', 'journey-records', 'app-layout', 'design', 'design-revisions']) {
+     void qc.invalidateQueries({ queryKey: [key] });
+   }
+ };
+ const action = useMutation({
+   mutationFn: ({actionId,kind}: {actionId:string;kind:'confirm'|'cancel'|'undo'|'redo'}) =>
+     post(`/assistant/actions/${actionId}/${kind === 'undo' || kind === 'redo' ? 'history/' : ''}${kind}`),
+   onSuccess: () => { setError(''); refresh(id ?? undefined); refreshWorkspace(); },
+   onError: (failure: Error) => setError(failure.message)
+ });
  const rename=async(c:Conversation)=>{const title=window.prompt('Rename conversation',c.title)?.trim();if(!title||title===c.title)return;try{await patch(`/assistant/conversations/${c.id}`,{title});refresh(c.id);}catch(e){setError((e as Error).message);}};
  const remove=async(c:Conversation)=>{if(!await confirm({title:'Delete conversation?',body:'Its messages will be deleted. Completed action audit records remain.',confirmLabel:'Delete',danger:true}))return;try{await del(`/assistant/conversations/${c.id}`);if(id===c.id)setId(null);refresh();}catch(e){setError((e as Error).message);}};
  const clear=async()=>{if(!id||!await confirm({title:'Clear this conversation?',body:'Messages will be deleted and pending actions cancelled. Completed action audit records remain.',confirmLabel:'Clear messages',danger:true}))return;try{await del(`/assistant/conversations/${id}/messages`);refresh(id);}catch(e){setError((e as Error).message);}};
@@ -181,7 +191,16 @@ function AssistantWorkspace(){
    </div>
    <div ref={thread} className="flex h-[47dvh] min-h-52 flex-col gap-4 overflow-y-auto bg-zinc-50/80 p-4 sm:p-5 dark:bg-zinc-950/50" role="log" aria-label="Messages">
     {!id && <div className="max-w-[88%] self-start rounded-2xl rounded-tl-sm border border-zinc-200 bg-white p-4 text-sm leading-6 dark:border-zinc-800 dark:bg-zinc-900">
-     <p>Hi! Ask me about your project or what to do next.</p>
+     <p>Hi! Ask about your project or tell me what you want to change.</p>
+     <details className="mt-2 text-sm">
+       <summary className="cursor-pointer font-medium text-blue-700 dark:text-blue-300">See examples of changes</summary>
+       <div className="mt-2 flex flex-wrap gap-2">
+         {(journeyProjectId ? ['Rename this project to "Pilot build"', 'Create a task called "Check dimensions"', 'Set Journey guidance to concise']
+           : ['Use compact navigation', 'Create a project called "Pilot build" with key PILOT']).map(prompt =>
+           <button key={prompt} type="button" onClick={() => fillDraft(prompt)}
+             className="rounded-full border border-blue-200 px-3 py-1 text-left text-blue-700 dark:border-blue-900 dark:text-blue-300">{prompt}</button>)}
+       </div>
+     </details>
      <button type="button" className="mt-2 rounded-full border border-blue-200 px-3 py-1 text-left font-medium text-blue-700 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-300 dark:hover:bg-blue-950"
       onClick={()=>send.mutate(suggestion)} disabled={send.isPending}>{suggestion}</button>
      {activityId && <details className="mt-2 text-sm">
@@ -203,7 +222,20 @@ function AssistantWorkspace(){
       </Link>}
     </div>}</article>)}
     {downloadError && <p role="alert" className="text-sm text-rose-700">{downloadError}</p>}
-    {selected.data?.actions.map(a=><div key={a.id} className="max-w-3xl rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-800 dark:bg-amber-950"><p className="font-semibold">{a.kind==='create_project'?'Create project':a.kind==='create_issue'?'Create task':a.kind==='update_issue_status'?'Change task status':'Change task priority'} · {a.status}</p><p className="mt-1">{a.kind==='create_project'?`${a.payload.name} · Key: ${a.payload.key}`:a.kind==='create_issue'?`${a.payload.summary} · ${a.payload.projectName}`:`${a.payload.issueKey} · ${a.payload.summary} · ${a.kind==='update_issue_status'?a.payload.previousStatus:a.payload.previousPriority} → ${a.kind==='update_issue_status'?a.payload.nextStatus:a.payload.nextPriority}`}</p>{a.status==='pending'&&<div className="mt-3 flex flex-wrap gap-2"><Button size="sm" disabled={action.isPending} onClick={()=>action.mutate({actionId:a.id,kind:'confirm'})}>{a.kind==='update_issue_status'||a.kind==='update_issue_priority'?'Confirm change':'Confirm and create'}</Button><Button size="sm" variant="secondary" disabled={action.isPending} onClick={()=>action.mutate({actionId:a.id,kind:'cancel'})}>Cancel</Button></div>}{a.result&&<Link to={a.result.url} className="mt-2 inline-block font-semibold text-blue-700 underline dark:text-blue-400">{a.result.label}</Link>}</div>)}
+    {selected.data?.actions.map(a => a.kind === 'workspace_batch' ? <section key={a.id} className="rounded-xl border border-blue-200 bg-white p-4 text-sm dark:border-blue-800 dark:bg-zinc-900">
+      <h2 className="font-semibold">{a.result?.label ?? (a.status === 'cancelled' ? 'Changes cancelled' : 'Review workspace changes')}</h2>
+      <ul className="mt-2 list-disc space-y-1 break-words pl-5">{a.payload.changes?.map((change, index) => <li key={index}>{change}</li>)}</ul>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {a.status === 'pending' && <>
+          <Button size="sm" disabled={action.isPending} onClick={() => action.mutate({actionId:a.id,kind:'confirm'})}>Apply changes</Button>
+          <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => action.mutate({actionId:a.id,kind:'cancel'})}>Cancel</Button>
+        </>}
+        {a.result && <>
+          <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => action.mutate({actionId:a.id,kind:a.result?.applied ? 'undo' : 'redo'})}>{a.result.applied ? 'Undo batch' : 'Redo batch'}</Button>
+          <Link to={a.result.url} className="self-center font-medium text-blue-700 underline dark:text-blue-300">View workspace</Link>
+        </>}
+      </div>
+    </section> : <div key={a.id} className="max-w-3xl rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-800 dark:bg-amber-950"><p className="font-semibold">{a.kind==='create_project'?'Create project':a.kind==='create_issue'?'Create task':a.kind==='update_issue_status'?'Change task status':'Change task priority'} · {a.status}</p><p className="mt-1">{a.kind==='create_project'?`${a.payload.name} · Key: ${a.payload.key}`:a.kind==='create_issue'?`${a.payload.summary} · ${a.payload.projectName}`:`${a.payload.issueKey} · ${a.payload.summary} · ${a.kind==='update_issue_status'?a.payload.previousStatus:a.payload.previousPriority} → ${a.kind==='update_issue_status'?a.payload.nextStatus:a.payload.nextPriority}`}</p>{a.status==='pending'&&<div className="mt-3 flex flex-wrap gap-2"><Button size="sm" disabled={action.isPending} onClick={()=>action.mutate({actionId:a.id,kind:'confirm'})}>{a.kind==='update_issue_status'||a.kind==='update_issue_priority'?'Confirm change':'Confirm and create'}</Button><Button size="sm" variant="secondary" disabled={action.isPending} onClick={()=>action.mutate({actionId:a.id,kind:'cancel'})}>Cancel</Button></div>}{a.result&&<Link to={a.result.url} className="mt-2 inline-block font-semibold text-blue-700 underline dark:text-blue-400">{a.result.label}</Link>}</div>)}
     {send.isPending && <>
       {send.variables && selected.data?.messages.at(-1)?.content !== send.variables &&
         <p className="max-w-[90%] self-end whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-blue-100 px-4 py-3 text-sm text-blue-950 dark:bg-blue-900 dark:text-blue-50">{send.variables}</p>}

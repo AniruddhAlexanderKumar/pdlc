@@ -19,6 +19,21 @@ export async function lockJourneyProject(trx: Db, workspaceId: string, projectId
   if (!project) throw notFound('Project');
 }
 
+/** Check under the project lock before adding a prerequisite. */
+export async function assertAcyclicJourneyDependency(trx: Db, projectId: string, activityId: string, prerequisiteId: string) {
+  if (prerequisiteId === activityId) throw badRequest('An activity cannot depend on itself');
+  const cycle = await sql`
+    WITH RECURSIVE prerequisites(id) AS (
+      SELECT ${prerequisiteId}::uuid
+      UNION
+      SELECT d.depends_on_id FROM journey_dependencies d JOIN prerequisites p ON p.id=d.activity_id
+      WHERE d.project_id=${projectId}::uuid
+    )
+    SELECT id FROM prerequisites WHERE id=${activityId}::uuid
+  `.execute(trx);
+  if (cycle.rows.length) throw badRequest('This dependency would make a circular chain');
+}
+
 export async function appendJourneyRevision(trx: Db, entry: {
   projectId: string;
   activityId: string;

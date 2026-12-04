@@ -111,3 +111,5 @@ The Express Journey records service extends the project path with project-owned 
 Design Studio also stores built-in 3D models in the existing design documents and revisions. Migration `039_native_designs` extends the allowed record types while retaining the previous data. A model revision stores a shape and dimensions in millimetres. The browser and release download use the same STL generator. Models share the existing workspace permissions, version history, Journey links and release snapshots with diagrams.
 
 New adaptive Journey previews use validated variable-length graphs in `packages/shared/src/adaptiveJourney*.ts`. The saved-plan transaction, project lock, evidence checks and review rules continue to govern new and existing Journeys. See [Journey](JOURNEY_FIRST.md).
+
+The Assistant translates explicit chat instructions into bounded actions using the workspace action registry in `apps/server/src/services/assistant-workspace.ts`. Preview, execution and undo/redo share field validation and scope checks. A selected project is locked during each transaction. Batch payloads retain before and after values and results record apply, undo and redo events.
