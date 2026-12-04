@@ -2,7 +2,22 @@
 
 ## Deploying the Solution Velocity workspace
 
-The Express application uses the Kysely migrations under `apps/server/src/db/migrations`. Run `npm run migrate` before starting a new build when `MIGRATIONS_ON_STARTUP=false`. Adaptive Journey migrations 040–042 add onboarding previews, evidence and activity history, and adaptation versions. Existing project rows and evidence are preserved. The application uses built-in Journey templates when the AI provider is unavailable. [Solution Velocity setup](README.md)
+The Express application uses the Kysely migrations under `apps/server/src/db/migrations`. Run `npm run migrate` before starting a new build when `MIGRATIONS_ON_STARTUP=false`. Adaptive Journey migrations 040–042 add onboarding previews, evidence and activity history, and adaptation versions. Migration `045_assistant_operator` adds `mode` and `operator_policy` to `assistant_conversations`, `run_id` to `assistant_messages`, and creates `assistant_runs` and `assistant_tool_calls`. Existing project rows and evidence are preserved. The application uses built-in Journey templates when the AI provider is unavailable. [Solution Velocity setup](README.md)
+
+### Optional Autonomous Server Operator environment variables
+
+Validated at server startup in `apps/server/src/config.ts` (all optional; operator mode is gated to `users.is_admin = true` accounts):
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `ASSISTANT_OPERATOR_ENABLED` | `true` | Enables/disables `operator` mode for system administrators |
+| `OPERATOR_PROJECT_ROOT` | `''` (`process.cwd()`) | Base working root and `.operator-backups/` snapshot directory |
+| `OPERATOR_ALLOWED_ROOTS` | `''` (`[projectRoot, '/tmp', os.tmpdir()]`) | Comma-separated filesystem roots allowed for operator tools, or `'*'` |
+| `OPERATOR_MAX_STEPS` | `25` | Maximum autonomous steps per run (`1`–`50`) |
+| `OPERATOR_COMMAND_TIMEOUT_MS` | `60000` | Default timeout (ms) for `shell_exec` (`1000`–`300000`) |
+| `OPERATOR_MCP_SERVERS` | `''` | Optional JSON array of external MCP server configs (`stdio` or `http` with `https://` or loopback `http://`) |
+
+Reverse proxies fronting `/api/assistant/runs/:runId/stream` should leave response buffering disabled (`X-Accel-Buffering: no` is set by the API) so Server-Sent Events stream in real time. Pre-write file backups are written under `<OPERATOR_PROJECT_ROOT>/.operator-backups/`.
 
 Render builds the root Dockerfile and checks `GET /api/health`, which verifies the PostgreSQL connection. The pitch site has a separate GitHub Pages workflow. For automatic pitch publishing, enable GitHub Actions as the Pages source and set the repository variable `DEPLOY_PITCH_TO_PAGES` to `true`. A manual workflow run also requires Pages to be configured.
 
@@ -373,5 +388,7 @@ Apply migration `039_native_designs` to enable built-in 3D designs. It expands t
 The Solution Velocity migration `043_practical_help_guides` adds published Help Centre articles. It preserves existing articles and skips any conflicting slugs.
 
 Migration `044_assistant_workspace_batches` extends the existing Assistant action-kind check. Deploy it with the server. The migration preserves existing actions and requires no new runtime configuration.
+
+Migration `045_assistant_operator` adds persistent operator runs and tool-call audit tables (`assistant_runs`, `assistant_tool_calls`) plus conversation `mode`/`operator_policy` and message `run_id` columns. Deploy it with `npm run migrate` (or `MIGRATIONS_ON_STARTUP=true`).
 
 Journey previews for authenticated accounts use the configured Assistant providers and allowance when available. The separate OpenAI-compatible `AI_BASE_URL` can also be set explicitly for Journey previews. Guest demos use built-in rules. No new migration is required.

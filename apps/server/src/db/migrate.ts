@@ -45,6 +45,7 @@ import * as m041 from './migrations/041_journey_progression.js';
 import * as m042 from './migrations/042_journey_adaptations.js';
 import * as m043 from './migrations/043_practical_help_guides.js';
 import * as m044 from './migrations/044_assistant_workspace_batches.js';
+import * as m045 from './migrations/045_assistant_operator.js';
 
 /**
  * Migrations are imported statically so they are bundled into the production build.
@@ -95,7 +96,8 @@ const migrations: Record<string, Migration> = {
   '041_journey_progression': m041,
   '042_journey_adaptations': m042,
   '043_practical_help_guides': m043,
-  '044_assistant_workspace_batches': m044
+  '044_assistant_workspace_batches': m044,
+  '045_assistant_operator': m045
 };
 
 const provider: MigrationProvider = { getMigrations: async () => migrations };

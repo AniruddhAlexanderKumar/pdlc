@@ -24,5 +24,6 @@ export * from './workspace-profile.js';
 export * from './access-policy.js';
 export * from './onboarding.js';
 export * from './founder-identity.js';
+export * from './assistant-operator.js';
 
 export * from './design.js';

@@ -75,7 +75,19 @@ const schema = z.object({
   /** Host endpoint for local Whisper STT server (OpenAI /v1/audio/transcriptions format) */
   WHISPER_URL: z.string().default('http://127.0.0.1:8081/v1/audio/transcriptions'),
   /** Whisper model tag if required by the server */
-  WHISPER_MODEL: z.string().default('whisper-1')
+  WHISPER_MODEL: z.string().default('whisper-1'),
+  /** Enable the autonomous operator mode in the AI assistant. */
+  ASSISTANT_OPERATOR_ENABLED: bool.default(true),
+  /** Project root used by operator tools; empty string falls back to process.cwd() at runtime. */
+  OPERATOR_PROJECT_ROOT: z.string().default(''),
+  /** Comma-separated filesystem roots allowed for operator tools, or '*'. */
+  OPERATOR_ALLOWED_ROOTS: z.string().default(''),
+  /** Maximum autonomous tool-execution steps per assistant operator run. */
+  OPERATOR_MAX_STEPS: z.coerce.number().int().min(1).max(50).default(25),
+  /** Default command execution timeout (ms) for operator shell/process tools. */
+  OPERATOR_COMMAND_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300_000).default(60_000),
+  /** Optional JSON array describing external MCP servers for the operator. */
+  OPERATOR_MCP_SERVERS: z.string().default('')
 });
 
 const parsed = schema.safeParse(process.env);

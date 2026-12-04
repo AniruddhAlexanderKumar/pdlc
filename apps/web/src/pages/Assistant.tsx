@@ -1,10 +1,29 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
-import { Bot, History, MessageSquarePlus, Search, Send } from 'lucide-react';
+import {
+  Bot,
+  History,
+  Loader2,
+  MessageSquarePlus,
+  Search,
+  Send,
+  Server,
+  ShieldAlert,
+  Square,
+  Terminal
+} from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { Project } from '@sv/shared';
+import type {
+  AssistantMode,
+  AssistantRunRecord,
+  AssistantStreamEvent,
+  AssistantToolCallRecord,
+  OperatorCapabilitySummary,
+  OperatorPolicy,
+  Project
+} from '@sv/shared';
 import { del, get, patch, post } from '../api/client';
 import { useSession } from '../api/hooks';
 import { WorkspaceWalkthrough, useWalkthrough } from '../components/journey/WorkspaceWalkthrough';
@@ -12,245 +31,1446 @@ import { designUrl } from '../components/journey/StepWork';
 import { recordsPath, useJourneyRecords } from '../api/journeyRecords';
 import { useProjectJourney } from '../api/projectJourney';
 import { getSelectedProjectId, setSelectedProjectId } from '../lib/projectContext';
-import { Button, Input, Select, Spinner, Textarea, useConfirm } from '../components/ui';
+import { OperatorApprovalCard } from '../components/assistant/OperatorApprovalCard';
+import { OperatorRunTrace, policyLabel } from '../components/assistant/OperatorRunTrace';
+import { OperatorStatusPanel } from '../components/assistant/OperatorStatusPanel';
+import { Button, Input, Modal, Select, Spinner, Textarea, cx, useConfirm } from '../components/ui';
 
-type Conversation={id:string;title:string;project_id:string|null;project_name:string|null;project_key:string|null};
-type Source={type:'project'|'issue'|'help';title:string;url:string};
-type Message={id:string;role:'user'|'assistant';content:string;sources:Source[];created_at:string};
-type Action={id:string;kind:'create_project'|'create_issue'|'update_issue_status'|'update_issue_priority'|'workspace_batch';payload:{changes?:string[];name?:string;key?:string;projectName?:string;summary?:string;issueKey?:string;previousStatus?:string;nextStatus?:string;previousPriority?:string;nextPriority?:string};status:string;result:{url:string;label:string;applied?:boolean;history?:{action:string;at:string}[]}|null};
-type ConversationData={conversation:Conversation;messages:Message[];actions:Action[]};
-type Usage={enabled:boolean;providers?:string[];remainingTokens:number;unit:string;isAdmin?:boolean;dailyMessagesUsed?:number;dailyMessageLimit?:number|null;history:{provider:string;model:string;charged_tokens:number|null;status:string;created_at:string}[]};
+type Conversation = {
+  id: string;
+  title: string;
+  project_id: string | null;
+  project_name: string | null;
+  project_key: string | null;
+  mode?: AssistantMode;
+  operatorPolicy?: OperatorPolicy;
+};
+type Source = { type: 'project' | 'issue' | 'help'; title: string; url: string };
+type Message = {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  sources: Source[];
+  created_at: string;
+  runId?: string | null;
+};
+type Action = {
+  id: string;
+  kind: 'create_project' | 'create_issue' | 'update_issue_status' | 'update_issue_priority' | 'workspace_batch';
+  payload: {
+    changes?: string[];
+    name?: string;
+    key?: string;
+    projectName?: string;
+    summary?: string;
+    issueKey?: string;
+    previousStatus?: string;
+    nextStatus?: string;
+    previousPriority?: string;
+    nextPriority?: string;
+  };
+  status: string;
+  result: { url: string; label: string; applied?: boolean; history?: { action: string; at: string }[] } | null;
+};
+type ConversationData = {
+  conversation: Conversation;
+  messages: Message[];
+  actions: Action[];
+  runs?: AssistantRunRecord[];
+  capabilities?: OperatorCapabilitySummary;
+};
+type Usage = {
+  enabled: boolean;
+  providers?: string[];
+  remainingTokens: number;
+  unit: string;
+  isAdmin?: boolean;
+  dailyMessagesUsed?: number;
+  dailyMessageLimit?: number | null;
+  history: { provider: string; model: string; charged_tokens: number | null; status: string; created_at: string }[];
+};
 
-export function AssistantPage(){
- const me=useSession();
- // Changing workspace remounts the stateful component so no conversation or draft follows the user.
- return <AssistantWorkspace key={`${me.user.id}:${me.workspace.id}`} />;
+type StartRunResponse = {
+  userMessage: Omit<Message, 'created_at' | 'sources'> & {
+    created_at?: string;
+    createdAt?: string;
+    sources?: Source[];
+  };
+  run: AssistantRunRecord;
+};
+
+function upsertToolCall(list: AssistantToolCallRecord[] | undefined, next: AssistantToolCallRecord): AssistantToolCallRecord[] {
+  const existing = list ?? [];
+  const idx = existing.findIndex((tc) => tc.id === next.id);
+  if (idx === -1) return [...existing, next];
+  const copy = [...existing];
+  copy[idx] = next;
+  return copy;
 }
-function AssistantWorkspace(){
- const me=useSession(),qc=useQueryClient(),confirm=useConfirm();
- const [params,setParams]=useSearchParams();
- const [showHistory,setShowHistory]=useState(false);
- const guide = useWalkthrough();
- const thread = useRef<HTMLDivElement>(null);
- const composer = useRef<HTMLTextAreaElement>(null);
- const [designId,setDesignId]=useState(() => params.get('design'));
- const [activityId,setActivityId]=useState(() => params.get('step'));
- const [downloadError,setDownloadError]=useState('');
- const [id,setId]=useState<string|null>(null),[projectId,setProjectId]=useState(()=>params.get('project')??getSelectedProjectId(me.workspace.id)??''),[search,setSearch]=useState(''),[draft,setDraft]=useState(()=>params.get('prompt')??''),[error,setError]=useState('');
- // Adopt deep-linked project/prompt once, then clean the URL so reloads do not replay them.
- useEffect(() => {
-   if (!params.has('project') && !params.has('prompt') && !params.has('step') && !params.has('design')) return;
-   setParams(current => {
-     const next = new URLSearchParams(current);
-     next.delete('project');
-     next.delete('prompt');
-     next.delete('step');
-     next.delete('design');
-     return next;
-   }, {replace:true});
- }, [params,setParams]);
- const chooseProject=(nextId:string)=>{setProjectId(nextId);setActivityId(null);setDesignId(null);if(nextId)setSelectedProjectId(me.workspace.id,nextId);};
- const conversations=useQuery({queryKey:['assistant-conversations',me.workspace.id,search],queryFn:()=>get<Conversation[]>(`/assistant/conversations?q=${encodeURIComponent(search)}`),enabled:!me.demo});
- const projects=useQuery({queryKey:['projects'],queryFn:()=>get<Project[]>('/projects'),enabled:!me.demo});
- const selected=useQuery({queryKey:['assistant-conversation',me.workspace.id,id],queryFn:()=>get<ConversationData>(`/assistant/conversations/${id}`),enabled:!!id&&!me.demo});
- const usage=useQuery({queryKey:['assistant-usage',me.workspace.id],queryFn:()=>get<Usage>('/assistant/usage'),enabled:!me.demo});
- const refresh=(cid?:string)=>{qc.invalidateQueries({queryKey:['assistant-conversations',me.workspace.id]});qc.invalidateQueries({queryKey:['assistant-usage',me.workspace.id]});if(cid)qc.invalidateQueries({queryKey:['assistant-conversation',me.workspace.id,cid]});};
- const send = useMutation({
-   mutationFn: async (text: string) => {
-     const target = id ?? (await post<Conversation>('/assistant/conversations', { projectId: projectId || null })).id;
-     if (!id && projectId) setSelectedProjectId(me.workspace.id, projectId);
-     try {
-       await post(`/assistant/conversations/${target}/messages`, {
-         content: text, activityId: activityId ?? undefined, designId: designId ?? undefined
-       });
-       return target;
-     } finally {
-       setId(target);
-     }
-   },
-   onSuccess: async (target, text) => {
-     setDraft(current => current.trim() === text ? '' : current);
-     setError('');
-     const queryKey = ['assistant-conversation', me.workspace.id, target];
-     await qc.cancelQueries({ queryKey });
-     await qc.invalidateQueries({ queryKey });
-     refresh();
-     guide.advance(2);
-   },
-   onError: (error: Error) => { setError(error.message); refresh(id ?? undefined); }
- });
- const refreshWorkspace = () => {
-   for (const key of ['projects', 'project-issues', 'project-journey', 'journey-records', 'app-layout', 'design', 'design-revisions']) {
-     void qc.invalidateQueries({ queryKey: [key] });
-   }
- };
- const action = useMutation({
-   mutationFn: ({actionId,kind}: {actionId:string;kind:'confirm'|'cancel'|'undo'|'redo'}) =>
-     post(`/assistant/actions/${actionId}/${kind === 'undo' || kind === 'redo' ? 'history/' : ''}${kind}`),
-   onSuccess: () => { setError(''); refresh(id ?? undefined); refreshWorkspace(); },
-   onError: (failure: Error) => setError(failure.message)
- });
- const rename=async(c:Conversation)=>{const title=window.prompt('Rename conversation',c.title)?.trim();if(!title||title===c.title)return;try{await patch(`/assistant/conversations/${c.id}`,{title});refresh(c.id);}catch(e){setError((e as Error).message);}};
- const remove=async(c:Conversation)=>{if(!await confirm({title:'Delete conversation?',body:'Its messages will be deleted. Completed action audit records remain.',confirmLabel:'Delete',danger:true}))return;try{await del(`/assistant/conversations/${c.id}`);if(id===c.id)setId(null);refresh();}catch(e){setError((e as Error).message);}};
- const clear=async()=>{if(!id||!await confirm({title:'Clear this conversation?',body:'Messages will be deleted and pending actions cancelled. Completed action audit records remain.',confirmLabel:'Clear messages',danger:true}))return;try{await del(`/assistant/conversations/${id}/messages`);refresh(id);}catch(e){setError((e as Error).message);}};
- const submit=(e:FormEvent)=>{e.preventDefault();const text=draft.trim();if(text&&!send.isPending){setError('');send.mutate(text);}};
- const keyDown=(e:KeyboardEvent<HTMLTextAreaElement>)=>{
-   if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}
- };
- useEffect(() => {
-   if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
- }, [selected.data?.messages.length, send.isPending, id]);
- const newChat=()=>{setId(null);setActivityId(null);setDesignId(null);setShowHistory(false);setProjectId(getSelectedProjectId(me.workspace.id) ?? '');setDraft('');setError('');composer.current?.focus();};
- const active=selected.data?.conversation;
- // Journey context for the active project: the assistant answers from this.
- const journeyProjectId=(active?.project_id??(!id?projectId:''))||null;
- const journey=useProjectJourney(journeyProjectId);
- const designRecords = useJourneyRecords(designId ? journeyProjectId : null);
- const focusedDesign = designRecords.data?.designs.find(design => design.id === designId);
- const focusedActivity = journey.data?.stages.flatMap(stage => stage.activities).find(activity => activity.id === activityId);
- const fillDraft = (prompt: string) => {
-   setDraft(prompt);
-   document.getElementById('assistant-message')?.focus();
- };
- function saveDraft(content: string) {
-   setDownloadError('');
-   try {
-     const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown' }));
-     const link = document.createElement('a');
-     link.href = url;
-     link.download = 'journey-draft.md';
-     link.click();
-     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-   } catch {
-     setDownloadError('Could not download the draft. You can select and copy the text.');
-   }
- }
- if(me.demo)return <div className="mx-auto max-w-3xl p-6"><h1 className="text-2xl font-semibold">AI Assistant</h1><p className="mt-4 text-sm text-zinc-600 dark:text-zinc-400">The assistant is not available in temporary demo workspaces. Sign in to use your own workspace.</p><Link to="/help" className="mt-4 inline-block text-sm font-semibold text-blue-700 dark:text-blue-400">Browse Help Centre</Link></div>;
- const suggestion = designId ? 'Summarise this design' : activityId ? 'What do I need to do for this step?'
-   : journeyProjectId ? 'What should I work on next?' : 'How do I create a project?';
- return <div className="mx-auto max-w-4xl space-y-3 p-3 sm:p-5">
-  <WorkspaceWalkthrough guide={guide} surface="assistant" projectId={journeyProjectId ?? undefined} />
-  <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900" aria-label="Chat with AI Assistant">
-   <header className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 px-3 py-3 sm:px-5 dark:border-zinc-800">
-    <div className="flex min-w-0 items-center gap-2.5">
-     <span className="grid size-9 shrink-0 place-items-center rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"><Bot className="size-5" aria-hidden="true" /></span>
-     <h1 className="text-lg font-semibold sm:text-xl">AI Assistant</h1>
-    </div>
-    <div className="flex flex-wrap gap-1">
-     <Button size="sm" variant="ghost" icon={<History className="size-4" aria-hidden="true" />} aria-expanded={showHistory} aria-controls="assistant-history" onClick={()=>setShowHistory(open=>!open)}>Chats</Button>
-     <Button size="sm" variant="secondary" icon={<MessageSquarePlus className="size-4" aria-hidden="true" />} onClick={newChat} disabled={send.isPending || action.isPending}>New chat</Button>
-    </div>
-   </header>
-   <aside className="border-b border-zinc-200 px-4 dark:border-zinc-800" hidden={!showHistory} aria-label="Conversation history">
-   <div id="assistant-history" className="py-2">
-   <label className="relative mt-4 block"><Search className="absolute left-3 top-3 h-4 w-4 text-zinc-400"/><Input aria-label="Search conversations" placeholder="Search conversations" className="pl-9" value={search} onChange={e=>setSearch(e.target.value)}/></label>
-   <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-zinc-500">Recent conversations</p>
-   {conversations.isError&&<p role="alert" className="mt-2 text-sm text-rose-700">Could not load conversations.</p>}
-   <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto md:max-h-[60vh]">{conversations.data?.map(c=><li key={c.id} className={`rounded-lg border p-2 ${id===c.id?'border-blue-300 bg-blue-50 dark:border-blue-800 dark:bg-blue-950':'border-transparent'}`}><button disabled={send.isPending} onClick={()=>{setId(c.id);setActivityId(null);setDesignId(null);setError('');setShowHistory(false);}} className="w-full truncate text-left text-sm font-medium" title={c.title}>{c.title}</button><p className="truncate text-xs text-zinc-500">{c.project_name??'Workspace context'}</p><div className="mt-1 flex gap-3 text-xs"><button disabled={send.isPending || action.isPending} className="text-blue-700 hover:underline dark:text-blue-400 disabled:opacity-50" onClick={()=>rename(c)}>Rename</button><button disabled={send.isPending || action.isPending} className="text-rose-700 hover:underline dark:text-rose-400 disabled:opacity-50" onClick={()=>remove(c)}>Delete</button></div></li>)}</ul>
-   </div>
-  </aside>
-   <div className="border-b border-zinc-200 px-4 py-2 text-sm dark:border-zinc-800">
-    <details className="group">
-     <summary className="cursor-pointer font-medium text-zinc-700 dark:text-zinc-200">
-      {active?.project_name ?? (!id ? projects.data?.find(p=>p.id===projectId)?.name : null) ?? 'General chat'} <span className="ml-2 text-xs font-normal text-zinc-500">Chat details</span>
-     </summary>
-     <div className="space-y-2 py-2">
-     {!id && <label className="block max-w-xs text-sm">Which project? (optional)
-      <Select className="mt-1" value={projectId} onChange={e=>chooseProject(e.target.value)}>
-       <option value="">No project selected</option>
-       {projects.data?.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
-      </Select>
-     </label>}
-     {id && <Button size="sm" variant="ghost" onClick={clear} disabled={send.isPending || action.isPending}>Clear conversation</Button>}
-    <p className="mt-3 text-xs leading-5 text-zinc-500">An AI service may receive your question and information from your workspace. Keep passwords and sensitive information out of chat. Conversations are private to your account within this workspace.</p>
-    <p className="mt-1 text-xs text-zinc-500">{usage.isError?'Usage unavailable':usage.data?`${usage.data.isAdmin?'Admin account (unlimited messages)':usage.data.dailyMessageLimit!=null?`${usage.data.dailyMessagesUsed??0} / ${usage.data.dailyMessageLimit} daily messages used`:''} · ${usage.data.enabled?'AI replies available':'Saved project answers only'}`:'Loading usage…'} · Quick Journey summaries use saved project data.</p>
-    {usage.data?.providers?.length ? <p className="mt-1 text-xs text-zinc-500">AI providers in order: {usage.data.providers.join(' → ')}. Requests may be sent to a fallback provider if an earlier provider is unavailable.</p>:null}
-    {usage.data?.history.length ? <details className="mt-2 text-xs text-zinc-500"><summary className="cursor-pointer">Recent AI usage</summary><ul className="mt-1 space-y-1">{usage.data.history.map((u,i)=><li key={i}>{u.model} · {u.status} · {u.charged_tokens??'reserved'} tokens · {new Date(u.created_at).toLocaleString()}</li>)}</ul></details>:null}
-    {journeyProjectId && <details className="text-sm">
-      <summary className="cursor-pointer font-semibold">Project documents and drafts</summary>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-      <a href={`/api${recordsPath(journeyProjectId)}/brief`} download className="mr-2 inline-flex min-h-9 items-center font-semibold text-blue-700 underline dark:text-blue-300">Download project brief</a>
-      <Button size="sm" variant="secondary" disabled={send.isPending} onClick={() => fillDraft('Suggest a Journey task for ')}>Draft a task</Button>
-      <Button size="sm" variant="secondary" disabled={send.isPending} onClick={() => fillDraft('Draft a checkable requirement for ')}>Draft a requirement</Button>
-      <Button size="sm" variant="secondary" disabled={send.isPending} onClick={() => fillDraft('Draft a document about ')}>Draft a document</Button>
-      <Button size="sm" variant="secondary" disabled={send.isPending} onClick={() => fillDraft('What would change in my Journey if ')}>Explore a change</Button>
+
+function applyStreamEventToRun(prev: AssistantRunRecord, ev: AssistantStreamEvent): AssistantRunRecord {
+  switch (ev.type) {
+    case 'run_started':
+      return {
+        ...prev,
+        mode: ev.mode,
+        policy: ev.policy,
+        maxSteps: ev.maxSteps,
+        status: 'running'
+      };
+    case 'run_step':
+      return {
+        ...prev,
+        status: 'running',
+        stepCount: ev.stepIndex,
+        maxSteps: ev.maxSteps
+      };
+    case 'tool_call_started':
+      return {
+        ...prev,
+        status: 'running',
+        stepCount: Math.max(prev.stepCount, ev.stepIndex),
+        toolCalls: upsertToolCall(prev.toolCalls, ev.toolCall)
+      };
+    case 'tool_call_completed':
+      return {
+        ...prev,
+        toolCalls: upsertToolCall(prev.toolCalls, ev.toolCall),
+        pendingApproval:
+          prev.pendingApproval?.toolCallRecordId === ev.toolCall.id ? null : prev.pendingApproval
+      };
+    case 'approval_required':
+      return {
+        ...prev,
+        status: 'awaiting_approval',
+        stepCount: Math.max(prev.stepCount, ev.stepIndex),
+        pendingApproval: ev.approval
+      };
+    case 'run_completed':
+      return {
+        ...prev,
+        status: 'completed',
+        stepCount: ev.stepCount,
+        assistantMessageId: ev.assistantMessageId,
+        summary: ev.summary,
+        pendingApproval: null,
+        completedAt: ev.timestamp
+      };
+    case 'run_failed':
+      return {
+        ...prev,
+        status: 'failed',
+        stepCount: ev.stepCount,
+        error: ev.error,
+        pendingApproval: null,
+        completedAt: ev.timestamp
+      };
+    case 'run_aborted':
+      return {
+        ...prev,
+        status: 'aborted',
+        stepCount: ev.stepCount,
+        error: ev.reason ?? prev.error,
+        pendingApproval: null,
+        completedAt: ev.timestamp
+      };
+    default:
+      return prev;
+  }
+}
+
+export function AssistantPage() {
+  const me = useSession();
+  // Changing workspace remounts the stateful component so no conversation or draft follows the user.
+  return <AssistantWorkspace key={`${me.user.id}:${me.workspace.id}`} />;
+}
+
+function AssistantWorkspace() {
+  const me = useSession();
+  const qc = useQueryClient();
+  const confirm = useConfirm();
+  const [params, setParams] = useSearchParams();
+  const [showHistory, setShowHistory] = useState(false);
+  const [showOperatorPanel, setShowOperatorPanel] = useState(false);
+  const guide = useWalkthrough();
+  const thread = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const [designId, setDesignId] = useState(() => params.get('design'));
+  const [activityId, setActivityId] = useState(() => params.get('step'));
+  const [downloadError, setDownloadError] = useState('');
+  const [id, setId] = useState<string | null>(null);
+  const [projectId, setProjectId] = useState(() => params.get('project') ?? getSelectedProjectId(me.workspace.id) ?? '');
+  const [search, setSearch] = useState('');
+  const [draft, setDraft] = useState(() => params.get('prompt') ?? '');
+  const [error, setError] = useState('');
+
+  // Operator mode/policy state for uncreated conversations + live run streaming state
+  const [draftMode, setDraftMode] = useState<AssistantMode>('workspace');
+  const [draftPolicy, setDraftPolicy] = useState<OperatorPolicy>('autonomous');
+  const userTouchedModeRef = useRef(false);
+  const [activeRun, setActiveRun] = useState<AssistantRunRecord | null>(null);
+  const [streamingDelta, setStreamingDelta] = useState('');
+  const [runActionError, setRunActionError] = useState('');
+  const [streamNonce, setStreamNonce] = useState(0);
+
+  // Adopt deep-linked project/prompt once, then clean the URL so reloads do not replay them.
+  useEffect(() => {
+    if (!params.has('project') && !params.has('prompt') && !params.has('step') && !params.has('design')) return;
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete('project');
+        next.delete('prompt');
+        next.delete('step');
+        next.delete('design');
+        return next;
+      },
+      { replace: true }
+    );
+  }, [params, setParams]);
+
+  const chooseProject = (nextId: string) => {
+    setProjectId(nextId);
+    setActivityId(null);
+    setDesignId(null);
+    if (nextId) setSelectedProjectId(me.workspace.id, nextId);
+  };
+
+  const conversations = useQuery({
+    queryKey: ['assistant-conversations', me.workspace.id, search],
+    queryFn: () => get<Conversation[]>(`/assistant/conversations?q=${encodeURIComponent(search)}`),
+    enabled: !me.demo
+  });
+  const projects = useQuery({
+    queryKey: ['projects'],
+    queryFn: () => get<Project[]>('/projects'),
+    enabled: !me.demo
+  });
+  const selected = useQuery({
+    queryKey: ['assistant-conversation', me.workspace.id, id],
+    queryFn: () => get<ConversationData>(`/assistant/conversations/${id}`),
+    enabled: !!id && !me.demo
+  });
+  const usage = useQuery({
+    queryKey: ['assistant-usage', me.workspace.id],
+    queryFn: () => get<Usage>('/assistant/usage'),
+    enabled: !me.demo
+  });
+  const operatorCapabilities = useQuery({
+    queryKey: ['assistant-operator-capabilities', me.workspace.id],
+    queryFn: () => get<OperatorCapabilitySummary>('/assistant/operator/capabilities'),
+    enabled: !me.demo && Boolean(me.user.isAdmin),
+    retry: false
+  });
+
+  const capabilities = selected.data?.capabilities ?? operatorCapabilities.data;
+  const operatorAvailable = Boolean(capabilities?.availableToUser);
+
+  // Initialize default mode/policy for new conversations once server capabilities load.
+  useEffect(() => {
+    if (!capabilities?.availableToUser || userTouchedModeRef.current || id) return;
+    setDraftMode(capabilities.defaultMode);
+    setDraftPolicy(capabilities.defaultPolicy);
+  }, [capabilities, id]);
+
+  const active = selected.data?.conversation;
+  const activeMode: AssistantMode = operatorAvailable ? (id ? (active?.mode ?? 'workspace') : draftMode) : 'workspace';
+  const activePolicy: OperatorPolicy = id ? (active?.operatorPolicy ?? 'autonomous') : draftPolicy;
+
+  const refresh = (cid?: string) => {
+    qc.invalidateQueries({ queryKey: ['assistant-conversations', me.workspace.id] });
+    qc.invalidateQueries({ queryKey: ['assistant-usage', me.workspace.id] });
+    if (cid) qc.invalidateQueries({ queryKey: ['assistant-conversation', me.workspace.id, cid] });
+  };
+
+  const refreshWorkspace = () => {
+    for (const key of ['projects', 'project-issues', 'project-journey', 'journey-records', 'app-layout', 'design', 'design-revisions']) {
+      void qc.invalidateQueries({ queryKey: [key] });
+    }
+  };
+
+  // Re-attach live streaming/polling if the selected conversation already has an active run (e.g. after reload).
+  useEffect(() => {
+    if (!id || !selected.data?.runs?.length) return;
+    const running = [...selected.data.runs]
+      .reverse()
+      .find((r) => r.status === 'running' || r.status === 'awaiting_approval');
+    if (running) {
+      setActiveRun((prev) => {
+        if (prev && prev.id === running.id) {
+          // Keep newer tool calls/status if live SSE already progressed past fetched snapshot
+          if ((prev.toolCalls?.length ?? 0) > (running.toolCalls?.length ?? 0) || prev.stepCount > running.stepCount) {
+            return prev;
+          }
+        }
+        return running;
+      });
+    }
+  }, [id, selected.data?.runs]);
+
+  // Subscribe to SSE stream for active run, with automatic polling fallback if SSE disconnects.
+  useEffect(() => {
+    const runId = activeRun?.id;
+    const convId = activeRun?.conversationId;
+    const status = activeRun?.status;
+    if (!runId || !convId || (status !== 'running' && status !== 'awaiting_approval')) {
+      return;
+    }
+
+    let closed = false;
+    let pollTimer: number | null = null;
+    let es: EventSource | null = null;
+
+    const finishRun = () => {
+      if (closed) return;
+      closed = true;
+      es?.close();
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      setStreamingDelta('');
+      void qc.invalidateQueries({ queryKey: ['assistant-conversation', me.workspace.id, convId] });
+      void qc.invalidateQueries({ queryKey: ['assistant-conversations', me.workspace.id] });
+      void qc.invalidateQueries({ queryKey: ['assistant-usage', me.workspace.id] });
+      refreshWorkspace();
+    };
+
+    const startPolling = () => {
+      if (closed || pollTimer !== null) return;
+      const pollOnce = async () => {
+        if (closed) return;
+        try {
+          const { run } = await get<{ run: AssistantRunRecord }>(`/assistant/runs/${runId}`);
+          if (closed) return;
+          setActiveRun(run);
+          if (run.status === 'completed' || run.status === 'failed' || run.status === 'aborted') {
+            finishRun();
+          }
+        } catch {
+          // Keep polling on transient network blips until user aborts or navigates away.
+        }
+      };
+      void pollOnce();
+      pollTimer = window.setInterval(pollOnce, 1500);
+    };
+
+    if (typeof EventSource === 'undefined') {
+      startPolling();
+    } else {
+      es = new EventSource(`/api/assistant/runs/${runId}/stream`, { withCredentials: true });
+      const handleEvent = (raw: MessageEvent) => {
+        if (closed || !raw.data) return;
+        try {
+          const ev = JSON.parse(raw.data) as AssistantStreamEvent;
+          if (ev.runId !== runId) return;
+          if (ev.type === 'assistant_delta') {
+            setStreamingDelta((prev) => prev + ev.delta);
+            return;
+          }
+          if (ev.type === 'run_step') {
+            setStreamingDelta('');
+          }
+          setActiveRun((prev) => (prev && prev.id === runId ? applyStreamEventToRun(prev, ev) : prev));
+          if (ev.type === 'run_completed' || ev.type === 'run_failed' || ev.type === 'run_aborted') {
+            finishRun();
+          }
+        } catch {
+          // Ignore malformed SSE payload
+        }
+      };
+
+      const eventTypes = [
+        'run_started',
+        'run_step',
+        'assistant_delta',
+        'tool_call_started',
+        'tool_call_completed',
+        'approval_required',
+        'run_completed',
+        'run_failed',
+        'run_aborted'
+      ] as const;
+      for (const evt of eventTypes) {
+        es.addEventListener(evt, handleEvent as EventListener);
+      }
+      es.onmessage = handleEvent;
+      es.onerror = () => {
+        if (closed) return;
+        es?.close();
+        es = null;
+        startPolling();
+      };
+    }
+
+    return () => {
+      closed = true;
+      es?.close();
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+    };
+  }, [activeRun?.id, activeRun?.status, activeRun?.conversationId, streamNonce, me.workspace.id, qc]);
+
+  const updateSettings = useMutation({
+    mutationFn: async (body: { mode?: AssistantMode; operatorPolicy?: OperatorPolicy }) => {
+      if (!id) return null;
+      return patch(`/assistant/conversations/${id}`, body);
+    },
+    onSuccess: (_res, body) => {
+      setError('');
+      if (id) {
+        qc.setQueryData<ConversationData>(['assistant-conversation', me.workspace.id, id], (prev) =>
+          prev ? { ...prev, conversation: { ...prev.conversation, ...body } } : prev
+        );
+        qc.invalidateQueries({ queryKey: ['assistant-conversations', me.workspace.id] });
+      }
+    },
+    onError: (err: Error) => setError(err.message)
+  });
+
+  const handleModeChange = (nextMode: AssistantMode) => {
+    if (nextMode === 'operator' && !operatorAvailable) return;
+    setError('');
+    if (!id) {
+      userTouchedModeRef.current = true;
+      setDraftMode(nextMode);
+      return;
+    }
+    if (nextMode !== activeMode) {
+      updateSettings.mutate({ mode: nextMode });
+    }
+  };
+
+  const handlePolicyChange = (nextPolicy: OperatorPolicy) => {
+    setError('');
+    if (!id) {
+      userTouchedModeRef.current = true;
+      setDraftPolicy(nextPolicy);
+      return;
+    }
+    if (nextPolicy !== activePolicy) {
+      updateSettings.mutate({ operatorPolicy: nextPolicy });
+    }
+  };
+
+  const send = useMutation({
+    mutationFn: async (text: string) => {
+      const isNew = !id;
+      const target = id ?? (await post<Conversation>('/assistant/conversations', { projectId: projectId || null })).id;
+      if (isNew && projectId) setSelectedProjectId(me.workspace.id, projectId);
+      const runMode = operatorAvailable ? activeMode : 'workspace';
+      const runPolicy = activePolicy;
+
+      try {
+        if (runMode === 'operator' && operatorAvailable) {
+          if (isNew) {
+            await patch(`/assistant/conversations/${target}`, {
+              mode: runMode,
+              operatorPolicy: runPolicy
+            });
+          }
+          const result = await post<StartRunResponse>(`/assistant/conversations/${target}/runs`, {
+            content: text,
+            activityId: activityId ?? undefined,
+            designId: designId ?? undefined,
+            mode: runMode,
+            policy: runPolicy
+          });
+          return { target, kind: 'run' as const, result };
+        }
+
+        await post(`/assistant/conversations/${target}/messages`, {
+          content: text,
+          activityId: activityId ?? undefined,
+          designId: designId ?? undefined
+        });
+        return { target, kind: 'message' as const };
+      } finally {
+        setId(target);
+      }
+    },
+    onSuccess: async (outcome, text) => {
+      setDraft((current) => (current.trim() === text ? '' : current));
+      setError('');
+      setRunActionError('');
+      const queryKey = ['assistant-conversation', me.workspace.id, outcome.target];
+      if (outcome.kind === 'run') {
+        const { userMessage, run } = outcome.result;
+        setStreamingDelta('');
+        setActiveRun(run);
+        setStreamNonce((n) => n + 1);
+        qc.setQueryData<ConversationData>(queryKey, (prev) => {
+          if (!prev) return prev;
+          const normalizedUserMsg: Message = {
+            id: userMessage.id,
+            role: userMessage.role,
+            content: userMessage.content,
+            runId: userMessage.runId ?? run.id,
+            created_at: userMessage.created_at ?? userMessage.createdAt ?? new Date().toISOString(),
+            sources: Array.isArray(userMessage.sources) ? userMessage.sources : []
+          };
+          const hasMessage = prev.messages.some((m) => m.id === normalizedUserMsg.id);
+          const hasRun = (prev.runs ?? []).some((r) => r.id === run.id);
+          return {
+            ...prev,
+            messages: hasMessage ? prev.messages : [...prev.messages, normalizedUserMsg],
+            runs: hasRun ? prev.runs : [...(prev.runs ?? []), run]
+          };
+        });
+        await qc.invalidateQueries({ queryKey });
+        refresh();
+        guide.advance(2);
+        return;
+      }
+
+      await qc.cancelQueries({ queryKey });
+      await qc.invalidateQueries({ queryKey });
+      refresh();
+      guide.advance(2);
+    },
+    onError: (err: Error) => {
+      setError(err.message);
+      refresh(id ?? undefined);
+    }
+  });
+
+  const approveRun = useMutation({
+    mutationFn: ({ runId, reason }: { runId: string; reason?: string }) =>
+      post<{ run: AssistantRunRecord }>(`/assistant/runs/${runId}/approve`, reason ? { reason } : {}),
+    onSuccess: ({ run }) => {
+      setRunActionError('');
+      setActiveRun((prev) => ({ ...run, toolCalls: run.toolCalls ?? prev?.toolCalls }));
+      setStreamNonce((n) => n + 1);
+      refresh(run.conversationId);
+    },
+    onError: (err: Error) => setRunActionError(err.message)
+  });
+
+  const denyRun = useMutation({
+    mutationFn: ({ runId, reason }: { runId: string; reason?: string }) =>
+      post<{ run: AssistantRunRecord }>(`/assistant/runs/${runId}/deny`, reason ? { reason } : {}),
+    onSuccess: ({ run }) => {
+      setRunActionError('');
+      setActiveRun((prev) => ({ ...run, toolCalls: run.toolCalls ?? prev?.toolCalls }));
+      setStreamNonce((n) => n + 1);
+      refresh(run.conversationId);
+    },
+    onError: (err: Error) => setRunActionError(err.message)
+  });
+
+  const abortRun = useMutation({
+    mutationFn: (runId: string) => post<{ run: AssistantRunRecord }>(`/assistant/runs/${runId}/abort`),
+    onSuccess: ({ run }) => {
+      setRunActionError('');
+      setStreamingDelta('');
+      setActiveRun((prev) => ({ ...run, toolCalls: run.toolCalls ?? prev?.toolCalls }));
+      refresh(run.conversationId);
+    },
+    onError: (err: Error) => setRunActionError(err.message)
+  });
+
+  const action = useMutation({
+    mutationFn: ({ actionId, kind }: { actionId: string; kind: 'confirm' | 'cancel' | 'undo' | 'redo' }) =>
+      post(`/assistant/actions/${actionId}/${kind === 'undo' || kind === 'redo' ? 'history/' : ''}${kind}`),
+    onSuccess: () => {
+      setError('');
+      refresh(id ?? undefined);
+      refreshWorkspace();
+    },
+    onError: (failure: Error) => setError(failure.message)
+  });
+
+  const rename = async (c: Conversation) => {
+    const title = window.prompt('Rename conversation', c.title)?.trim();
+    if (!title || title === c.title) return;
+    try {
+      await patch(`/assistant/conversations/${c.id}`, { title });
+      refresh(c.id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const remove = async (c: Conversation) => {
+    if (
+      !(await confirm({
+        title: 'Delete conversation?',
+        body: 'Its messages will be deleted. Completed action audit records remain.',
+        confirmLabel: 'Delete',
+        danger: true
+      }))
+    ) {
+      return;
+    }
+    try {
+      await del(`/assistant/conversations/${c.id}`);
+      if (id === c.id) {
+        setId(null);
+        setActiveRun(null);
+        setStreamingDelta('');
+      }
+      refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const clear = async () => {
+    if (
+      !id ||
+      !(await confirm({
+        title: 'Clear this conversation?',
+        body: 'Messages will be deleted and pending actions cancelled. Completed action audit records remain.',
+        confirmLabel: 'Clear messages',
+        danger: true
+      }))
+    ) {
+      return;
+    }
+    try {
+      await del(`/assistant/conversations/${id}/messages`);
+      setActiveRun(null);
+      setStreamingDelta('');
+      refresh(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const isRunBusy = Boolean(activeRun && activeRun.conversationId === id && activeRun.status === 'running');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const text = draft.trim();
+    if (text && !send.isPending && !isRunBusy) {
+      setError('');
+      send.mutate(text);
+    }
+  };
+  const keyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      e.currentTarget.form?.requestSubmit();
+    }
+  };
+
+  const runsById = useMemo(() => {
+    const map = new Map<string, AssistantRunRecord>();
+    for (const run of selected.data?.runs ?? []) {
+      map.set(run.id, run);
+    }
+    if (activeRun && (!id || activeRun.conversationId === id)) {
+      const existing = map.get(activeRun.id);
+      if (
+        !existing ||
+        activeRun.status === 'running' ||
+        activeRun.status === 'awaiting_approval' ||
+        (activeRun.toolCalls?.length ?? 0) >= (existing.toolCalls?.length ?? 0)
+      ) {
+        map.set(activeRun.id, activeRun);
+      }
+    }
+    return map;
+  }, [selected.data?.runs, activeRun, id]);
+
+  const renderedRunIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of selected.data?.messages ?? []) {
+      if (m.role === 'assistant' && m.runId && runsById.has(m.runId)) {
+        set.add(m.runId);
+      }
+    }
+    return set;
+  }, [selected.data?.messages, runsById]);
+
+  const unlinkedRuns = useMemo(() => {
+    return [...runsById.values()]
+      .filter((r) => !renderedRunIds.has(r.id))
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  }, [runsById, renderedRunIds]);
+
+  const currentActiveRun =
+    activeRun && (!id || activeRun.conversationId === id) && (activeRun.status === 'running' || activeRun.status === 'awaiting_approval')
+      ? activeRun
+      : unlinkedRuns.find((r) => r.status === 'running' || r.status === 'awaiting_approval') ?? null;
+
+  useEffect(() => {
+    if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
+  }, [
+    selected.data?.messages.length,
+    selected.data?.runs?.length,
+    activeRun?.stepCount,
+    activeRun?.toolCalls?.length,
+    activeRun?.status,
+    streamingDelta,
+    send.isPending,
+    id
+  ]);
+
+  const newChat = () => {
+    setId(null);
+    setActivityId(null);
+    setDesignId(null);
+    setShowHistory(false);
+    setProjectId(getSelectedProjectId(me.workspace.id) ?? '');
+    setDraft('');
+    setError('');
+    setRunActionError('');
+    setActiveRun(null);
+    setStreamingDelta('');
+    userTouchedModeRef.current = false;
+    if (capabilities?.availableToUser) {
+      setDraftMode(capabilities.defaultMode);
+      setDraftPolicy(capabilities.defaultPolicy);
+    } else {
+      setDraftMode('workspace');
+      setDraftPolicy('autonomous');
+    }
+    composer.current?.focus();
+  };
+
+  // Journey context for the active project: the assistant answers from this.
+  const journeyProjectId = (active?.project_id ?? (!id ? projectId : '')) || null;
+  const journey = useProjectJourney(journeyProjectId);
+  const designRecords = useJourneyRecords(designId ? journeyProjectId : null);
+  const focusedDesign = designRecords.data?.designs.find((design) => design.id === designId);
+  const focusedActivity = journey.data?.stages.flatMap((stage) => stage.activities).find((activity) => activity.id === activityId);
+
+  const fillDraft = (prompt: string) => {
+    setDraft(prompt);
+    document.getElementById('assistant-message')?.focus();
+  };
+
+  function saveDraft(content: string) {
+    setDownloadError('');
+    try {
+      const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'journey-draft.md';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setDownloadError('Could not download the draft. You can select and copy the text.');
+    }
+  }
+
+  if (me.demo) {
+    return (
+      <div className="mx-auto max-w-3xl p-6">
+        <h1 className="text-2xl font-semibold">AI Assistant</h1>
+        <p className="mt-4 text-sm text-zinc-600 dark:text-zinc-400">
+          The assistant is not available in temporary demo workspaces. Sign in to use your own workspace.
+        </p>
+        <Link to="/help" className="mt-4 inline-block text-sm font-semibold text-blue-700 dark:text-blue-400">
+          Browse Help Centre
+        </Link>
       </div>
-    </details>}
-     </div>
-    </details>
-    {focusedActivity && journeyProjectId && <Link
-      className="mt-3 inline-block text-sm font-medium text-blue-700 underline dark:text-blue-300"
-      to={`/?project=${journeyProjectId}&step=${focusedActivity.id}`}
-    >Back to {focusedActivity.title}</Link>}
-    {focusedDesign && journeyProjectId && <Link className="mt-3 block w-fit text-sm font-medium text-blue-700 underline dark:text-blue-300"
-      to={designUrl(focusedDesign.kind, focusedDesign.id, journeyProjectId, focusedActivity?.id ?? focusedDesign.activityId ?? undefined)}>
-      Back to {focusedDesign.label} · version {focusedDesign.revision}
-    </Link>}
-    {journeyProjectId && !focusedDesign && <Link className="mt-3 block w-fit text-sm font-medium text-blue-700 underline dark:text-blue-300"
-      to={`/designs?project=${journeyProjectId}${focusedActivity ? `&step=${focusedActivity.id}` : ''}`}>Open project designs</Link>}
-   </div>
-   <div ref={thread} className="flex h-[47dvh] min-h-52 flex-col gap-4 overflow-y-auto bg-zinc-50/80 p-4 sm:p-5 dark:bg-zinc-950/50" role="log" aria-label="Messages">
-    {!id && <div className="max-w-[88%] self-start rounded-2xl rounded-tl-sm border border-zinc-200 bg-white p-4 text-sm leading-6 dark:border-zinc-800 dark:bg-zinc-900">
-     <p>Hi! Ask about your project or tell me what you want to change.</p>
-     <details className="mt-2 text-sm">
-       <summary className="cursor-pointer font-medium text-blue-700 dark:text-blue-300">See examples of changes</summary>
-       <div className="mt-2 flex flex-wrap gap-2">
-         {(journeyProjectId ? ['Rename this project to "Pilot build"', 'Create a task called "Check dimensions"', 'Set Journey guidance to concise']
-           : ['Use compact navigation', 'Create a project called "Pilot build" with key PILOT']).map(prompt =>
-           <button key={prompt} type="button" onClick={() => fillDraft(prompt)}
-             className="rounded-full border border-blue-200 px-3 py-1 text-left text-blue-700 dark:border-blue-900 dark:text-blue-300">{prompt}</button>)}
-       </div>
-     </details>
-     <button type="button" className="mt-2 rounded-full border border-blue-200 px-3 py-1 text-left font-medium text-blue-700 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-300 dark:hover:bg-blue-950"
-      onClick={()=>send.mutate(suggestion)} disabled={send.isPending}>{suggestion}</button>
-     {activityId && <details className="mt-2 text-sm">
-       <summary className="cursor-pointer text-blue-700 dark:text-blue-300">More ways to get help with this step</summary>
-       <div className="mt-2 flex flex-wrap gap-2">
-         {['Show me an example', 'Review my saved work', 'Simplify this step', 'Suggest an alternative', 'I am stuck'].map(prompt =>
-           <button key={prompt} type="button" disabled={send.isPending} onClick={() => fillDraft(prompt)}
-             className="rounded-full border border-blue-200 px-3 py-1 text-blue-700 dark:border-blue-900 dark:text-blue-300">{prompt}</button>)}
-       </div>
-     </details>}
-    </div>}
-    {selected.isLoading&&id&&<Spinner label="Loading conversation"/>}{selected.isError&&<p role="alert" className="text-sm text-rose-700">Could not load this conversation.</p>}
-    {selected.data?.messages.map(m=><article key={m.id} className={`min-w-0 max-w-[90%] sm:max-w-[82%] ${m.role==='user'?'self-end':'self-start'}`}><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">{m.role==='user'?'You':'Assistant'}</p><div className={`min-w-0 overflow-x-auto whitespace-pre-wrap break-words rounded-xl px-4 py-3 text-sm leading-6 ${m.role==='user'?'rounded-br-sm bg-blue-100 text-blue-950 dark:bg-blue-900 dark:text-blue-50':'rounded-bl-sm border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'}`}><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{a:({children})=><span>{children}</span>,img:()=>null,pre:({children})=><pre className="overflow-x-auto rounded bg-zinc-200 p-3 text-xs dark:bg-zinc-950">{children}</pre>,table:({children})=><table className="my-2 border-collapse text-left">{children}</table>,td:({children})=><td className="border px-2 py-1">{children}</td>,th:({children})=><th className="border px-2 py-1">{children}</th>}}>{m.content}</ReactMarkdown></div>{m.sources.length>0&&<div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs"><span className="text-zinc-500">Sources:</span>{m.sources.map((s,i)=><Link key={i} to={s.url} className="text-blue-700 underline dark:text-blue-400">{s.title}</Link>)}</div>}{m.role === 'assistant' && m.content.includes('*AI-generated guidance.') && <div className="mt-2 flex flex-wrap items-center gap-3">
-      <Button size="sm" variant="secondary" onClick={() => saveDraft(m.content)}>Download draft</Button>
-      {journeyProjectId && <Link className="text-sm font-medium text-blue-700 underline dark:text-blue-300"
-        to={`/?project=${journeyProjectId}${activityId ? `&step=${activityId}` : ''}`}
-        state={{ journeyDraft: { projectId: journeyProjectId, activityId, content: m.content.split('\n\n---\n*AI-generated guidance.')[0] } }}>
-        Review as Journey update
-      </Link>}
-    </div>}</article>)}
-    {downloadError && <p role="alert" className="text-sm text-rose-700">{downloadError}</p>}
-    {selected.data?.actions.map(a => a.kind === 'workspace_batch' ? <section key={a.id} className="rounded-xl border border-blue-200 bg-white p-4 text-sm dark:border-blue-800 dark:bg-zinc-900">
-      <h2 className="font-semibold">{a.result?.label ?? (a.status === 'cancelled' ? 'Changes cancelled' : 'Review workspace changes')}</h2>
-      <ul className="mt-2 list-disc space-y-1 break-words pl-5">{a.payload.changes?.map((change, index) => <li key={index}>{change}</li>)}</ul>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {a.status === 'pending' && <>
-          <Button size="sm" disabled={action.isPending} onClick={() => action.mutate({actionId:a.id,kind:'confirm'})}>Apply changes</Button>
-          <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => action.mutate({actionId:a.id,kind:'cancel'})}>Cancel</Button>
-        </>}
-        {a.result && <>
-          <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => action.mutate({actionId:a.id,kind:a.result?.applied ? 'undo' : 'redo'})}>{a.result.applied ? 'Undo batch' : 'Redo batch'}</Button>
-          <Link to={a.result.url} className="self-center font-medium text-blue-700 underline dark:text-blue-300">View workspace</Link>
-        </>}
-      </div>
-    </section> : <div key={a.id} className="max-w-3xl rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-800 dark:bg-amber-950"><p className="font-semibold">{a.kind==='create_project'?'Create project':a.kind==='create_issue'?'Create task':a.kind==='update_issue_status'?'Change task status':'Change task priority'} · {a.status}</p><p className="mt-1">{a.kind==='create_project'?`${a.payload.name} · Key: ${a.payload.key}`:a.kind==='create_issue'?`${a.payload.summary} · ${a.payload.projectName}`:`${a.payload.issueKey} · ${a.payload.summary} · ${a.kind==='update_issue_status'?a.payload.previousStatus:a.payload.previousPriority} → ${a.kind==='update_issue_status'?a.payload.nextStatus:a.payload.nextPriority}`}</p>{a.status==='pending'&&<div className="mt-3 flex flex-wrap gap-2"><Button size="sm" disabled={action.isPending} onClick={()=>action.mutate({actionId:a.id,kind:'confirm'})}>{a.kind==='update_issue_status'||a.kind==='update_issue_priority'?'Confirm change':'Confirm and create'}</Button><Button size="sm" variant="secondary" disabled={action.isPending} onClick={()=>action.mutate({actionId:a.id,kind:'cancel'})}>Cancel</Button></div>}{a.result&&<Link to={a.result.url} className="mt-2 inline-block font-semibold text-blue-700 underline dark:text-blue-400">{a.result.label}</Link>}</div>)}
-    {send.isPending && <>
-      {send.variables && selected.data?.messages.at(-1)?.content !== send.variables &&
-        <p className="max-w-[90%] self-end whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-blue-100 px-4 py-3 text-sm text-blue-950 dark:bg-blue-900 dark:text-blue-50">{send.variables}</p>}
-      <p role="status" className="self-start rounded-full bg-white px-3 py-1 text-sm text-zinc-500 dark:bg-zinc-900">Assistant is replying…</p>
-    </>}{error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-950 dark:text-rose-300">{error}</p>}
-   </div>
-   <form onSubmit={submit} className="border-t border-zinc-200 p-3 sm:p-4 dark:border-zinc-800">
-    <div className="flex items-end gap-2">
-     <label htmlFor="assistant-message" className="sr-only">Message AI Assistant</label>
-     <Textarea ref={composer} id="assistant-message" rows={1} maxLength={200000} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={keyDown}
-      className="min-h-11 min-w-0 flex-1 rounded-xl" placeholder="Type a message…" />
-     <Button type="submit" className="min-h-11 shrink-0" icon={<Send className="size-4" aria-hidden="true" />} disabled={!draft.trim()||send.isPending}>Send</Button>
+    );
+  }
+
+  const suggestion = designId
+    ? 'Summarise this design'
+    : activityId
+      ? 'What do I need to do for this step?'
+      : journeyProjectId
+        ? 'What should I work on next?'
+        : 'How do I create a project?';
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-3 p-3 sm:p-5">
+      <WorkspaceWalkthrough guide={guide} surface="assistant" projectId={journeyProjectId ?? undefined} />
+      <section
+        className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
+        aria-label="Chat with AI Assistant"
+      >
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 px-3 py-3 sm:px-5 dark:border-zinc-800">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+              {activeMode === 'operator' ? <Terminal className="size-5" aria-hidden="true" /> : <Bot className="size-5" aria-hidden="true" />}
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg font-semibold sm:text-xl">AI Assistant</h1>
+                {operatorAvailable && activeMode === 'operator' && (
+                  <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                    Server Operator · {policyLabel(activePolicy)}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {operatorAvailable && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Server className="size-4" aria-hidden="true" />}
+                aria-expanded={showOperatorPanel}
+                onClick={() => setShowOperatorPanel((open) => !open)}
+              >
+                Server &amp; Jobs
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<History className="size-4" aria-hidden="true" />}
+              aria-expanded={showHistory}
+              aria-controls="assistant-history"
+              onClick={() => setShowHistory((open) => !open)}
+            >
+              Chats
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<MessageSquarePlus className="size-4" aria-hidden="true" />}
+              onClick={newChat}
+              disabled={send.isPending || action.isPending || isRunBusy}
+            >
+              New chat
+            </Button>
+          </div>
+        </header>
+
+        {operatorAvailable && (
+          <div
+            role="region"
+            aria-label="Operator mode and policy controls"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50/70 px-3 py-2 text-xs sm:px-5 dark:border-zinc-800 dark:bg-zinc-950/50"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-zinc-600 dark:text-zinc-400">Mode:</span>
+              <div className="inline-flex rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-700 dark:bg-zinc-900">
+                <button
+                  type="button"
+                  disabled={updateSettings.isPending || send.isPending || isRunBusy}
+                  onClick={() => handleModeChange('workspace')}
+                  className={cx(
+                    'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                    activeMode === 'workspace'
+                      ? 'bg-[#16598d] text-white'
+                      : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                  )}
+                >
+                  <Bot className="h-3.5 w-3.5" aria-hidden="true" />
+                  Workspace
+                </button>
+                <button
+                  type="button"
+                  disabled={updateSettings.isPending || send.isPending || isRunBusy}
+                  onClick={() => handleModeChange('operator')}
+                  className={cx(
+                    'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                    activeMode === 'operator'
+                      ? 'bg-[#16598d] text-white'
+                      : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                  )}
+                >
+                  <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                  Server Operator
+                </button>
+              </div>
+
+              {activeMode === 'operator' && (
+                <>
+                  <span className="ml-1 font-semibold text-zinc-600 dark:text-zinc-400">Policy:</span>
+                  <div className="inline-flex rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-700 dark:bg-zinc-900">
+                    {(
+                      [
+                        { id: 'autonomous', label: 'Autonomous', hint: 'Runs read & reversible writes automatically; asks approval for destructive/external actions' },
+                        { id: 'supervised', label: 'Supervised', hint: 'Asks approval before every write or destructive tool call' },
+                        { id: 'read_only', label: 'Read-Only', hint: 'Blocks all write, shell-mutating, and destructive tools' }
+                      ] as const
+                    ).map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        title={p.hint}
+                        disabled={updateSettings.isPending || send.isPending || isRunBusy}
+                        onClick={() => handlePolicyChange(p.id)}
+                        className={cx(
+                          'rounded-md px-2 py-1 text-xs font-medium transition-colors',
+                          activePolicy === p.id
+                            ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                            : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                        )}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3 text-[11px] text-zinc-500">
+              {capabilities && (
+                <span>
+                  {capabilities.tools?.length ?? 0} tools · {capabilities.mcpServers?.filter((s) => s.connected).length ?? 0} MCP
+                </span>
+              )}
+              <Link to="/admin/assistant" className="font-semibold text-blue-700 hover:underline dark:text-blue-400">
+                Operator Admin
+              </Link>
+            </div>
+          </div>
+        )}
+
+        <aside className="border-b border-zinc-200 px-4 dark:border-zinc-800" hidden={!showHistory} aria-label="Conversation history">
+          <div id="assistant-history" className="py-2">
+            <label className="relative mt-4 block">
+              <Search className="absolute left-3 top-3 h-4 w-4 text-zinc-400" />
+              <Input
+                aria-label="Search conversations"
+                placeholder="Search conversations"
+                className="pl-9"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
+            <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-zinc-500">Recent conversations</p>
+            {conversations.isError && (
+              <p role="alert" className="mt-2 text-sm text-rose-700">
+                Could not load conversations.
+              </p>
+            )}
+            <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto md:max-h-[60vh]">
+              {conversations.data?.map((c) => (
+                <li
+                  key={c.id}
+                  className={`rounded-lg border p-2 ${id === c.id ? 'border-blue-300 bg-blue-50 dark:border-blue-800 dark:bg-blue-950' : 'border-transparent'}`}
+                >
+                  <button
+                    disabled={send.isPending}
+                    onClick={() => {
+                      setId(c.id);
+                      setActivityId(null);
+                      setDesignId(null);
+                      setError('');
+                      setRunActionError('');
+                      setActiveRun(null);
+                      setStreamingDelta('');
+                      setShowHistory(false);
+                    }}
+                    className="w-full truncate text-left text-sm font-medium"
+                    title={c.title}
+                  >
+                    {c.title}
+                  </button>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-xs text-zinc-500">{c.project_name ?? 'Workspace context'}</p>
+                    {c.mode === 'operator' && (
+                      <span className="shrink-0 rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                        Operator
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 flex gap-3 text-xs">
+                    <button
+                      disabled={send.isPending || action.isPending}
+                      className="text-blue-700 hover:underline disabled:opacity-50 dark:text-blue-400"
+                      onClick={() => rename(c)}
+                    >
+                      Rename
+                    </button>
+                    <button
+                      disabled={send.isPending || action.isPending}
+                      className="text-rose-700 hover:underline disabled:opacity-50 dark:text-rose-400"
+                      onClick={() => remove(c)}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </aside>
+
+        <div className="border-b border-zinc-200 px-4 py-2 text-sm dark:border-zinc-800">
+          <details className="group">
+            <summary className="cursor-pointer font-medium text-zinc-700 dark:text-zinc-200">
+              {active?.project_name ?? (!id ? projects.data?.find((p) => p.id === projectId)?.name : null) ?? 'General chat'}{' '}
+              <span className="ml-2 text-xs font-normal text-zinc-500">Chat details</span>
+            </summary>
+            <div className="space-y-2 py-2">
+              {!id && (
+                <label className="block max-w-xs text-sm">
+                  Which project? (optional)
+                  <Select className="mt-1" value={projectId} onChange={(e) => chooseProject(e.target.value)}>
+                    <option value="">No project selected</option>
+                    {projects.data?.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+              )}
+              {id && (
+                <Button size="sm" variant="ghost" onClick={clear} disabled={send.isPending || action.isPending || isRunBusy}>
+                  Clear conversation
+                </Button>
+              )}
+              <p className="mt-3 text-xs leading-5 text-zinc-500">
+                An AI service may receive your question and information from your workspace. Keep passwords and sensitive information out of chat. Conversations are private to your account within this workspace.
+              </p>
+              <p className="mt-1 text-xs text-zinc-500">
+                {usage.isError
+                  ? 'Usage unavailable'
+                  : usage.data
+                    ? `${usage.data.isAdmin ? 'Admin account (unlimited messages)' : usage.data.dailyMessageLimit != null ? `${usage.data.dailyMessagesUsed ?? 0} / ${usage.data.dailyMessageLimit} daily messages used` : ''} · ${usage.data.enabled ? 'AI replies available' : 'Saved project answers only'}`
+                    : 'Loading usage…'}{' '}
+                · Quick Journey summaries use saved project data.
+              </p>
+              {usage.data?.providers?.length ? (
+                <p className="mt-1 text-xs text-zinc-500">
+                  AI providers in order: {usage.data.providers.join(' → ')}. Requests may be sent to a fallback provider if an earlier provider is unavailable.
+                </p>
+              ) : null}
+              {usage.data?.history.length ? (
+                <details className="mt-2 text-xs text-zinc-500">
+                  <summary className="cursor-pointer">Recent AI usage</summary>
+                  <ul className="mt-1 space-y-1">
+                    {usage.data.history.map((u, i) => (
+                      <li key={i}>
+                        {u.model} · {u.status} · {u.charged_tokens ?? 'reserved'} tokens · {new Date(u.created_at).toLocaleString()}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+              {journeyProjectId && (
+                <details className="text-sm">
+                  <summary className="cursor-pointer font-semibold">Project documents and drafts</summary>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <a
+                      href={`/api${recordsPath(journeyProjectId)}/brief`}
+                      download
+                      className="mr-2 inline-flex min-h-9 items-center font-semibold text-blue-700 underline dark:text-blue-300"
+                    >
+                      Download project brief
+                    </a>
+                    <Button size="sm" variant="secondary" disabled={send.isPending || isRunBusy} onClick={() => fillDraft('Suggest a Journey task for ')}>
+                      Draft a task
+                    </Button>
+                    <Button size="sm" variant="secondary" disabled={send.isPending || isRunBusy} onClick={() => fillDraft('Draft a checkable requirement for ')}>
+                      Draft a requirement
+                    </Button>
+                    <Button size="sm" variant="secondary" disabled={send.isPending || isRunBusy} onClick={() => fillDraft('Draft a document about ')}>
+                      Draft a document
+                    </Button>
+                    <Button size="sm" variant="secondary" disabled={send.isPending || isRunBusy} onClick={() => fillDraft('What would change in my Journey if ')}>
+                      Explore a change
+                    </Button>
+                  </div>
+                </details>
+              )}
+            </div>
+          </details>
+          {focusedActivity && journeyProjectId && (
+            <Link
+              className="mt-3 inline-block text-sm font-medium text-blue-700 underline dark:text-blue-300"
+              to={`/?project=${journeyProjectId}&step=${focusedActivity.id}`}
+            >
+              Back to {focusedActivity.title}
+            </Link>
+          )}
+          {focusedDesign && journeyProjectId && (
+            <Link
+              className="mt-3 block w-fit text-sm font-medium text-blue-700 underline dark:text-blue-300"
+              to={designUrl(focusedDesign.kind, focusedDesign.id, journeyProjectId, focusedActivity?.id ?? focusedDesign.activityId ?? undefined)}
+            >
+              Back to {focusedDesign.label} · version {focusedDesign.revision}
+            </Link>
+          )}
+          {journeyProjectId && !focusedDesign && (
+            <Link
+              className="mt-3 block w-fit text-sm font-medium text-blue-700 underline dark:text-blue-300"
+              to={`/designs?project=${journeyProjectId}${focusedActivity ? `&step=${focusedActivity.id}` : ''}`}
+            >
+              Open project designs
+            </Link>
+          )}
+        </div>
+
+        <div ref={thread} className="flex h-[47dvh] min-h-52 flex-col gap-4 overflow-y-auto bg-zinc-50/80 p-4 sm:p-5 dark:bg-zinc-950/50" role="log" aria-label="Messages">
+          {!id && (
+            <div className="max-w-[88%] self-start rounded-2xl rounded-tl-sm border border-zinc-200 bg-white p-4 text-sm leading-6 dark:border-zinc-800 dark:bg-zinc-900">
+              {activeMode === 'operator' ? (
+                <>
+                  <p>
+                    Server Operator mode is active ({policyLabel(activePolicy)}). Ask me to inspect the server environment, run builds/tests, query the database, manage files, or execute multi-step engineering workflows.
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {[
+                      'Inspect server environment, git status, and database connection health',
+                      'Run workspace typecheck and unit tests and summarize results',
+                      'List running background jobs and recent workspace activity'
+                    ].map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        disabled={send.isPending || isRunBusy}
+                        onClick={() => fillDraft(prompt)}
+                        className="rounded-full border border-blue-200 px-3 py-1 text-left text-xs text-blue-700 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-300 dark:hover:bg-blue-950"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p>Hi! Ask about your project or tell me what you want to change.</p>
+                  <details className="mt-2 text-sm">
+                    <summary className="cursor-pointer font-medium text-blue-700 dark:text-blue-300">See examples of changes</summary>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {(journeyProjectId
+                        ? ['Rename this project to "Pilot build"', 'Create a task called "Check dimensions"', 'Set Journey guidance to concise']
+                        : ['Use compact navigation', 'Create a project called "Pilot build" with key PILOT']
+                      ).map((prompt) => (
+                        <button
+                          key={prompt}
+                          type="button"
+                          onClick={() => fillDraft(prompt)}
+                          className="rounded-full border border-blue-200 px-3 py-1 text-left text-blue-700 dark:border-blue-900 dark:text-blue-300"
+                        >
+                          {prompt}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                  <button
+                    type="button"
+                    className="mt-2 rounded-full border border-blue-200 px-3 py-1 text-left font-medium text-blue-700 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-300 dark:hover:bg-blue-950"
+                    onClick={() => send.mutate(suggestion)}
+                    disabled={send.isPending}
+                  >
+                    {suggestion}
+                  </button>
+                  {activityId && (
+                    <details className="mt-2 text-sm">
+                      <summary className="cursor-pointer text-blue-700 dark:text-blue-300">More ways to get help with this step</summary>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {['Show me an example', 'Review my saved work', 'Simplify this step', 'Suggest an alternative', 'I am stuck'].map((prompt) => (
+                          <button
+                            key={prompt}
+                            type="button"
+                            disabled={send.isPending}
+                            onClick={() => fillDraft(prompt)}
+                            className="rounded-full border border-blue-200 px-3 py-1 text-blue-700 dark:border-blue-900 dark:text-blue-300"
+                          >
+                            {prompt}
+                          </button>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {selected.isLoading && id && <Spinner label="Loading conversation" />}
+          {selected.isError && (
+            <p role="alert" className="text-sm text-rose-700">
+              Could not load this conversation.
+            </p>
+          )}
+
+          {selected.data?.messages.map((m) => {
+            const linkedRun = m.role === 'assistant' && m.runId ? runsById.get(m.runId) : undefined;
+            return (
+              <div key={m.id} className="flex flex-col gap-2">
+                {linkedRun && (
+                  <OperatorRunTrace
+                    run={linkedRun}
+                    onAbort={(runId) => abortRun.mutate(runId)}
+                    isAborting={abortRun.isPending && abortRun.variables === linkedRun.id}
+                  />
+                )}
+                <article className={`min-w-0 max-w-[90%] sm:max-w-[82%] ${m.role === 'user' ? 'self-end' : 'self-start'}`}>
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">{m.role === 'user' ? 'You' : 'Assistant'}</p>
+                  <div
+                    className={`min-w-0 overflow-x-auto whitespace-pre-wrap break-words rounded-xl px-4 py-3 text-sm leading-6 ${
+                      m.role === 'user'
+                        ? 'rounded-br-sm bg-blue-100 text-blue-950 dark:bg-blue-900 dark:text-blue-50'
+                        : 'rounded-bl-sm border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'
+                    }`}
+                  >
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      skipHtml
+                      components={{
+                        a: ({ children }) => <span>{children}</span>,
+                        img: () => null,
+                        pre: ({ children }) => <pre className="overflow-x-auto rounded bg-zinc-200 p-3 text-xs dark:bg-zinc-950">{children}</pre>,
+                        table: ({ children }) => <table className="my-2 border-collapse text-left">{children}</table>,
+                        td: ({ children }) => <td className="border px-2 py-1">{children}</td>,
+                        th: ({ children }) => <th className="border px-2 py-1">{children}</th>
+                      }}
+                    >
+                      {m.content}
+                    </ReactMarkdown>
+                  </div>
+                  {(m.sources?.length ?? 0) > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                      <span className="text-zinc-500">Sources:</span>
+                      {m.sources.map((s, i) => (
+                        <Link key={i} to={s.url} className="text-blue-700 underline dark:text-blue-400">
+                          {s.title}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                  {m.role === 'assistant' && m.content.includes('*AI-generated guidance.') && (
+                    <div className="mt-2 flex flex-wrap items-center gap-3">
+                      <Button size="sm" variant="secondary" onClick={() => saveDraft(m.content)}>
+                        Download draft
+                      </Button>
+                      {journeyProjectId && (
+                        <Link
+                          className="text-sm font-medium text-blue-700 underline dark:text-blue-300"
+                          to={`/?project=${journeyProjectId}${activityId ? `&step=${activityId}` : ''}`}
+                          state={{
+                            journeyDraft: {
+                              projectId: journeyProjectId,
+                              activityId,
+                              content: m.content.split('\n\n---\n*AI-generated guidance.')[0]
+                            }
+                          }}
+                        >
+                          Review as Journey update
+                        </Link>
+                      )}
+                    </div>
+                  )}
+                </article>
+              </div>
+            );
+          })}
+
+          {unlinkedRuns.map((run) => (
+            <div key={run.id} className="flex flex-col gap-2">
+              <OperatorRunTrace
+                run={run}
+                streamingDelta={run.id === activeRun?.id ? streamingDelta : undefined}
+                onAbort={(runId) => abortRun.mutate(runId)}
+                isAborting={abortRun.isPending && abortRun.variables === run.id}
+              />
+              {run.status === 'awaiting_approval' && run.pendingApproval && (
+                <OperatorApprovalCard
+                  run={run}
+                  onApprove={(runId, reason) => approveRun.mutate({ runId, reason })}
+                  onDeny={(runId, reason) => denyRun.mutate({ runId, reason })}
+                  isApproving={approveRun.isPending && approveRun.variables?.runId === run.id}
+                  isDenying={denyRun.isPending && denyRun.variables?.runId === run.id}
+                  error={runActionError}
+                />
+              )}
+            </div>
+          ))}
+
+          {downloadError && (
+            <p role="alert" className="text-sm text-rose-700">
+              {downloadError}
+            </p>
+          )}
+
+          {selected.data?.actions.map((a) =>
+            a.kind === 'workspace_batch' ? (
+              <section key={a.id} className="rounded-xl border border-blue-200 bg-white p-4 text-sm dark:border-blue-800 dark:bg-zinc-900">
+                <h2 className="font-semibold">{a.result?.label ?? (a.status === 'cancelled' ? 'Changes cancelled' : 'Review workspace changes')}</h2>
+                <ul className="mt-2 list-disc space-y-1 break-words pl-5">
+                  {a.payload.changes?.map((change, index) => (
+                    <li key={index}>{change}</li>
+                  ))}
+                </ul>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {a.status === 'pending' && (
+                    <>
+                      <Button size="sm" disabled={action.isPending} onClick={() => action.mutate({ actionId: a.id, kind: 'confirm' })}>
+                        Apply changes
+                      </Button>
+                      <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => action.mutate({ actionId: a.id, kind: 'cancel' })}>
+                        Cancel
+                      </Button>
+                    </>
+                  )}
+                  {a.result && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={action.isPending}
+                        onClick={() => action.mutate({ actionId: a.id, kind: a.result?.applied ? 'undo' : 'redo' })}
+                      >
+                        {a.result.applied ? 'Undo batch' : 'Redo batch'}
+                      </Button>
+                      <Link to={a.result.url} className="self-center font-medium text-blue-700 underline dark:text-blue-300">
+                        View workspace
+                      </Link>
+                    </>
+                  )}
+                </div>
+              </section>
+            ) : (
+              <div key={a.id} className="max-w-3xl rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-800 dark:bg-amber-950">
+                <p className="font-semibold">
+                  {a.kind === 'create_project'
+                    ? 'Create project'
+                    : a.kind === 'create_issue'
+                      ? 'Create task'
+                      : a.kind === 'update_issue_status'
+                        ? 'Change task status'
+                        : 'Change task priority'}{' '}
+                  · {a.status}
+                </p>
+                <p className="mt-1">
+                  {a.kind === 'create_project'
+                    ? `${a.payload.name} · Key: ${a.payload.key}`
+                    : a.kind === 'create_issue'
+                      ? `${a.payload.summary} · ${a.payload.projectName}`
+                      : `${a.payload.issueKey} · ${a.payload.summary} · ${a.kind === 'update_issue_status' ? a.payload.previousStatus : a.payload.previousPriority} → ${a.kind === 'update_issue_status' ? a.payload.nextStatus : a.payload.nextPriority}`}
+                </p>
+                {a.status === 'pending' && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button size="sm" disabled={action.isPending} onClick={() => action.mutate({ actionId: a.id, kind: 'confirm' })}>
+                      {a.kind === 'update_issue_status' || a.kind === 'update_issue_priority' ? 'Confirm change' : 'Confirm and create'}
+                    </Button>
+                    <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => action.mutate({ actionId: a.id, kind: 'cancel' })}>
+                      Cancel
+                    </Button>
+                  </div>
+                )}
+                {a.result && (
+                  <Link to={a.result.url} className="mt-2 inline-block font-semibold text-blue-700 underline dark:text-blue-400">
+                    {a.result.label}
+                  </Link>
+                )}
+              </div>
+            )
+          )}
+
+          {send.isPending && (
+            <>
+              {send.variables && selected.data?.messages.at(-1)?.content !== send.variables && (
+                <p className="max-w-[90%] self-end whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-blue-100 px-4 py-3 text-sm text-blue-950 dark:bg-blue-900 dark:text-blue-50">
+                  {send.variables}
+                </p>
+              )}
+              <p role="status" className="self-start rounded-full bg-white px-3 py-1 text-sm text-zinc-500 dark:bg-zinc-900">
+                Assistant is replying…
+              </p>
+            </>
+          )}
+
+          {error && (
+            <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+              {error}
+            </p>
+          )}
+        </div>
+
+        {currentActiveRun && (
+          <div
+            role="status"
+            className={cx(
+              'flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-xs',
+              currentActiveRun.status === 'awaiting_approval'
+                ? 'border-amber-200 bg-amber-50/80 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200'
+                : 'border-blue-200 bg-blue-50/80 text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200'
+            )}
+          >
+            <div className="flex items-center gap-2">
+              {currentActiveRun.status === 'awaiting_approval' ? (
+                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              ) : (
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-blue-600 dark:text-blue-400" aria-hidden="true" />
+              )}
+              <span className="font-medium">
+                {currentActiveRun.status === 'awaiting_approval'
+                  ? `Paused at Step ${currentActiveRun.stepCount} / ${currentActiveRun.maxSteps} · Waiting for approval on ${currentActiveRun.pendingApproval?.toolName ?? 'tool call'}`
+                  : `Operator running · Step ${currentActiveRun.stepCount} / ${currentActiveRun.maxSteps}`}
+              </span>
+            </div>
+            <Button
+              size="sm"
+              variant="danger"
+              loading={abortRun.isPending && abortRun.variables === currentActiveRun.id}
+              icon={<Square className="h-3 w-3 fill-current" aria-hidden="true" />}
+              onClick={() => abortRun.mutate(currentActiveRun.id)}
+            >
+              Stop Run
+            </Button>
+          </div>
+        )}
+
+        <form onSubmit={submit} className="border-t border-zinc-200 p-3 sm:p-4 dark:border-zinc-800">
+          <div className="flex items-end gap-2">
+            <label htmlFor="assistant-message" className="sr-only">
+              Message AI Assistant
+            </label>
+            <Textarea
+              ref={composer}
+              id="assistant-message"
+              rows={1}
+              maxLength={200000}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={keyDown}
+              className="min-h-11 min-w-0 flex-1 rounded-xl"
+              placeholder={
+                activeMode === 'operator'
+                  ? 'Give the Server Operator a task…'
+                  : 'Type a message…'
+              }
+            />
+            <Button
+              type="submit"
+              className="min-h-11 shrink-0"
+              icon={<Send className="size-4" aria-hidden="true" />}
+              disabled={!draft.trim() || send.isPending || isRunBusy}
+            >
+              Send
+            </Button>
+          </div>
+          <p className="mt-2 text-xs leading-5 text-zinc-500">
+            Check replies before using them. Avoid sharing passwords or sensitive information.
+          </p>
+        </form>
+      </section>
+
+      {showOperatorPanel && operatorAvailable && (
+        <Modal
+          title={
+            <span className="flex items-center gap-2">
+              <Server className="h-4 w-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+              Server Environment &amp; Jobs
+            </span>
+          }
+          subtitle="Live host metrics, registered tools & MCP servers, active background jobs, and operator audit log"
+          size="lg"
+          onClose={() => setShowOperatorPanel(false)}
+          footer={
+            <div className="flex w-full items-center justify-between gap-2">
+              <Link
+                to="/admin/assistant"
+                className="text-xs font-semibold text-blue-700 hover:underline dark:text-blue-400"
+                onClick={() => setShowOperatorPanel(false)}
+              >
+                Open full Assistant Admin →
+              </Link>
+              <Button size="sm" onClick={() => setShowOperatorPanel(false)}>
+                Close
+              </Button>
+            </div>
+          }
+        >
+          <OperatorStatusPanel mode="drawer" />
+        </Modal>
+      )}
     </div>
-    <p className="mt-2 text-xs leading-5 text-zinc-500">Check replies before using them. Avoid sharing passwords or sensitive information.</p>
-   </form>
-  </section>
- </div>;
+  );
 }

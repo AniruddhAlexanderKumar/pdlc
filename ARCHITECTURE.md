@@ -43,7 +43,7 @@ In development, Vite proxies `/api` to `http://localhost:4000`. In production, t
 - **API client/hooks (`apps/web/src/api`):** `client.ts` maps network and HTTP errors to `ApiError`; `hooks.ts` contains query/mutation integration for application data.
 - **Routes (`apps/server/src/routes`):** Validate request bodies and parameters, check access, invoke database/service operations, and map results to API types. A repository/service boundary is used for common product/material read models, but some route modules (notably admin/auth) issue Kysely queries directly.
 - **Services (`apps/server/src/services`):** Shared read-model loading, sample data, analytics, insight rules, and XP/health calculations. `routes/util.ts` provides mutation orchestration and XP ledger support.
-- **Shared domain (`packages/shared/src`):** Framework-independent lifecycle model, answer validation, derived costs/insights/dashboard settings, and API-facing types.
+- **Shared domain (`packages/shared/src`):** Framework-independent lifecycle model, answer validation, derived costs/insights/dashboard settings, assistant operator contracts (`assistant-operator.ts`), and API-facing types.
 - **Database (`apps/server/src/db`):** Kysely table types and append-only migration files. PostgreSQL is the supported database.
 
 The current architecture has useful shared services but does not uniformly enforce a dedicated repository layer for every query. Jira-inspired entities should be introduced through additive migrations and explicit tenant-scoped service boundaries rather than extending unrelated route queries ad hoc.
@@ -113,3 +113,22 @@ Design Studio also stores built-in 3D models in the existing design documents an
 New adaptive Journey previews use validated variable-length graphs in `packages/shared/src/adaptiveJourney*.ts`. The saved-plan transaction, project lock, evidence checks and review rules continue to govern new and existing Journeys. See [Journey](JOURNEY_FIRST.md).
 
 The Assistant translates explicit chat instructions into bounded actions using the workspace action registry in `apps/server/src/services/assistant-workspace.ts`. Preview, execution and undo/redo share field validation and scope checks. A selected project is locked during each transaction. Batch payloads retain before and after values and results record apply, undo and redo events.
+
+## Assistant & Autonomous Server Operator architecture
+
+Migration `045_assistant_operator` extends `assistant_conversations` (`mode`, `operator_policy`) and `assistant_messages` (`run_id`) and adds two persistence tables:
+
+- `assistant_runs`: persists each multi-step assistant run (`mode`, `policy`, `status`, `step_count`, `max_steps`, `model_messages_json`, `pending_approval_json`, `environment_snapshot_json`, `summary`, `error`).
+- `assistant_tool_calls`: records every tool invocation (`step_index`, `tool_call_id`, `tool_name`, `category`, `risk_level`, redacted `arguments_json`, `status`, redacted `result_json`, `error_text`, `backup_path`, `duration_ms`).
+
+Key modules across shared, server, and web workspaces:
+
+- **Shared contracts (`packages/shared/src/assistant-operator.ts`, re-exported from `packages/shared/src/index.ts`):** Defines `ASSISTANT_MODES` (`workspace`, `operator`), `OPERATOR_POLICIES` (`autonomous`, `supervised`, `read_only`), `TOOL_RISK_LEVELS` (`read`, `write_reversible`, `destructive_or_external`), `TOOL_CATEGORIES`, `ASSISTANT_RUN_STATUSES`, `ASSISTANT_TOOL_CALL_STATUSES`, `ASSISTANT_STREAM_EVENT_TYPES`, and `AssistantRunRecord`, `AssistantToolCallRecord`, `AssistantStreamEvent`, `OperatorSystemSnapshot`, `BackgroundJobSummary`, and `OperatorCapabilitySummary`.
+- **Execution engine (`apps/server/src/services/assistant-runner.ts` & `assistant-ai.ts`):** `executeAssistantModelTurn` performs single-turn OpenAI-compatible inference with atomic token reserve/settle accounting and `AbortSignal` support; `createAssistantRunner` drives persistent multi-step runs (up to `OPERATOR_MAX_STEPS`), handles `awaiting_approval` pause/resume (`approveAssistantRun` with `SELECT ... FOR UPDATE`, `denyAssistantRun`, `abortAssistantRun`), and emits live `AssistantStreamEvent`s for SSE (`GET /api/assistant/runs/:runId/stream`).
+- **Operator services (`apps/server/src/services/operator/*`):**
+  - `registry.ts`: unifies `tools-workspace.ts` (`WORKSPACE_TOOL_SPECS`, also wrapped by `assistant-mcp.ts`), `tools-system.ts` (`SYSTEM_TOOL_SPECS`), and `mcp-client.ts` external MCP tools behind `getAvailableToolDefinitions`, `getOperatorCapabilities`, `inspectToolCall`, and `executeOperatorTool`.
+  - `safety.ts`: enforces `OPERATOR_ALLOWED_ROOTS` and symlink-safe path resolution (`resolveSafePath`), secret path blocking (`isSensitiveSecretPath`), pre-write backups in `.operator-backups` (`createBackupBeforeWrite`, `restoreBackup`), secret redaction (`redactText`, `redactSecrets`), and dynamic command/SQL risk classification (`classifyShellCommandRisk`, `classifySqlRisk`).
+  - `environment.ts`: captures host, git, PostgreSQL, CLI availability, and background job snapshots (`collectSystemSnapshot`, `formatSystemSnapshotForPrompt`).
+  - `process-manager.ts`: manages long-running background jobs with bounded, redacted log ring buffers and process-group cleanup (`startBackgroundJob`, `listBackgroundJobs`, `getBackgroundJobLogs`, `stopBackgroundJob`).
+  - `mcp-client.ts`: discovers and invokes external MCP tools over `stdio` or validated `http` (`https://` or localhost `http://`) transports configured in `OPERATOR_MCP_SERVERS`.
+- **Web UI (`apps/web/src/pages/Assistant.tsx`, `pages/admin/AssistantAdmin.tsx`, `components/assistant/*`):** Renders mode/policy controls and `Server & Jobs` drawer for system admins, streams live runs via `EventSource` with polling fallback, and embeds `OperatorRunTrace`, `OperatorApprovalCard`, and `OperatorStatusPanel`.

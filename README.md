@@ -6,7 +6,7 @@ Solution Velocity guides students, founders and teams from a product idea to lau
 2. **Follow the next step.** Open a milestone to see what to do, why it matters and what to save. Attach work, ask for review and see the difference between Journey completion and readiness checks.
 3. **Review changes as you learn.** Preview the impact of a revised requirement, budget or other change. Approved updates add a follow-up step and keep the earlier work in project history.
 
-Design Studio saves editable diagrams and 3D models with revision history and links them to the relevant step. AI Assistant can explain a step or help draft work for review. The product tools also include question decks, a bill of materials, supplier quotes and costing. See the [Journey guide](JOURNEY_FIRST.md).
+Design Studio saves editable diagrams and 3D models with revision history and links them to the relevant step. AI Assistant can explain a step, query or update workspace PDLC records, or help draft work for review; system administrators (`users.is_admin`) can also switch conversations to **Autonomous Server Operator** mode (`autonomous`, `supervised`, or `read_only`) with live SSE run traces, approval pauses, and an admin operator console at `/admin/assistant`. The product tools also include question decks, a bill of materials, supplier quotes and costing. See the [Journey guide](JOURNEY_FIRST.md) and [AI Assistant guide](AI_ASSISTANT.md).
 
 ---
 
@@ -193,6 +193,12 @@ npm run migrate
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | Local model defaults | Optional OpenAI-compatible Journey preview guidance and other model features. The preview uses built-in templates when the provider is unavailable. |
 | `INSIGHTS_PROVIDER`   | `rules`                 | Set to `ai` to enable optional model-written explanations for proposed Journey changes. |
 | `ASSISTANT_AI_ENABLED` | Disabled                | Turn on AI Assistant generation with a configured provider. Saved Journey summaries work with generation disabled. See [AI Assistant setup](AI_ASSISTANT.md). |
+| `ASSISTANT_OPERATOR_ENABLED` | `true`            | Enables Autonomous Server Operator mode for `users.is_admin` accounts. See [AI Assistant setup](AI_ASSISTANT.md). |
+| `OPERATOR_PROJECT_ROOT` | `process.cwd()`        | Base working directory and `.operator-backups` root for operator tools.     |
+| `OPERATOR_ALLOWED_ROOTS` | Project root + tmp    | Comma-separated filesystem roots allowed for operator tools, or `'*'`.      |
+| `OPERATOR_MAX_STEPS`  | `25`                     | Maximum autonomous steps per operator run (`1`–`50`).                       |
+| `OPERATOR_COMMAND_TIMEOUT_MS` | `60000`          | Default timeout in ms for operator shell commands (`1000`–`300000`).        |
+| `OPERATOR_MCP_SERVERS` | `''`                    | Optional JSON array of external MCP server definitions (`stdio` or `http`). |
 
 ### Operations
 
