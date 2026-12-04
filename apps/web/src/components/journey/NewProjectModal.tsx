@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
+import { Sparkles } from 'lucide-react';
 import {
   ADAPTIVE_CATEGORIES,
   ADAPTIVE_CATEGORY_LABELS,
@@ -9,6 +10,7 @@ import {
   type AdaptiveJourneyProposal,
   type AdaptiveLifecycle,
   type AdaptiveProfile,
+  type JourneyIntakeReply,
   type Project
 } from '@sv/shared';
 import { ApiError, get, post } from '../../api/client';
@@ -52,8 +54,11 @@ export function NewProjectModal({
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const contextHeading = useRef<HTMLParagraphElement>(null);
   const ideaInput = useRef<HTMLTextAreaElement>(null);
+  const replyInput = useRef<HTMLTextAreaElement>(null);
+  const assistantMessage = useRef<HTMLParagraphElement>(null);
   const [step, setStep] = useState<Step>('idea');
   const [idea, setIdea] = useState('');
+  const [answer, setAnswer] = useState('');
   const [context, setContext] = useState<ProfileContext>({});
   const [categoryEdited, setCategoryEdited] = useState(false);
   const [name, setName] = useState('');
@@ -77,15 +82,17 @@ export function NewProjectModal({
   const key = customKey ?? suggestKey(name, existing.data ?? []);
   const validKey = /^[A-Z][A-Z0-9]{1,9}$/.test(key);
 
+  const intake = useMutation({
+    mutationFn: (profile: AdaptiveProfile) => post<JourneyIntakeReply>('/projects/journey-intake', profile)
+  });
+  const reply = intake.data;
+  const followUp = reply?.followUp;
+  const answerLimit = followUp?.topic === 'budget' ? 120 : 400;
+
   const preview = useMutation({
     mutationFn: ({ profile }: PreviewRequest) => post<AdaptiveJourneyProposal>('/projects/journey-preview', {
       ...profile,
-      idea: idea.trim(),
-      audience: profile.audience?.trim() || undefined,
-      objective: profile.objective?.trim() || undefined,
-      experience: profile.experience?.trim() || undefined,
-      resources: profile.resources?.trim() || undefined,
-      budget: profile.budget?.trim() || undefined
+      idea: idea.trim()
     }),
     onSuccess: (draft, { keepName }) => {
       setProposal(draft);
@@ -115,32 +122,56 @@ export function NewProjectModal({
     }
   });
 
-  const busy = preview.isPending || create.isPending;
+  const busy = intake.isPending || preview.isPending || create.isPending;
   const close = useCallback(() => {
     if (!busy) onClose();
   }, [busy, onClose]);
 
   useEffect(() => {
-    if (step === 'idea') ideaInput.current?.focus();
+    if (step === 'idea') {
+      if (followUp) replyInput.current?.focus();
+      else if (reply) assistantMessage.current?.focus();
+      else ideaInput.current?.focus();
+    }
     if (step === 'context') contextHeading.current?.focus();
     if (step === 'review') reviewHeading.current?.focus();
-  }, [step, questionIndex]);
+  }, [step, questionIndex, reply, followUp]);
 
   function updateContext<K extends keyof ProfileContext>(field: K, value: ProfileContext[K]) {
     setContext((previous) => ({ ...previous, [field]: value }));
+  }
+
+  function currentProfile(includeAnswer = true): ProfileContext {
+    const profile = { ...context, category: categoryEdited ? context.category : inferAdaptiveCategory(idea) };
+    for (const field of ['audience', 'objective', 'experience', 'resources', 'budget'] as const) {
+      profile[field] = profile[field]?.trim() || undefined;
+    }
+    const { teamSize } = profile;
+    if (teamSize !== undefined && (!Number.isInteger(teamSize) || teamSize < 1 || teamSize > 500)) {
+      profile.teamSize = undefined;
+    }
+    if (includeAnswer && followUp && answer.trim() && !profile[followUp.topic]) {
+      profile[followUp.topic] = answer.trim();
+    }
+    return profile;
+  }
+
+  function showPlan(includeAnswer = true) {
+    if (intake.isError) intake.reset();
+    preview.mutate({ profile: currentProfile(includeAnswer) });
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     if (step === 'idea' && idea.trim()) {
-      const profile = { ...context, category: categoryEdited ? context.category : inferAdaptiveCategory(idea) };
-      setContext(profile);
-      preview.mutate({ profile });
+      if (reply) showPlan();
+      else {
+        preview.reset();
+        intake.mutate({ ...currentProfile(), idea: idea.trim() });
+      }
     }
-    if (step === 'context') preview.mutate({
-      profile: { ...context, teamSize: context.teamSize && Number.isInteger(context.teamSize) && context.teamSize >= 1 && context.teamSize <= 500 ? context.teamSize : undefined }
-    });
+    if (step === 'context') showPlan();
     if (step === 'review' && proposal && name.trim() && validKey && !proposalUnavailable) create.mutate(proposal.proposalId);
   }
 
@@ -152,9 +183,9 @@ export function NewProjectModal({
   }
 
   const proposalUnavailable = create.error instanceof ApiError && create.error.code === 'journey_proposal_unavailable';
-  const error = preview.error ?? create.error;
+  const error = preview.error ?? create.error ?? intake.error;
   const canSubmit = step === 'idea' ? Boolean(idea.trim()) : step === 'review' ? Boolean(name.trim() && validKey && !proposalUnavailable) : true;
-  const label = step === 'review' ? 'Create project' : 'See my plan';
+  const label = step === 'review' ? 'Create project' : step === 'idea' && !reply ? 'Send idea' : 'See my plan';
 
   return (
     <Modal
@@ -166,32 +197,87 @@ export function NewProjectModal({
             {step === 'idea' ? 'Cancel' : 'Back'}
           </Button>
           {proposalUnavailable
-            ? <Button onClick={() => preview.mutate({ keepName: true, profile: context }, { onSuccess: () => create.reset() })} loading={preview.isPending}>Refresh proposal</Button>
+            ? <Button onClick={() => {
+              if (preview.variables) preview.mutate({ ...preview.variables, keepName: true }, { onSuccess: () => create.reset() });
+            }} loading={preview.isPending}>Refresh proposal</Button>
             : <Button type="submit" form={formId} loading={busy} disabled={!canSubmit}>{label}</Button>}
         </>
       }
     >
-      {preview.isPending && <p role="status" className="mb-3 text-sm text-blue-700 dark:text-blue-300">Reading your idea and preparing your plan…</p>}
+      {(intake.isPending || preview.isPending) && <p role="status" className="mb-3 text-sm text-blue-700 dark:text-blue-300">
+        {intake.isPending ? 'Reading your idea…' : 'Preparing your plan…'}
+      </p>}
       <form id={formId} onSubmit={submit} className="space-y-4" aria-busy={busy}>
         {step === 'idea' && (
           <>
-          <p className="text-sm text-zinc-600 dark:text-zinc-300">A sentence is enough to start. Journey uses your idea and any details you share to suggest what to do next.</p>
-          <Textarea
-            ref={ideaInput}
-            disabled={busy}
-            aria-label={titles.idea}
-            maxLength={2000}
-            rows={4}
-            value={idea}
-            onChange={(event) => setIdea(event.target.value)}
-            placeholder="For example, I’m building a reading light for students who share a room."
-          />
-          <Button variant="ghost" size="sm" disabled={busy || !idea.trim()} onClick={() => {
-            preview.reset();
-            if (!categoryEdited) updateContext('category', inferAdaptiveCategory(idea));
-            setQuestionIndex(0);
-            setStep('context');
-          }}>Add project details</Button>
+            <div className="mr-6 rounded-2xl rounded-tl-sm bg-slate-100 px-4 py-3 text-sm dark:bg-zinc-800">
+              <p className="mb-1 flex items-center gap-2 font-semibold">
+                <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-300" aria-hidden="true" /> Journey guide
+              </p>
+              <p>Tell me what you’d like to build. A sentence is enough to start.</p>
+            </div>
+            {reply ? (
+              <>
+                <div className="ml-6 rounded-2xl rounded-tr-sm bg-blue-50 px-4 py-3 text-sm dark:bg-blue-950/50">
+                  <p className="mb-1 font-semibold">You</p>
+                  <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{idea.trim()}</p>
+                </div>
+                <div className="mr-6 space-y-1 rounded-2xl rounded-tl-sm bg-slate-100 px-4 py-3 text-sm dark:bg-zinc-800">
+                  <p className="flex items-center gap-2 font-semibold">
+                    <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-300" aria-hidden="true" /> Journey guide
+                  </p>
+                  <p ref={assistantMessage} tabIndex={-1} id={`${formId}-understanding`} className="[overflow-wrap:anywhere]">
+                    {reply.understanding ?? (followUp ? 'One more detail can help shape your plan.' : 'We can put together a plan from what you shared.')}
+                  </p>
+                  {followUp && <p id={`${formId}-follow-up`} className="font-medium">{followUp.question}</p>}
+                </div>
+                {followUp && <Textarea
+                  ref={replyInput}
+                  disabled={busy}
+                  aria-labelledby={`${formId}-follow-up`}
+                  aria-describedby={`${formId}-understanding`}
+                  maxLength={answerLimit}
+                  rows={2}
+                  value={answer}
+                  onChange={event => setAnswer(event.target.value)}
+                  placeholder="Type your answer"
+                />}
+              </>
+            ) : (
+              <Textarea
+                ref={ideaInput}
+                disabled={busy}
+                aria-label={titles.idea}
+                maxLength={2000}
+                rows={3}
+                value={idea}
+                onChange={event => setIdea(event.target.value)}
+                placeholder="For example, I’m building a reading light for students who share a room."
+              />
+            )}
+            <div className="flex flex-wrap gap-1">
+              {reply ? (
+                <>
+                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => {
+                    intake.reset();
+                    preview.reset();
+                    setAnswer('');
+                  }}>Edit idea</Button>
+                  {followUp && <Button variant="ghost" size="sm" disabled={busy} onClick={() => {
+                    setAnswer('');
+                    showPlan(false);
+                  }}>Skip question</Button>}
+                </>
+              ) : <Button variant="ghost" size="sm" disabled={busy || !idea.trim()} onClick={() => showPlan()}>See my plan</Button>}
+              <Button variant="ghost" size="sm" disabled={busy || !idea.trim()} onClick={() => {
+                preview.reset();
+                intake.reset();
+                setContext(currentProfile());
+                setAnswer('');
+                setQuestionIndex(0);
+                setStep('context');
+              }}>Add project details</Button>
+            </div>
           </>
         )}
 
@@ -231,7 +317,14 @@ export function NewProjectModal({
             <Field label="Project name" htmlFor={`${formId}-name`}>
               <Input id={`${formId}-name`} required maxLength={120} value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
             </Field>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => { create.reset(); preview.reset(); setStep('context'); }}>Adjust the plan</Button>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => {
+              setContext(preview.variables?.profile ?? currentProfile());
+              intake.reset();
+              setAnswer('');
+              create.reset();
+              preview.reset();
+              setStep('context');
+            }}>Adjust the plan</Button>
             <details className="text-sm text-zinc-600 dark:text-zinc-300">
               <summary className="w-fit cursor-pointer">Project short code · {key || 'Choose a code'}</summary>
               <div className="mt-2">

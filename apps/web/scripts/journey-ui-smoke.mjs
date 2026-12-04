@@ -97,10 +97,19 @@ try {
   const onboarding = page.getByRole('dialog');
   await onboarding.getByLabel('What are you trying to build?').fill('A standalone reading lamp for students sharing a room.');
   assert.equal(await onboarding.locator('input, textarea, select').count(), 1);
+  await onboarding.getByRole('button', { name: 'Send idea', exact: true }).click();
+  await onboarding.getByText('A standalone reading lamp for students sharing a room.', { exact: true }).waitFor();
+  await onboarding.getByRole('textbox', { name: 'What would a successful first version do?' }).fill('Light one desk without disturbing a roommate');
   await onboarding.getByRole('button', { name: 'Add project details', exact: true }).click();
   for (let i = 0; i < 3; i++) await onboarding.getByRole('button', { name: 'Next optional question' }).click();
   await onboarding.getByLabel('What is your estimated budget?').fill('₹3,000');
-  await onboarding.getByRole('button', { name: 'See my plan' }).click();
+  const [lampPreview] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/api/projects/journey-preview')),
+    onboarding.getByRole('button', { name: 'See my plan' }).click()
+  ]);
+  const lampPlan = (await lampPreview.json()).plan;
+  assert.equal(lampPlan.profile.objective, 'Light one desk without disturbing a roommate');
+  assert.equal(lampPlan.profile.budget, '₹3,000');
   await onboarding.getByRole('heading', { name: 'Review your plan' }).waitFor();
   const physicalStages = await onboarding.getByRole('list', { name: 'Proposed stages' }).locator(':scope > li > details > summary').allTextContents();
   assert.ok(physicalStages.length < 9);

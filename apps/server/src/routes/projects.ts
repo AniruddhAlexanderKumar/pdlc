@@ -16,7 +16,7 @@ import { param } from './util.js';
 import { projectInput, issueInput } from '../lib/record-validation.js';
 import { assertCanDoJourneyWork, lockJourneyProject } from '../services/journey-progression.js';
 import { ensureProjectJourney } from '../services/journey-first.js';
-import { activateAdaptiveJourney, consumeAdaptiveJourneyProposal, proposeAdaptiveJourney } from '../services/adaptive-journey.js';
+import { activateAdaptiveJourney, consumeAdaptiveJourneyProposal, proposeAdaptiveJourney, startJourneyConversation } from '../services/adaptive-journey.js';
 
 export const projectsRouter = Router();
 
@@ -155,6 +155,17 @@ projectsRouter.get(
       updatedAt: row.updated_at.toISOString()
     }));
     res.json(projects);
+  })
+);
+
+projectsRouter.post(
+  '/journey-intake',
+  requireRole('owner', 'admin'),
+  previewLimiter,
+  route(async (req, res) => {
+    const profile = parse(adaptiveProfileSchema, req.body);
+    res.set('Cache-Control', 'no-store');
+    res.json(await startJourneyConversation(auth(req), profile));
   })
 );
 

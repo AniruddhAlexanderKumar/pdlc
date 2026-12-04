@@ -10,11 +10,11 @@
 
 ## Start a project
 
-Choose **New project**, describe what you’re building and select **Preview my Journey**. Open **Add project details** when you already know the category, audience, budget or how far along you are. Review the proposed stage names and work, edit the project name if needed and select **Approve and create project**.
+Choose **New project**, describe what you’re building and select **Send idea**. The Journey guide reflects what it understood and may ask one question whose answer could change the plan. Reply and select **See my plan**, or use **Skip question** to continue with the original idea. **Add project details** lets you specify the category, budget or development stage. Review the proposed work, edit the name if needed and select **Create project**.
 
 The generator composes a variable-length dependency graph. It can combine design and first build, start from work already underway, branch into independent budget and ownership checks, or end in a research handover. Marketplaces, clothing, community programmes, food services, computational studies and robotics have different activities and kinds of evidence. Unfamiliar ideas get a general route based on the clues available. Regulated or safety-sensitive routes add professional review checkpoints. High-risk physical projects use a concept and review route, and a workspace approval records an internal decision.
 
-Onboarding starts with one description. Follow-up questions are optional, appear one at a time, and can be left blank. Explicit answers take precedence over cues about the audience, budget, team size, experience and progress extracted from the description. Budget thresholds select a planning exercise and do not estimate project costs. Users can adjust the guidance shown on each step. When available, AI reads the idea and optional answers, suggests examples for existing steps, and adds up to three idea-specific research or decision checks after the relevant work. The preview identifies AI-assisted plans. Checks remain optional and cannot be prerequisites for required work. Server rules keep existing evidence, dependencies and approvals. If AI is unavailable or returns an invalid plan, onboarding uses the built-in planning rules. Professional-review plans also use those rules.
+The guide’s reply helps clarify the audience, objective, resources or budget. Journey considers the answer alongside the original idea when it drafts the plan. Explicit answers take precedence over cues extracted from the description. Budget thresholds select a planning exercise. Users can adjust the guidance shown on each step. When available, AI suggests examples for existing steps and adds up to three idea-specific research or decision checks after the relevant work. The preview identifies AI-assisted plans. Checks remain optional and required work keeps its existing evidence, dependencies and approvals. The guide and plan use built-in rules if AI is unavailable or returns invalid output. Professional-review plans also use those rules.
 
 The API stores each preview for 24 hours under its originating user and workspace. Creating the project consumes that preview and inserts the project, stages, activities and dependencies in one transaction. Existing projects retain their Journey and saved work. Existing clients can still create projects with the earlier templates.
 
@@ -44,6 +44,7 @@ Share a Journey step with `/?project=<id>&step=<id>`, open step-specific AI help
 
 | Operation | Endpoint |
 |---|---|
+| Review an idea and suggest a question | `POST /api/projects/journey-intake` |
 | Preview a plan | `POST /api/projects/journey-preview` |
 | Activate the approved preview | `POST /api/projects` with `proposalId` |
 | Read a project Journey and its summary | `GET /api/journeys/projects/:projectId` |

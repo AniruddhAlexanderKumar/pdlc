@@ -46,6 +46,15 @@ export const adaptiveProfileSchema = z.object({
 
 export type AdaptiveProfile = z.infer<typeof adaptiveProfileSchema>;
 
+export const JOURNEY_INTAKE_TOPICS = ['audience', 'objective', 'resources', 'budget'] as const;
+export type JourneyIntakeTopic = typeof JOURNEY_INTAKE_TOPICS[number];
+
+export interface JourneyIntakeReply {
+  source: 'ai' | 'rules';
+  understanding?: string;
+  followUp: { topic: JourneyIntakeTopic; question: string } | null;
+}
+
 export const adaptiveCompletionPolicySchema = z.object({
   evidence: z.enum(['note', 'research', 'file', 'requirement', 'budget', 'design', 'prototype', 'test', 'decision']),
   reviewRequired: z.boolean(),

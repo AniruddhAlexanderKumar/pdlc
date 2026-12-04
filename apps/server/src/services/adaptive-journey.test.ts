@@ -5,7 +5,7 @@ process.env.NODE_ENV = 'test';
 process.env.DATABASE_URL = 'postgres://test:test@127.0.0.1:1/disposable';
 process.env.AI_BASE_URL = 'http://127.0.0.1:1/v1';
 
-const { draftAdaptiveJourney } = await import('./adaptive-journey.js');
+const { draftAdaptiveJourney, reviewJourneyIdea } = await import('./adaptive-journey.js');
 const profile = { idea: 'An app for student volunteers', audience: 'Student volunteers' };
 
 function response(content: string): Response {
@@ -102,4 +102,42 @@ test('protected work and unknown, optional or fabricated prerequisites cannot en
     }));
     assert.equal(result.source, 'template');
   }
+});
+
+test('the setup guide reads the idea and asks one relevant question about a missing detail', async () => {
+  const understanding = 'You want to make it easier for students to sign up for volunteer shifts.';
+  const followUp = { topic: 'objective', question: 'What should students be able to do after finding a shift?' };
+  const complete = async (messages: { content: string }[]) => {
+    const supplied = JSON.parse(messages[1].content);
+    assert.equal(supplied.idea, profile.idea);
+    assert.equal(supplied.audience, profile.audience);
+    return JSON.stringify({ understanding, followUp });
+  };
+  assert.deepEqual(await reviewJourneyIdea(profile, complete), { source: 'ai', understanding, followUp });
+  assert.deepEqual(await reviewJourneyIdea({ ...profile, objective: 'Sign up for a shift' }, complete), {
+    source: 'ai', understanding, followUp: null
+  });
+  assert.deepEqual(await reviewJourneyIdea(profile, async () => JSON.stringify({ understanding, followUp: null })), {
+    source: 'ai', understanding, followUp: null
+  });
+});
+
+test('the setup guide uses a built-in question for unavailable or invalid AI', async () => {
+  const fallback = await reviewJourneyIdea(profile);
+  assert.equal(fallback.source, 'rules');
+  assert.equal(fallback.followUp?.topic, 'objective');
+  for (const followUp of [
+    { topic: 'objective', question: 'What do they need? When do they need it?' },
+    { topic: 'email', question: 'What is your email address?' }
+  ]) {
+    assert.deepEqual(await reviewJourneyIdea(profile, async () => JSON.stringify({
+      understanding: 'You are planning a volunteer app.', followUp
+    })), fallback);
+  }
+  assert.deepEqual(await reviewJourneyIdea(profile, async () => { throw new Error('Provider unavailable'); }), fallback);
+  const complete = test.mock.fn(async () => '{}');
+  assert.deepEqual(await reviewJourneyIdea({ idea: 'A regulated medical monitoring concept' }, complete), {
+    source: 'rules', followUp: null
+  });
+  assert.equal(complete.mock.callCount(), 0);
 });
