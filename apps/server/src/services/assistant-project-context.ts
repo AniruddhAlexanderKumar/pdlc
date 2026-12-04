@@ -69,6 +69,7 @@ async function readAssistantProjectContext(executor: Db, workspaceId: string, pr
     kind: activity.kind,
     status: activity.state ?? activity.status,
     description: activity.description.slice(0, 800),
+    completion: activity.completionPolicy ?? null,
     waitingOn: activity.waitingOn.map(item => item.title),
     designs: activity.artifacts.slice(0, 5).map(({ title, type }) => ({ title, type })),
     blocker: activity.blockedReason || null,

@@ -21,7 +21,7 @@ type Step = 'idea' | 'context' | 'review';
 type ProfileContext = Omit<AdaptiveProfile, 'idea'>;
 type PreviewRequest = { keepName?: boolean; profile: ProfileContext };
 const titles: Record<Step, string> = {
-  idea: 'What are you building?',
+  idea: 'What are you trying to build?',
   context: 'Tell us a little about your project',
   review: 'Review your plan'
 };
@@ -58,7 +58,19 @@ export function NewProjectModal({
   const [categoryEdited, setCategoryEdited] = useState(false);
   const [name, setName] = useState('');
   const [customKey, setCustomKey] = useState<string | null>(null);
-  const [showDetails, setShowDetails] = useState(false);
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const questions = [
+    { key: 'stage', label: 'How far along are you?' },
+    { key: 'audience', label: 'Who will use it?' },
+    { key: 'objective', label: 'What do you want to achieve?' },
+    { key: 'budget', label: 'What is your estimated budget?' },
+    { key: 'resources', label: 'What resources can you use?' },
+    { key: 'teamSize', label: 'How many people are working on it?' },
+    { key: 'guidance', label: 'How much guidance would you like?' },
+    { key: 'experience', label: 'What experience do you have with this kind of project?' },
+    { key: 'category', label: 'What kind of product is it?' }
+  ] as const;
+  const question = questions[questionIndex];
   const [proposal, setProposal] = useState<AdaptiveJourneyProposal | null>(null);
 
   const existing = useQuery({ queryKey: ['projects'], queryFn: () => get<Project[]>('/projects') });
@@ -112,7 +124,7 @@ export function NewProjectModal({
     if (step === 'idea') ideaInput.current?.focus();
     if (step === 'context') contextHeading.current?.focus();
     if (step === 'review') reviewHeading.current?.focus();
-  }, [step]);
+  }, [step, questionIndex]);
 
   function updateContext<K extends keyof ProfileContext>(field: K, value: ProfileContext[K]) {
     setContext((previous) => ({ ...previous, [field]: value }));
@@ -126,14 +138,17 @@ export function NewProjectModal({
       setContext(profile);
       preview.mutate({ profile });
     }
-    if (step === 'context') preview.mutate({ profile: context });
+    if (step === 'context') preview.mutate({
+      profile: { ...context, teamSize: context.teamSize && Number.isInteger(context.teamSize) && context.teamSize >= 1 && context.teamSize <= 500 ? context.teamSize : undefined }
+    });
     if (step === 'review' && proposal && name.trim() && validKey && !proposalUnavailable) create.mutate(proposal.proposalId);
   }
 
   function goBack() {
     create.reset();
     preview.reset();
-    setStep('idea');
+    if (step === 'context' && questionIndex > 0) setQuestionIndex(index => index - 1);
+    else setStep('idea');
   }
 
   const proposalUnavailable = create.error instanceof ApiError && create.error.code === 'journey_proposal_unavailable';
@@ -173,86 +188,38 @@ export function NewProjectModal({
           <Button variant="ghost" size="sm" disabled={busy || !idea.trim()} onClick={() => {
             preview.reset();
             if (!categoryEdited) updateContext('category', inferAdaptiveCategory(idea));
+            setQuestionIndex(0);
             setStep('context');
           }}>Add project details</Button>
           </>
         )}
 
         {step === 'context' && (
-          <>
+          <div key={question.key} className="space-y-4">
             <p ref={contextHeading} tabIndex={-1} className="text-sm text-zinc-600 dark:text-zinc-300">
-              Share what you know. You can leave any answer blank.
+              Answer what you know, or choose See my plan at any time.
             </p>
-            <Field label="What kind of product is it?" htmlFor={`${formId}-category`}>
-              <Select
-                id={`${formId}-category`}
-                value={context.category ?? ''}
-                disabled={busy}
-                onChange={(event) => {
-                  setCategoryEdited(true);
-                  const category = ADAPTIVE_CATEGORIES.find((option) => option === event.target.value);
-                  updateContext('category', category);
-                }}
-              >
+            <Field label={question.label} htmlFor={`${formId}-question`}>
+              {question.key === 'stage' ? <Select id={`${formId}-question`} value={context.stage ?? ''} disabled={busy}
+                onChange={event => updateContext('stage', ADAPTIVE_LIFECYCLE.find(option => option === event.target.value))}>
                 <option value="">I’m not sure</option>
-                {ADAPTIVE_CATEGORIES.map((option) => <option key={option} value={option}>{ADAPTIVE_CATEGORY_LABELS[option]}</option>)}
-              </Select>
-            </Field>
-            <Field label="Who will use it?" htmlFor={`${formId}-audience`}>
-              <Input
-                id={`${formId}-audience`}
-                maxLength={400}
-                value={context.audience ?? ''}
-                disabled={busy}
-                placeholder="For example, students sharing a room"
-                onChange={(event) => updateContext('audience', event.target.value)}
-              />
-            </Field>
-            <Field label="How far along are you?" htmlFor={`${formId}-stage`}>
-              <Select
-                id={`${formId}-stage`}
-                value={context.stage ?? ''}
-                disabled={busy}
-                onChange={(event) => updateContext('stage', ADAPTIVE_LIFECYCLE.find((option) => option === event.target.value))}
-              >
+                {ADAPTIVE_LIFECYCLE.map(option => <option key={option} value={option}>{developmentStages[option]}</option>)}
+              </Select> : question.key === 'guidance' ? <Select id={`${formId}-question`} value={context.guidance ?? ''} disabled={busy}
+                onChange={event => updateContext('guidance', event.target.value === 'guided' ? 'guided' : event.target.value === 'concise' ? 'concise' : undefined)}>
+                <option value="">I’m not sure</option><option value="guided">Walk me through it</option><option value="concise">Give me the essentials</option>
+              </Select> : question.key === 'category' ? <Select id={`${formId}-question`} value={context.category ?? ''} disabled={busy}
+                onChange={event => { setCategoryEdited(true); updateContext('category', ADAPTIVE_CATEGORIES.find(option => option === event.target.value)); }}>
                 <option value="">I’m not sure</option>
-                {ADAPTIVE_LIFECYCLE.map((option) => <option key={option} value={option}>{developmentStages[option]}</option>)}
-              </Select>
+                {ADAPTIVE_CATEGORIES.map(option => <option key={option} value={option}>{ADAPTIVE_CATEGORY_LABELS[option]}</option>)}
+              </Select> : question.key === 'teamSize' ? <Input id={`${formId}-question`} disabled={busy}
+                type="number" min={1} max={500} placeholder="Leave blank if you’re not sure" value={context.teamSize ?? ''}
+                onChange={event => updateContext('teamSize', event.target.value ? Number(event.target.value) : undefined)} />
+                : <Input id={`${formId}-question`} disabled={busy} maxLength={question.key === 'budget' ? 120 : 400} value={context[question.key] ?? ''}
+                  placeholder="Leave blank if you’re not sure" onChange={event => updateContext(question.key, event.target.value)} />}
             </Field>
-
-            <Button
-              variant="ghost"
-              size="sm"
-              className="-ml-3"
-              onClick={() => setShowDetails((previous) => !previous)}
-              disabled={busy}
-              aria-expanded={showDetails}
-              aria-controls={`${formId}-details`}
-            >
-              {showDetails ? 'Hide extra details' : 'Add goals, experience or resources'}
-            </Button>
-            {showDetails && (
-              <div id={`${formId}-details`} className="grid gap-4 sm:grid-cols-2">
-                {([
-                  { key: 'objective', label: 'What do you want to achieve?', placeholder: 'For example, create a working demo', maxLength: 400 },
-                  { key: 'experience', label: 'What have you built before?', placeholder: 'For example, this is my first project', maxLength: 400 },
-                  { key: 'resources', label: 'What resources can you use?', placeholder: 'For example, a school workshop', maxLength: 400 },
-                  { key: 'budget', label: 'What is your estimated budget?', placeholder: 'For example, ₹3,000 or $50', maxLength: 120 }
-                ] as const).map((field) => (
-                  <Field key={field.key} label={field.label} htmlFor={`${formId}-${field.key}`}>
-                    <Input
-                      id={`${formId}-${field.key}`}
-                      value={context[field.key] ?? ''}
-                      disabled={busy}
-                      maxLength={field.maxLength}
-                      placeholder={field.placeholder}
-                      onChange={(event) => updateContext(field.key, event.target.value)}
-                    />
-                  </Field>
-                ))}
-              </div>
-            )}
-          </>
+            {questionIndex < questions.length - 1 && <Button variant="secondary" size="sm" disabled={busy}
+              onClick={() => setQuestionIndex(index => index + 1)}>Next optional question</Button>}
+          </div>
         )}
 
         {step === 'review' && proposal && (
@@ -294,7 +261,7 @@ export function NewProjectModal({
                 </li>
               ))}
             </ol>
-            {proposal.source === 'ai' && <p className="text-xs text-zinc-500">AI drafted this plan. Review the stages before approving.</p>}
+            {proposal.source === 'ai' && <p className="text-xs text-zinc-500">AI helped tailor the plan. Review it before creating your project.</p>}
           </>
         )}
         {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error.message}</p>}

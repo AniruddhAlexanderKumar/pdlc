@@ -182,6 +182,10 @@ Separate recorded project information from your suggestions and assumptions. Fla
          step.description || 'Open the step for its instructions.',
          step.waitingOn.length ? `**Finish first:** ${step.waitingOn.join(', ')}` : '',
          step.blocker ? `**Blocker:** ${step.blocker}` : '',
+         ...(step.completion?.instructions.map((line, index) => `${index + 1}. ${line}`) ?? []),
+         step.completion ? `**To finish:** ${step.completion.criteria}` : '',
+         step.completion && /example/i.test(text) ? `**Example:** ${step.completion.example}` : '',
+         step.missingEvidence.length ? `**Still needed:** ${step.missingEvidence.join(', ')}` : '',
          'AI drafting is unavailable right now. You can keep working from the saved Journey step.'
        ].filter(Boolean).join('\n\n');
      } else if (activeJourney && c.project_id) {

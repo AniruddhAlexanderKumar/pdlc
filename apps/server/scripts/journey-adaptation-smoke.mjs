@@ -197,8 +197,10 @@ assert.equal(suggestion.suggestedActivity.title, 'Check the inventory update pro
 assert.ok(!(await owner('GET', adaptiveRoot, undefined, 200)).data.stages.flatMap(stage => stage.activities)
   .some(task => task.title === suggestion.suggestedActivity.title));
 const { data: applied } = await owner('POST', `${adaptiveRoot}/adaptations/${suggestion.id}/approve`, {}, 200);
-assert.ok((await owner('GET', adaptiveRoot, undefined, 200)).data.stages.flatMap(stage => stage.activities)
-  .some(task => task.id === applied.addedActivityId && task.title === suggestion.suggestedActivity.title));
+const changedWork = (await owner('GET', adaptiveRoot, undefined, 200)).data.stages.flatMap(stage => stage.activities);
+assert.ok(changedWork.some(task => task.id === applied.addedActivityId && task.title === suggestion.suggestedActivity.title));
+assert.equal(changedWork.find(task => task.id === designTask.id).status, 'completed');
+assert.ok(changedWork.some(task => task.waitingOn.some(dependency => dependency.id === applied.addedActivityId)));
 console.log('PASS one-step completion, retry, authorized brief, and approved custom follow-up');
 
 const { data: signoff } = await owner('POST', `${root}/activities`, {

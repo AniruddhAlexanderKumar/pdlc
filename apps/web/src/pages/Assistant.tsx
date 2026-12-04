@@ -184,6 +184,14 @@ function AssistantWorkspace(){
      <p>Hi! Ask me about your project or what to do next.</p>
      <button type="button" className="mt-2 rounded-full border border-blue-200 px-3 py-1 text-left font-medium text-blue-700 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-300 dark:hover:bg-blue-950"
       onClick={()=>send.mutate(suggestion)} disabled={send.isPending}>{suggestion}</button>
+     {activityId && <details className="mt-2 text-sm">
+       <summary className="cursor-pointer text-blue-700 dark:text-blue-300">More ways to get help with this step</summary>
+       <div className="mt-2 flex flex-wrap gap-2">
+         {['Show me an example', 'Review my saved work', 'Simplify this step', 'Suggest an alternative', 'I am stuck'].map(prompt =>
+           <button key={prompt} type="button" disabled={send.isPending} onClick={() => fillDraft(prompt)}
+             className="rounded-full border border-blue-200 px-3 py-1 text-blue-700 dark:border-blue-900 dark:text-blue-300">{prompt}</button>)}
+       </div>
+     </details>}
     </div>}
     {selected.isLoading&&id&&<Spinner label="Loading conversation"/>}{selected.isError&&<p role="alert" className="text-sm text-rose-700">Could not load this conversation.</p>}
     {selected.data?.messages.map(m=><article key={m.id} className={`min-w-0 max-w-[90%] sm:max-w-[82%] ${m.role==='user'?'self-end':'self-start'}`}><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">{m.role==='user'?'You':'Assistant'}</p><div className={`min-w-0 overflow-x-auto whitespace-pre-wrap break-words rounded-xl px-4 py-3 text-sm leading-6 ${m.role==='user'?'rounded-br-sm bg-blue-100 text-blue-950 dark:bg-blue-900 dark:text-blue-50':'rounded-bl-sm border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'}`}><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{a:({children})=><span>{children}</span>,img:()=>null,pre:({children})=><pre className="overflow-x-auto rounded bg-zinc-200 p-3 text-xs dark:bg-zinc-950">{children}</pre>,table:({children})=><table className="my-2 border-collapse text-left">{children}</table>,td:({children})=><td className="border px-2 py-1">{children}</td>,th:({children})=><th className="border px-2 py-1">{children}</th>}}>{m.content}</ReactMarkdown></div>{m.sources.length>0&&<div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs"><span className="text-zinc-500">Sources:</span>{m.sources.map((s,i)=><Link key={i} to={s.url} className="text-blue-700 underline dark:text-blue-400">{s.title}</Link>)}</div>}{m.role === 'assistant' && m.content.includes('*AI-generated guidance.') && <div className="mt-2 flex flex-wrap items-center gap-3">

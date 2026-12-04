@@ -38,7 +38,7 @@ try {
   await page.getByLabel('Confirm password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.getByRole('heading', { name: 'Finish signing up' }).waitFor();
-  assert.equal(await page.getByText('What are you building?', { exact: true }).count(), 0);
+  assert.equal(await page.getByText('What are you trying to build?', { exact: true }).count(), 0);
   await page.locator('summary').filter({ hasText: 'Customize workspace' }).click();
   await page.getByRole('radio', { name: /Personal workspace/ }).check();
   await page.getByRole('checkbox', { name: /I agree to the Terms of Service/ }).check();
@@ -75,6 +75,8 @@ try {
   await page.locator('summary').filter({ hasText: 'Get a quick overview' }).click();
   await page.locator('#overview').getByRole('link', { name: 'Design Studio', exact: true }).click();
   await page.getByRole('heading', { name: 'Make a diagram or simple 3D model' }).waitFor();
+  await page.waitForURL('**/help/make-and-share-a-design');
+  await page.locator('article ol > li').first().waitFor();
   assert.equal(await page.locator('article ol > li').count(), 5);
   await page.goto(base + '/help#walkthrough');
   await page.getByRole('button', { name: 'Restart walkthrough' }).click();
@@ -85,7 +87,7 @@ try {
   await page.goto(base);
   await page.getByRole('heading', { name: 'Start with your idea' }).waitFor();
   await page.getByRole('button', { name: 'Create a project', exact: true }).click();
-  await page.getByRole('dialog', { name: 'What are you building?' }).waitFor();
+  await page.getByRole('dialog', { name: 'What are you trying to build?' }).waitFor();
   const api = async (path, method = 'GET', data) => {
     const result = await page.request.fetch(base + '/api' + path, { method, data, headers: { origin: base } });
     assert(result.ok(), `${method} ${path} ${result.status()} ${await result.text()}`);
@@ -93,16 +95,15 @@ try {
   };
 
   const onboarding = page.getByRole('dialog');
-  await onboarding.getByLabel('What are you building?').fill('A standalone reading lamp for students sharing a room.');
+  await onboarding.getByLabel('What are you trying to build?').fill('A standalone reading lamp for students sharing a room.');
   assert.equal(await onboarding.locator('input, textarea, select').count(), 1);
   await onboarding.getByRole('button', { name: 'Add project details', exact: true }).click();
-  await onboarding.getByLabel('What kind of product is it?').selectOption('physical');
-  await onboarding.getByRole('button', { name: 'Add goals, experience or resources' }).click();
+  for (let i = 0; i < 3; i++) await onboarding.getByRole('button', { name: 'Next optional question' }).click();
   await onboarding.getByLabel('What is your estimated budget?').fill('₹3,000');
   await onboarding.getByRole('button', { name: 'See my plan' }).click();
   await onboarding.getByRole('heading', { name: 'Review your plan' }).waitFor();
   const physicalStages = await onboarding.getByRole('list', { name: 'Proposed stages' }).locator(':scope > li > details > summary').allTextContents();
-  assert.equal(physicalStages.length, 9);
+  assert.ok(physicalStages.length < 9);
   assert.equal((await api('/projects')).length, 0);
   await onboarding.getByLabel('Project name').fill('Adaptive lamp');
   await onboarding.getByRole('button', { name: 'Create project' }).click();
@@ -137,11 +138,11 @@ try {
 
   await page.setViewportSize({ width: 1280, height: 850 });
   await page.goto(base + '/projects?create=1');
-  await onboarding.getByLabel('What are you building?').fill('A web app for students to share reading lists.');
+  await onboarding.getByLabel('What are you trying to build?').fill('A web app for students to share reading lists.');
   await onboarding.getByRole('button', { name: 'See my plan' }).click();
   await onboarding.getByRole('heading', { name: 'Review your plan' }).waitFor();
   const softwareStages = await onboarding.getByRole('list', { name: 'Proposed stages' }).locator(':scope > li > details > summary').allTextContents();
-  assert.equal(softwareStages.length, 9);
+  assert.ok(softwareStages.length < 9);
   assert.notDeepEqual(softwareStages, physicalStages);
   assert.equal((await api('/projects')).length, 1, 'a preview must not create a project');
 

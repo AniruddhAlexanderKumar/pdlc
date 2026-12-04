@@ -257,7 +257,7 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
         </details>
       </div>
     </Card>
-    <JourneyAdaptation projectId={projectId} />
+    <JourneyAdaptation projectId={projectId} adaptive={adaptive} />
     <section aria-label="Development path" className="relative isolate space-y-8 before:absolute before:bottom-7 before:left-[1.3rem] before:top-6 before:-z-10 before:w-0.5 before:bg-blue-100 md:before:left-1/2 md:before:-translate-x-1/2 dark:before:bg-blue-950">
       {stages.map((stage) => {
         const active = stage.id === current?.id;
@@ -279,6 +279,7 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
               key={activity.id}
               projectId={projectId}
               activity={activity}
+              guidance={journey.data?.journey.adaptiveProfile?.guidance}
               alternate={index % 2 !== 0}
               selected={activity.id === openStep}
               recommended={activity.id === next?.id}
@@ -319,9 +320,10 @@ const pathStates = {
   skipped: { label: 'Skipped', icon: Minus, tone: 'border-zinc-200 bg-zinc-100 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400' }
 } as const;
 
-function PathStep({ projectId, activity, alternate, selected, recommended, locked, onSelect, onContinue }: {
+function PathStep({ projectId, activity, guidance, alternate, selected, recommended, locked, onSelect, onContinue }: {
   projectId: string;
   activity: JourneyActivity;
+  guidance?: 'guided' | 'concise';
   alternate: boolean;
   selected: boolean;
   recommended: boolean;
@@ -365,7 +367,7 @@ function PathStep({ projectId, activity, alternate, selected, recommended, locke
       </span>
     </button>
     {selected && <div id={`work-${activity.id}`} className="relative ml-[3.25rem] mt-2 rounded-xl border border-zinc-200 bg-white motion-safe:animate-rise md:ml-0 dark:border-zinc-800 dark:bg-zinc-900">
-      <StepWork key={activity.id} projectId={projectId} activity={activity} locked={state === 'locked'} onContinue={onContinue} />
+      <StepWork key={activity.id} projectId={projectId} activity={activity} defaultGuidance={guidance} locked={state === 'locked'} onContinue={onContinue} />
     </div>}
   </li>;
 }

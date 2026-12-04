@@ -39,7 +39,9 @@ export const adaptiveProfileSchema = z.object({
   resources: shortAnswer,
   budget: z.string().trim().min(1).max(120).optional(),
   objective: shortAnswer,
-  experience: shortAnswer
+  experience: shortAnswer,
+  teamSize: z.number().int().min(1).max(500).optional(),
+  guidance: z.enum(['guided', 'concise']).optional()
 });
 
 export type AdaptiveProfile = z.infer<typeof adaptiveProfileSchema>;
@@ -70,22 +72,24 @@ const adaptiveActivitySchema = z.object({
 });
 
 const adaptiveStageSchema = z.object({
-  key: z.enum(ADAPTIVE_LIFECYCLE),
+  key: adaptiveKey,
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().min(1).max(600),
-  activities: z.array(adaptiveActivitySchema).min(1).max(4)
+  activities: z.array(adaptiveActivitySchema).min(1).max(8)
 });
 
 export const adaptivePlanSchema = z.object({
   name: z.string().trim().min(1).max(120),
   profile: adaptiveProfileSchema.required({ category: true }),
-  stages: z.array(adaptiveStageSchema).length(ADAPTIVE_LIFECYCLE.length)
+  stages: z.array(adaptiveStageSchema).min(1).max(16)
 }).superRefine((plan, ctx) => {
-  const previous = new Set<string>();
+  const previous = new Map<string, AdaptiveActivity>();
+  const stageKeys = new Set<string>();
   for (const [stageIndex, stage] of plan.stages.entries()) {
-    if (stage.key !== ADAPTIVE_LIFECYCLE[stageIndex]) {
-      ctx.addIssue({ code: 'custom', path: ['stages', stageIndex, 'key'], message: 'Stages must follow lifecycle order.' });
+    if (stageKeys.has(stage.key)) {
+      ctx.addIssue({ code: 'custom', path: ['stages', stageIndex, 'key'], message: 'Stage keys must be unique.' });
     }
+    stageKeys.add(stage.key);
     for (const [activityIndex, activity] of stage.activities.entries()) {
       const path = ['stages', stageIndex, 'activities', activityIndex];
       if (previous.has(activity.key)) {
@@ -94,7 +98,10 @@ export const adaptivePlanSchema = z.object({
       if (activity.dependencies.some(key => !previous.has(key)) || new Set(activity.dependencies).size !== activity.dependencies.length) {
         ctx.addIssue({ code: 'custom', path: [...path, 'dependencies'], message: 'Each dependency must refer to a different earlier activity.' });
       }
-      previous.add(activity.key);
+      if (!activity.completionPolicy.optional && activity.dependencies.some(key => previous.get(key)?.completionPolicy.optional)) {
+        ctx.addIssue({ code: 'custom', path: [...path, 'dependencies'], message: 'Required work cannot depend on optional work.' });
+      }
+      previous.set(activity.key, activity);
     }
   }
 });
@@ -114,11 +121,32 @@ const categorySignals: ReadonlyArray<[Exclude<AdaptiveCategory, 'hybrid'>, RegEx
   ['software', /\b(apps?|software|websites?|web\s?app|platform|saas|dashboard|digital tool|video game|online service)\b/i],
   ['mechanical', /\b(mechanical|mechanism|gearbox|hinges?|robotics|fixture|machine|assembly|actuator)\b/i],
   ['research', /\b(research|science fair|thesis|experiment|lesson plan|classroom kit|curriculum)\b/i],
-  ['physical', /\b(bottles?|furniture|chairs?|desks?|consumer product|wearables?|packaging|toys?|backpacks?|holders?|physical product|containers?|pens?)\b/i]
+  ['physical', /\b(bottles?|furniture|chairs?|desks?|consumer product|wearables?|packaging|toys?|backpacks?|lamps?|reading lights?|holders?|physical product|containers?|pens?)\b/i]
 ];
 
 export function inferAdaptiveCategory(idea: string): AdaptiveCategory | undefined {
   const matches = categorySignals.filter(([, signal]) => signal.test(idea));
   if (matches.length > 1) return 'hybrid';
   return matches[0]?.[0];
+}
+
+/** Extract cues users already gave in plain language. Explicit answers take precedence. */
+export function interpretAdaptiveProfile(input: AdaptiveProfile): AdaptiveProfile {
+  const { idea } = input;
+  const audience = idea.match(/\bfor ((?:students?|teachers?|parents?|patients?|customers?|workers?|volunteers?|diners?|researchers?|children|kids)\b[^.!?,;]{0,100})/i)?.[1]?.trim();
+  const budget = idea.match(/\b(?:budget (?:of |is )?|can spend |up to )((?:[$€£₹]\s*[\d,.]+|[\d,.]+\s*(?:USD|EUR|CAD|GBP|INR|dollars|rupees)))/i)?.[1]?.trim().replace(/[.,]+$/, '');
+  const teamSize = Number(idea.match(/\b(?:team|group) of (\d{1,3})\b/i)?.[1]);
+  const experience = /\b(?:first (?:project|time)|non.technical|complete beginner|no (?:coding|technical) experience)\b/i.test(idea)
+    ? 'Beginner' : undefined;
+  const stage = /\b(?:already launched|already in use|already selling)\b/i.test(idea) ? 'improve'
+    : /\b(?:already (?:built|have|made) (?:a |an |the )?(?:working |early )?(?:prototype|demo)|currently testing)\b/i.test(idea) ? 'test'
+    : undefined;
+  return {
+    ...input,
+    audience: input.audience ?? audience,
+    budget: input.budget ?? budget,
+    teamSize: input.teamSize ?? (teamSize >= 1 && teamSize <= 500 ? teamSize : undefined),
+    stage: input.stage ?? stage,
+    experience: input.experience ?? experience
+  };
 }

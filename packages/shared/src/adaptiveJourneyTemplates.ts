@@ -1,7 +1,7 @@
 import {
-  ADAPTIVE_LIFECYCLE,
   adaptivePlanSchema,
   inferAdaptiveCategory,
+  interpretAdaptiveProfile,
   type AdaptiveActivity,
   type AdaptiveCategory,
   type AdaptiveCompletionPolicy,
@@ -179,47 +179,255 @@ const reviewTopic: Topic = [
   'A separate release decision helps the team consider what is safe or ready to share.'
 ];
 
-export function makeAdaptivePlan(input: AdaptiveProfile, options: { requireReleaseReview?: boolean } = {}): AdaptivePlan {
-  const category = input.category ?? inferAdaptiveCategory(input.idea) ?? 'hybrid';
-  const profile = { ...input, category };
-  const topics: Record<AdaptiveLifecycle, Topic> = {
-    discover: commonDiscover, ...categoryTopics[category], improve: commonImprove
+const reviewScope: Topic = [
+  'Professional review', 'Have a qualified professional review the scope and risks', 'file',
+  'Document the intended use, unresolved safety concerns and questions about local rules. Ask a qualified professional to review what work is appropriate before going further.',
+  'A qualified review sets the boundaries for safe work and identifies decisions that need specialist judgement.'
+];
+
+const tradeoffs: Topic = [
+  'Resource constraints', 'Compare what fits the budget and tools you have', 'decision',
+  'Choose a smaller first trial and record what you will borrow, postpone or ask someone to help with.',
+  'An early trade-off keeps work achievable with the resources available.'
+];
+
+const coordination: Topic = [
+  'Team coordination', 'Agree who owns each part of the project', 'decision',
+  'Record an owner for each workstream and agree who will check that the parts work together.',
+  'Clear ownership lets several people work at the same time without losing decisions.'
+];
+
+const transfer: Topic = [
+  'Work already done', 'Check which earlier work still applies', 'file',
+  'Attach a record of what already exists, what has been checked and what still needs attention.',
+  'Evidence from earlier work helps you start where you are without repeating it.'
+];
+
+const beginnerTrial: Topic = [
+  'Practice', 'Try one small example first', 'note',
+  'Pick a small part you can explain or demonstrate using a familiar tool. Record what you tried and what you still need to learn.',
+  'A short practice run makes the full task easier to approach.'
+];
+
+const appliedTopics = {
+  marketplace: {
+    validate: ['Both sides of the market', 'Talk to hirers and people looking for work', 'research', 'Compare what both groups need from a match and where their expectations differ.', 'A marketplace needs a useful exchange for both groups.'],
+    design: ['Matching rules', 'Agree how a match and a dispute will be handled', 'decision', 'Describe how someone can accept, decline or ask for help with a match.', 'Clear rules help you test the service before building software.'],
+    prototype: ['Manual matching pilot', 'Document a small manual matching trial', 'file', 'Use sample listings or consenting participants to check the handoff. Save a record of what happened.', 'A manual pilot tests whether a match is useful before you automate it.'],
+    test: ['Match quality', 'Check whether a match meets both sides’ needs', 'test', 'Record what each side expected and whether the trial met it.', 'Match quality matters even when a listing receives a quick response.']
+  },
+  clothing: {
+    plan: ['Garment brief', 'Write requirements for fit, use and materials', 'requirement', 'Decide how the garment should fit and what you need to verify about its materials.', 'Checkable requirements help compare samples and supplier claims.'],
+    design: ['Fabric and pattern choices', 'Compare patterns and fabric samples', 'file', 'Attach swatch or pattern notes, including what you know about where the materials come from.', 'Fit and material choices affect how the garment feels and holds up.'],
+    prototype: ['Sample garment', 'Record a fitting with a sample garment', 'file', 'Save fitting notes and what should change before another sample.', 'A fitting lets you find problems before placing an order.'],
+    test: ['Wear and care', 'Check fit, comfort and care instructions', 'test', 'Record how the sample fits and what changes after ordinary use and care.', 'A sample can look right and still be impractical to wear or care for.']
+  },
+  service: {
+    design: ['Service handoff', 'Walk through what happens from request to delivery', 'decision', 'Describe what the customer and the person delivering the service each do, including where to ask for help.', 'A clear handoff helps avoid delays and confusion.'],
+    prototype: ['Small service trial', 'Save notes from a short trial of the service', 'file', 'Run a small rehearsal and capture where participants needed help.', 'A rehearsal exposes unclear roles before a wider launch.']
+  },
+  nonprofit: {
+    validate: ['Community needs', 'Ask learners and partners what would help', 'research', 'Record what people already use, who is left out and what a suitable session could offer.', 'Community input keeps the work focused on a real need.'],
+    design: ['Session plan', 'Outline a session and check who can access it', 'decision', 'Describe the activities, materials and help participants might need.', 'An accessible session is easier to try with a varied group.'],
+    deliver: ['Programme handover', 'Prepare facilitator and partner notes', 'file', 'Summarise the session, materials and how someone can run it again.', 'Clear materials let a partner repeat a successful session.']
+  },
+  food: {
+    validate: ['Restaurant demand', 'Find out when and why diners would visit', 'research', 'Compare occasions, price expectations and alternatives in the intended area.', 'Demand depends on the occasion as well as the menu.'],
+    plan: ['Menu and service scope', 'Define the menu and service you want to offer', 'requirement', 'Write down the number of dishes, service hours and what customers must be told.', 'A narrow menu is easier to plan and review.'],
+    design: ['Service rehearsal', 'Plan the order-to-table experience', 'decision', 'Describe ordering, handoffs and the information diners need. Ask a qualified local professional about food safety and permits.', 'A rehearsal plan reveals gaps before serving anyone.'],
+    prototype: ['Rehearse the service', 'Record a tabletop service rehearsal', 'file', 'Walk through sample orders on paper and record questions for a qualified reviewer.', 'A rehearsal exposes handoff problems without requiring a live service.']
+  },
+  computation: {
+    validate: ['Prior research', 'Choose a published result to compare against', 'research', 'Record a source, what it measured and the limits of the comparison.', 'An independent reference makes it easier to spot modelling mistakes.'],
+    plan: ['Study protocol', 'Specify inputs, assumptions and success measures', 'requirement', 'Write down the study boundaries and what you will consider a usable result.', 'An agreed protocol makes comparisons reproducible.'],
+    design: ['Reproducibility', 'Document how someone can repeat the analysis', 'file', 'Record input versions, the analysis environment and what outputs you expect to keep.', 'A reproducible setup helps separate real differences from setup errors.'],
+    prototype: ['Reference run', 'Record a small reference run', 'file', 'Save the inputs and output from one small run with its assumptions.', 'A small run can uncover setup errors before a larger study.'],
+    test: ['Check the results', 'Compare against a reference and report uncertainty', 'test', 'Record differences from the reference, assumptions and what the result does not establish.', 'Uncertainty matters when interpreting a computational study.']
+  },
+  robotics: {
+    design: ['Interfaces', 'Document how the main modules connect', 'design', 'Record the interfaces between software, sensing and mechanical parts for review.', 'Interface mistakes can undermine otherwise successful parts.'],
+    prototype: ['Simulation', 'Document a safe simulated behaviour check', 'file', 'Record the intended behaviour and a simulated example for review.', 'A simulation makes assumptions visible before physical work.'],
+    test: ['Integration review', 'Review evidence from the subsystem checks', 'test', 'Compare documented observations across modules and note unresolved risks for a qualified reviewer.', 'Separate module checks do not establish that the combined system is safe.']
+  }
+} satisfies Record<string, Partial<Record<AdaptiveLifecycle, Topic>>>;
+
+function classify(input: AdaptiveProfile) {
+  const text = [input.idea, input.audience, input.objective].filter(Boolean).join(' ');
+  const signals = {
+    marketplace: /\b(marketplace|staffing|two.sided|match.*(?:hirers|workers|buyers|sellers))\b/i.test(text),
+    clothing: /\b(clothing|fashion|garment|apparel|textiles?)\b/i.test(text),
+    nonprofit: /\b(nonprofit|non.profit|charity|community programme|education(al)? program)\b/i.test(text),
+    food: /\b(restaurant|food|beverage|cafe|café|menu|bakery|catering)\b/i.test(text),
+    computation: /\b(simulat\w*|computational|numerical study|literature review)\b/i.test(text) && /\b(research|study|analysis|aerospace|thesis)\b/i.test(text),
+    robotics: /\b(robot\w*|actuators?|autonomous system)\b/i.test(text),
+    service: /\b(service|consulting|appointment|workshop|coaching)\b/i.test(text),
+    regulated: /\b(medical|clinical|diagnos\w*|therapeutic|implant\w*|pacemaker|patient\w*|safety.critical|aircraft|aerospace|drone|aviation|rocket\w*|high.voltage|food|beverage|restaurant|bakery|catering|cafe|robot\w*)\b/i.test(text),
+    noBuild: /\b(medical|clinical|diagnos\w*|therapeutic|implant\w*|pacemaker|patient\w*|high.voltage|safety.critical|aircraft|aerospace|drone|aviation|rocket\w*)\b/i.test(text),
+    complex: /\b(multidisciplinary|integrat\w*|multiple|sensor\w*|partner\w*|hardware and software)\b/i.test(text)
   };
-  const startedAt = input.stage ? ADAPTIVE_LIFECYCLE.indexOf(input.stage) : -1;
-  let precedingRequiredKey: string | undefined;
-  const stages = ADAPTIVE_LIFECYCLE.map((stage, position) => {
-    const topic = topics[stage];
-    const key = `${stage}-work`;
-    const optional = category === 'research' && stage === 'launch';
-    const step = activity(key, topic, precedingRequiredKey ? [precedingRequiredKey] : [], { optional });
-    if (!optional) precedingRequiredKey = key;
-    const activities = [step];
+  return signals;
+}
 
-    if (position < startedAt) {
-      step.completionPolicy.instructions.unshift('If you already did this work, add the records you have and check they still apply.');
-    }
-    if (stage === 'discover' && profile.audience) {
-      step.completionPolicy.instructions.push('Start with the audience you entered and confirm what they need before committing to it.');
-    }
-    if (stage === 'plan' && profile.objective) {
-      step.completionPolicy.instructions.push('Compare your first set of requirements with the objective you entered.');
-    }
-    if (stage === 'prototype' && profile.resources) {
-      step.completionPolicy.instructions.push('Pick a build approach you can try with the resources you entered.');
-    }
-    if (stage === 'prototype' && profile.experience && /new|beginner|first|none|learn/i.test(profile.experience)) {
-      step.completionPolicy.instructions.unshift('Choose one small behaviour you can try with a familiar tool before learning a new one.');
-    }
-    if (stage === 'plan') {
-      activities.push(activity('plan-budget', budgetTopic, [key], { optional: !profile.budget && !profile.resources }));
-      if (profile.budget || profile.resources) precedingRequiredKey = 'plan-budget';
-    }
-    if (stage === 'deliver' && options.requireReleaseReview) {
-      activities.push(activity('deliver-review', reviewTopic, [key], { reviewRequired: true }));
-      precedingRequiredKey = 'deliver-review';
-    }
+export const ADAPTIVE_FOCUS = ['accessibility', 'supplier', 'privacy', 'handover'] as const;
+type Focus = typeof ADAPTIVE_FOCUS[number];
 
-    return { key: stage, name: topic[0], description: topic[3], activities };
-  });
+const followUpTopics: Record<Focus, Topic> = {
+  accessibility: ['Accessibility', 'Check who may have trouble using it', 'research',
+    'Record one access barrier and how you could check it with someone affected.', 'Early accessibility checks help more people use the result.'],
+  supplier: ['Supply options', 'Compare a second source for a key resource', 'decision',
+    'Consider availability, cost and lead time, then write down when you would switch.', 'A backup option makes a supply change easier to handle.'],
+  privacy: ['Privacy', 'Check what information the project actually needs', 'decision',
+    'Write down the information you plan to collect, who needs it, and what can be left out.', 'Collecting less information makes it easier to protect and explain.'],
+  handover: ['Handover', 'Check what a new owner needs to pick up the work', 'file',
+    'Save a short set of handover notes and ask someone unfamiliar with the project to read it.', 'A clear handover reduces delays when someone else takes over.']
+};
+
+export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { requireReleaseReview?: boolean; focus?: readonly Focus[] } = {}): AdaptivePlan {
+  const input = interpretAdaptiveProfile(rawProfile);
+  const fit = classify(input);
+  const category = input.category ?? (fit.computation ? 'research' : fit.robotics ? 'mechanical' : inferAdaptiveCategory(input.idea)) ?? 'hybrid';
+  const profile = { ...input, category };
+  const fields = Object.keys(appliedTopics) as Array<keyof typeof appliedTopics>;
+  const domain = fields.find(field => fit[field]);
+  const research = fit.computation || (category === 'research' && !fit.nonprofit && !domain);
+  const operational = Boolean(fit.marketplace || fit.clothing || fit.nonprofit || fit.food || fit.service);
+  const advanced = Boolean(input.stage && !['discover', 'validate', 'plan'].includes(input.stage));
+  const pastPrototype = input.stage && ['test', 'deliver', 'launch', 'improve'].includes(input.stage);
+  const resourced = Boolean(input.budget || input.resources);
+  const teamSize = input.teamSize ?? 1;
+  const team = teamSize > 1;
+  const budget = input.budget?.replace(/(?<=\d),(?=\d{3}\b)/g, '') ?? '';
+  const budgetAmount = Number(budget.match(/\d+(?:\.\d+)?/)?.[0]);
+  const budgetInRupees = /₹|\b(?:inr|rupees?)\b/i.test(budget);
+  const budgetInMajorCurrency = /[$€£]|\b(?:usd|cad|eur|gbp|aud)\b/i.test(budget);
+  // These cutoffs select a planning exercise. They do not estimate project costs.
+  const costConstrained = /\b(?:tight|limited|zero|no budget|borrow|bootstrapped)\b/i.test(budget)
+    || (Number.isFinite(budgetAmount) && !/\b(?:thousand|million|lakh|crore)\b|\d\s*k\b/i.test(budget)
+      && (budgetAmount === 0 || budgetInRupees && budgetAmount <= 5000 || budgetInMajorCurrency && budgetAmount <= 100));
+  const guided = input.guidance ? input.guidance === 'guided' : /new|beginner|first|none|learn/i.test(input.experience ?? '');
+  const complex = fit.complex || fit.robotics || category === 'electronics' || category === 'mechanical';
+  const topics = { discover: commonDiscover, ...categoryTopics[category], improve: commonImprove };
+  if (category === 'hybrid' && !complex) Object.assign(topics, appliedTopics.service);
+  if (domain) Object.assign(topics, appliedTopics[domain]);
+  if (fit.nonprofit) Object.assign(topics, { prototype: appliedTopics.service.prototype });
+  if (fit.noBuild && !fit.computation) {
+    Object.assign(topics, {
+      validate: ['Existing evidence', 'Collect public background and open questions', 'research', 'Summarise public references and questions to take to a qualified professional.', 'A review starts with a clear account of what you know and what is uncertain.'],
+      plan: ['Intended use', 'Document the proposed use and its limits', 'requirement', 'Describe the proposed use, who it affects and questions for qualified review.', 'A clear scope lets reviewers assess what further work is appropriate.'],
+      design: ['Concept review', 'Record options for professional review', 'decision', 'Compare proposed concepts at a high level and save questions for a qualified reviewer.', 'Early review can clarify risks and limits before implementation.'],
+      deliver: ['Review handover', 'Prepare a brief for a qualified reviewer', 'file', 'Attach the concept, intended use and unresolved questions. Record the reviewer’s advice separately.', 'A review brief lets a specialist assess what can be done safely.']
+    } satisfies Partial<Record<AdaptiveLifecycle, Topic>>);
+  }
+
+  const stages: AdaptivePlan['stages'] = [];
+  function group(key: string, name: string, ...steps: AdaptiveActivity[]) {
+    stages.push({ key, name, description: steps[0].description, activities: steps });
+  }
+  function phase(key: AdaptiveLifecycle, prerequisites: string[]) {
+    const step = activity(`${key}-work`, topics[key], prerequisites);
+    if (guided) step.completionPolicy.effortMinutes = Math.min(480, step.completionPolicy.effortMinutes + 10);
+    if (key === 'discover' && input.audience) step.completionPolicy.instructions.push('Check the audience you entered against what you learn.');
+    if (key === 'plan' && input.objective) step.completionPolicy.instructions.push('Check each requirement against your stated goal.');
+    return step;
+  }
+
+  let start: string[] = [];
+  if (advanced) {
+    group('resume', transfer[0], activity('resume-evidence', transfer, []));
+    start = ['resume-evidence'];
+  } else {
+    group('discover', topics.discover[0], phase('discover', []));
+    start = ['discover-work'];
+  }
+  if (fit.regulated) {
+    group('professional-review', reviewScope[0], activity('scope-review', reviewScope, start, {
+      reviewRequired: true, readinessRequired: true,
+      instructions: ['Attach the qualified reviewer’s assessment and record unresolved safety or compliance questions.', 'Ask a workspace reviewer to confirm the assessment is recorded. This approval is a project record and does not certify compliance.'],
+      criteria: 'Attach a qualified professional’s review of the proposed scope and obtain workspace approval.'
+    }));
+    start = ['scope-review'];
+  }
+
+  if (!advanced) {
+    group('validate', topics.validate[0], phase('validate', start));
+    start = ['validate-work'];
+  }
+  const plan = phase('plan', start);
+  const planning = [plan];
+  if (resourced) {
+    planning.push(activity('plan-budget', budgetTopic, start));
+    if (costConstrained) planning.push(activity('plan-tradeoff', tradeoffs, ['plan-work', 'plan-budget']));
+  }
+  if (guided) planning.push(activity('plan-practice', beginnerTrial, ['plan-work']));
+  if (team) planning.push(activity('plan-ownership', coordination, start));
+  if (teamSize >= 5) planning.push(activity('plan-handoffs', [
+    'Team handoffs', 'Agree how the workstreams will hand work over', 'decision',
+    'Record one shared check and when each team needs results from the others.',
+    'Agreed handoffs help several people work in parallel.'
+  ], ['plan-ownership']));
+  if (domain === 'nonprofit') planning.push(activity('plan-partner', [
+    'Partner commitment', 'Confirm a venue or programme partner', 'note',
+    'Record who can host the first session and what access or support they can offer.',
+    'A confirmed partner makes the first session possible.'
+  ], start));
+  group('plan', topics.plan[0], ...planning);
+  let prior = [
+    ...(costConstrained ? ['plan-tradeoff'] : resourced ? ['plan-work', 'plan-budget'] : ['plan-work']),
+    ...(guided ? ['plan-practice'] : []),
+    ...(team ? [teamSize >= 5 ? 'plan-handoffs' : 'plan-ownership'] : []),
+    ...(domain === 'nonprofit' ? ['plan-partner'] : [])
+  ];
+
+  if (fit.noBuild && !fit.computation) {
+    group('design', topics.design[0], phase('design', prior));
+    group('deliver', topics.deliver[0], phase('deliver', ['design-work']), activity('deliver-review', reviewTopic, ['deliver-work'], { reviewRequired: true, readinessRequired: true }));
+    return adaptivePlanSchema.parse({ name: localName(profile.idea), profile, stages });
+  }
+
+  if (!pastPrototype) {
+    const design = phase('design', prior);
+    const prototype = phase('prototype', ['design-work']);
+    if (complex) {
+      const integration = activity('design-integration', [
+        'Parallel checks', 'Document what must work together', 'requirement',
+        'Write a checkable requirement for each handoff between the parts and identify which ones can be checked independently.',
+        'Interface checks let work advance in parallel and give the team a shared target.'
+      ], prior);
+      prototype.dependencies.push(integration.key);
+      group('design', topics.design[0], design, integration);
+      group('prototype', topics.prototype[0], prototype);
+    } else if (operational || research) {
+      group('prototype', topics.prototype[0], design, prototype);
+    } else {
+      group('design', 'Design and first version', design, prototype);
+    }
+    prior = ['prototype-work'];
+  }
+
+  const checks = [...new Set(options.focus ?? [])];
+  if (domain === 'clothing' && !checks.includes('supplier')) checks.push('supplier');
+  if (domain === 'marketplace' && !checks.includes('privacy')) checks.push('privacy');
+  if (checks.length && !fit.regulated) group('extra-checks', 'Extra checks for this project', ...checks.map(focus =>
+    activity(`focus-${focus}`, followUpTopics[focus], prior, { optional: true })));
+  group('test', topics.test[0], phase('test', prior));
+  const delivery = phase('deliver', ['test-work']);
+  const finalSteps = [delivery];
+  const needsReview = options.requireReleaseReview || fit.regulated;
+  if (needsReview) finalSteps.push(activity('deliver-review', reviewTopic, ['deliver-work'], {
+    reviewRequired: true, readinessRequired: Boolean(fit.regulated)
+  }));
+  const gate = needsReview ? 'deliver-review' : 'deliver-work';
+  if (research) {
+    finalSteps.push(activity('share-findings', topics.launch, [gate], { optional: true }));
+  } else if (operational || complex) {
+    group('deliver', topics.deliver[0], ...finalSteps);
+    const launch = phase('launch', [gate]);
+    group('launch', topics.launch[0], launch, activity('improve-work', commonImprove, [launch.key], { optional: true }));
+    return adaptivePlanSchema.parse({ name: localName(profile.idea), profile, stages });
+  } else {
+    finalSteps.push(phase('launch', [gate]));
+    finalSteps.push(activity('improve-work', commonImprove, ['launch-work'], { optional: true }));
+  }
+  group('deliver', topics.deliver[0], ...finalSteps);
   return adaptivePlanSchema.parse({ name: localName(profile.idea), profile, stages });
 }

@@ -8,7 +8,7 @@ import { db, type Db } from '../db/index.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/http.js';
 import { chatCompletion } from './ai.js';
 import { ensureProjectJourney, requireProject } from './journey-first.js';
-import { appendJourneyRevision, lockJourneyProject } from './journey-progression.js';
+import { appendJourneyRevision, journeyHasAdaptiveProfile, lockJourneyProject } from './journey-progression.js';
 
 export const ADAPTATION_KINDS = [
   'budget', 'requirement', 'feature', 'technical_problem', 'customer_feedback', 'market', 'test_failure', 'objective'
@@ -350,7 +350,16 @@ async function addSuggestedActivity(executor: Db, actor: Actor, projectId: strin
     RETURNING id
   `.execute(executor);
   if (!result.rows[0]) throw conflict('The proposed stage changed. Review the Journey and propose the change again.');
-  return result.rows[0].id;
+  const followUp = result.rows[0].id;
+  if (await journeyHasAdaptiveProfile(executor, projectId)) {
+    // This new step has no prerequisites. Edges from it cannot create a cycle.
+    const upcoming = affectedActivities.filter(step => step.status !== 'completed').map(step => step.id);
+    if (upcoming.length) await executor.insertInto('journey_dependencies')
+      .values(upcoming.map(activityId => ({
+        project_id: projectId, activity_id: activityId, depends_on_id: followUp, is_required: true, created_by: actor.userId
+      }))).execute();
+  }
+  return followUp;
 }
 
 export async function resolveJourneyAdaptation(actor: Actor, projectId: string, proposalId: string, status: 'approved' | 'rejected') {

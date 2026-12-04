@@ -47,18 +47,20 @@ interface RequirementRevision {
   text: string;
 }
 
-export function JourneyAdaptation({ projectId }: { projectId: string }) {
+export function JourneyAdaptation({ projectId, adaptive = false }: { projectId: string; adaptive?: boolean }) {
   const location = useLocation();
   const draft = location.state?.journeyDraft;
   const imported = draft?.projectId === projectId && typeof draft.content === 'string' ? draft : null;
-  return <AdaptationPanel key={imported ? location.key : projectId} projectId={projectId}
+  return <AdaptationPanel key={imported ? location.key : projectId} projectId={projectId} adaptive={adaptive}
     initialNote={imported?.content?.slice(0, 2000) ?? ''}
-    activityId={imported && typeof imported.activityId === 'string' ? imported.activityId : undefined} />;
+    activityId={imported && typeof imported.activityId === 'string' ? imported.activityId : undefined}
+    recordId={imported && typeof imported.recordId === 'string' ? imported.recordId : undefined}
+    initialKind={imported?.kind === 'test_failure' || imported?.kind === 'technical_problem' ? imported.kind : undefined} />;
 }
 
-function AdaptationPanel({ projectId, initialNote, activityId }: { projectId: string; initialNote: string; activityId?: string }) {
+function AdaptationPanel({ projectId, adaptive, initialNote, activityId, recordId, initialKind }: { projectId: string; adaptive: boolean; initialNote: string; activityId?: string; recordId?: string; initialKind?: ChangeKind }) {
   const [open, setOpen] = useState(Boolean(initialNote));
-  const [kind, setKind] = useState<ChangeKind>(initialNote ? 'feature' : 'budget');
+  const [kind, setKind] = useState<ChangeKind>(initialKind ?? (initialNote ? 'feature' : 'budget'));
   const [description, setDescription] = useState(initialNote);
   const [followUpTitle, setFollowUpTitle] = useState('');
   const [requirementId, setRequirementId] = useState('');
@@ -91,7 +93,7 @@ function AdaptationPanel({ projectId, initialNote, activityId }: { projectId: st
   const propose = useMutation({
     mutationFn: () => isRequirementEdit
       ? patch<Proposal>(`${recordsPath(projectId)}/${requirementId}`, { label: label.trim(), text: requirementText.trim(), reason: description.trim() })
-      : post<Proposal>(path, { kind, description: description.trim(), activityId, followUpTitle: followUpTitle.trim() || undefined }),
+      : post<Proposal>(path, { kind, description: description.trim(), activityId, recordId: kind === initialKind ? recordId : undefined, followUpTitle: followUpTitle.trim() || undefined }),
     onSuccess: async () => {
       setDescription('');
       setFollowUpTitle('');
@@ -126,6 +128,7 @@ function AdaptationPanel({ projectId, initialNote, activityId }: { projectId: st
         Journey updates {pending.length > 0 && <span className="ml-1 text-xs font-medium text-blue-700 dark:text-blue-300">· {pending.length} to review</span>}
     </button>
       {open && <div className="mt-4 space-y-4">
+        {adaptive && <p className="text-sm text-zinc-600 dark:text-zinc-300">If you approve a change, affected steps that are still open wait for its follow-up. Completed work and saved records stay in your Journey.</p>}
         {changes.isError && <p role="alert" className="text-sm">
           {changes.error.message}{' '}
           <button type="button" className="font-medium underline" onClick={() => void changes.refetch()}>Retry</button>

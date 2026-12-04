@@ -21,7 +21,7 @@ const reviewStatusText = {
   changes_requested: 'Changes requested.'
 };
 
-export function StepWork({ projectId, activity, locked = false, onContinue }: { projectId: string; activity: JourneyActivity; locked?: boolean; onContinue?: () => void }) {
+export function StepWork({ projectId, activity, locked = false, onContinue, defaultGuidance }: { projectId: string; activity: JourneyActivity; defaultGuidance?: 'guided' | 'concise'; locked?: boolean; onContinue?: () => void }) {
   const me = useSession();
   const step = stepLabel(activity);
   const policy = activity.completionPolicy;
@@ -62,6 +62,11 @@ export function StepWork({ projectId, activity, locked = false, onContinue }: { 
   const needDesign = step.tool === 'design' || step.tool === 'prototype';
   const filesOpen = needDesign || step.tool === 'file' || step.tool === 'research';
   const changes = records.filter(record => record.kind === 'change');
+  const failedTest = records.find(record => record.kind === 'test' && record.data.outcome === 'failed');
+  const changeDraft = failedTest
+    ? { kind: 'test_failure', recordId: failedTest.id, content: `Review the failed test: ${failedTest.label}` }
+    : activity.status === 'blocked' ? { kind: 'technical_problem', content: activity.blockedReason || 'A prerequisite for this step is unavailable.' }
+    : null;
   const error = save.error ?? assignment.error ?? status.error ?? review.error ?? skip.error;
 
   function handleReview(action: 'request' | 'approve' | 'changes') {
@@ -73,9 +78,14 @@ export function StepWork({ projectId, activity, locked = false, onContinue }: { 
       <p className="font-medium text-emerald-700 dark:text-emerald-300">{activity.skipped ? 'Step marked not applicable' : 'Step complete'}</p>
       <Button size="sm" onClick={onContinue}>Go to next step</Button>
     </div>}
-    <StepGuidance activity={activity} />
+    <StepGuidance activity={activity} defaultGuidance={defaultGuidance} />
     {!me.demo && <Link className="inline-flex min-h-8 items-center gap-1.5 font-medium text-blue-700 underline underline-offset-4 dark:text-blue-300" to={`/assistant?project=${projectId}&step=${activity.id}`}>
       <Sparkles className="size-4" aria-hidden="true" /> Help me with this
+    </Link>}
+    {changeDraft && <Link className="ml-2 inline-flex min-h-8 items-center font-medium text-blue-700 underline dark:text-blue-300"
+      to={`/?project=${projectId}&step=${activity.id}`}
+      state={{ journeyDraft: { projectId, activityId: activity.id, ...changeDraft } }}>
+      See how this affects the plan
     </Link>}
     {activity.waitingOn.length > 0 && <p className="break-words rounded-md bg-zinc-100 p-3 dark:bg-zinc-800">Finish {activity.waitingOn.map(item => item.title).join(', ')} first.</p>}
     {activity.status === 'blocked' && <p className="break-words rounded-md bg-zinc-100 p-3 dark:bg-zinc-800">{activity.blockedReason || 'Clear the blocker in Project history to continue.'}</p>}
@@ -179,19 +189,37 @@ export function StepWork({ projectId, activity, locked = false, onContinue }: { 
   </div>;
 }
 
-function StepGuidance({ activity }: { activity: JourneyActivity }) {
+function StepGuidance({ activity, defaultGuidance }: { activity: JourneyActivity; defaultGuidance?: 'guided' | 'concise' }) {
   const policy = activity.completionPolicy;
   if (!policy) return <p className="break-words">{stepLabel(activity).description}</p>;
+  return <AdaptiveGuidance key={activity.id} activity={activity} policy={policy} defaultGuidance={defaultGuidance} />;
+}
+
+function AdaptiveGuidance({ activity, policy, defaultGuidance = 'guided' }: { activity: JourneyActivity; defaultGuidance?: 'guided' | 'concise'; policy: NonNullable<JourneyActivity['completionPolicy']> }) {
+  const [guidance, setGuidance] = useState(() => {
+    try {
+      const stored = localStorage.getItem('sv-step-guidance');
+      return stored === 'concise' || stored === 'guided' ? stored : defaultGuidance;
+    } catch { return defaultGuidance; }
+  });
   return <div className="min-w-0 space-y-3 break-words">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600 dark:text-zinc-300">
       <span>About {policy.effortMinutes} min</span>
+      <label className="inline-flex items-center gap-1">
+        Guidance
+        <select className="rounded border bg-white p-1 dark:bg-zinc-900" value={guidance} onChange={event => {
+          const next = event.target.value === 'concise' ? 'concise' : 'guided';
+          setGuidance(next);
+          try { localStorage.setItem('sv-step-guidance', next); } catch { /* The current step can still switch modes. */ }
+        }}><option value="guided">Walk me through it</option><option value="concise">Essentials</option></select>
+      </label>
       {activity.assigneeName && <span className="break-words">Assigned to {activity.assigneeName}</span>}
       {(activity.priority === 'High' || activity.priority === 'Critical') && <span>{activity.priority} priority</span>}
     </div>
     <div>
       <h3 className="font-semibold">What to do</h3>
       <ol className="mt-1 list-decimal space-y-1 break-words pl-5 text-zinc-700 dark:text-zinc-300">
-        {policy.instructions.map((instruction, index) => <li key={index}>{instruction}</li>)}
+        {(guidance === 'concise' ? policy.instructions.slice(0, 1) : policy.instructions).map((instruction, index) => <li key={index}>{instruction}</li>)}
       </ol>
     </div>
     <div>
@@ -201,6 +229,7 @@ function StepGuidance({ activity }: { activity: JourneyActivity }) {
     <details className={listStyle}>
       <summary className="cursor-pointer font-semibold">Why it matters and an example</summary>
       <p className="break-words">{policy.why}</p>
+      {guidance === 'concise' && policy.instructions.length > 1 && <ol className="list-decimal pl-5">{policy.instructions.map(instruction => <li key={instruction}>{instruction}</li>)}</ol>}
       <p className="break-words"><strong>Example</strong> · {policy.example}</p>
     </details>
   </div>;

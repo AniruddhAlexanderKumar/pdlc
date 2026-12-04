@@ -1,44 +1,85 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { adaptivePlanSchema, inferAdaptiveCategory } from './adaptiveJourney.js';
+import { adaptivePlanSchema, inferAdaptiveCategory, type AdaptivePlan } from './adaptiveJourney.js';
 import { makeAdaptivePlan } from './adaptiveJourneyTemplates.js';
 
-test('physical and software projects get different instructions, evidence and delivery stages', () => {
-  const physical = makeAdaptivePlan({ idea: 'A reusable bottle for kids' });
-  const software = makeAdaptivePlan({ idea: 'An app to track class assignments' });
-  assert.equal(physical.profile.category, 'physical');
-  assert.equal(software.profile.category, 'software');
-  assert.equal(physical.stages.length, 9);
-  assert.equal(software.stages.length, 9);
-  assert.equal(physical.stages[6]?.name, 'Manufacturing');
-  assert.equal(software.stages[6]?.name, 'Deployment');
-  assert.notEqual(physical.stages[4]?.activities[0]?.title, software.stages[4]?.activities[0]?.title);
-  assert.notEqual(physical.stages[5]?.activities[0]?.description, software.stages[5]?.activities[0]?.description);
+const work = (plan: AdaptivePlan) => plan.stages.flatMap(stage => stage.activities);
+function shape(plan: AdaptivePlan) {
+  return plan.stages.map(stage => stage.activities.map(step => ({
+    key: step.key,
+    evidence: step.completionPolicy.evidence,
+    optional: step.completionPolicy.optional,
+    review: step.completionPolicy.reviewRequired,
+    dependencies: step.dependencies
+  })));
+}
+
+test('ten different ideas have ten distinct evidence, prerequisite or stage structures', () => {
+  const cases = [
+    ['A student building a mobile app for class assignments', 'Draw the steps people will take'],
+    ['A non-technical founder making a staffing marketplace', 'Talk to hirers and people looking for work'],
+    ['A researcher doing a computational aerospace study', 'Choose a published result to compare against'],
+    ['A founder launching a sustainable clothing brand', 'Record a fitting with a sample garment'],
+    ['A team developing consumer electronics with a smart sensor', 'Map the circuit and enclosure'],
+    ['A student starting an educational nonprofit', 'Ask learners and partners what would help'],
+    ['A restaurant business', 'Record a tabletop service rehearsal'],
+    ['A robotics startup', 'Document a safe simulated behaviour check'],
+    ['A regulated medical technology concept', 'Prepare a brief for a qualified reviewer'],
+    ['A multidisciplinary app with sensors and a community workshop', 'Document what must work together']
+  ];
+  const plans = cases.map(([idea, title]) => {
+    const plan = makeAdaptivePlan({ idea }, { requireReleaseReview: true });
+    assert.ok(work(plan).some(step => step.title === title), idea);
+    return plan;
+  });
+  assert.equal(new Set(plans.map(plan => JSON.stringify(shape(plan)))).size, plans.length);
+  assert.ok(new Set(plans.map(plan => plan.stages.length)).size > 2);
+  for (const index of [1, 3, 5, 6, 8]) {
+    assert.ok(work(plans[index]).every(step => !['design', 'prototype'].includes(step.completionPolicy.evidence)));
+  }
+  const medical = work(plans[8]);
+  assert.equal(medical.find(step => step.key === 'scope-review')?.completionPolicy.reviewRequired, true);
+  assert.ok(medical.find(step => step.key === 'validate-work')?.dependencies.includes('scope-review'));
+  assert.ok(medical.every(step => step.key !== 'launch-work' && step.key !== 'prototype-work'));
   assert.equal(inferAdaptiveCategory('Something useful'), undefined);
 });
 
-test('project context changes guidance and which work is mandatory', () => {
-  const plan = makeAdaptivePlan({
-    idea: 'Measure how students learn with a new activity',
-    category: 'research',
-    stage: 'test',
-    resources: 'Paper and a shared classroom',
-    budget: 'About $20',
-    experience: 'Beginner'
-  }, { requireReleaseReview: true });
-  assert.match(plan.stages[0]!.activities[0]!.completionPolicy.instructions[0]!, /already did/);
-  const budget = plan.stages[2]!.activities.find(step => step.completionPolicy.evidence === 'budget');
-  assert.equal(budget?.completionPolicy.optional, false);
-  assert.deepEqual(plan.stages[3]!.activities[0]!.dependencies, ['plan-budget']);
-  assert.equal(plan.stages[6]!.activities[1]!.completionPolicy.reviewRequired, true);
-  assert.equal(plan.stages[7]!.activities[0]!.completionPolicy.optional, true);
-  assert.deepEqual(plan.stages[8]!.activities[0]!.dependencies, ['deliver-review']);
+test('each of budget, tools, team size, guidance and starting point changes the same idea’s structure', () => {
+  const idea = 'An app to track class assignments';
+  const baseline = makeAdaptivePlan({ idea });
+  for (const variant of [
+    { budget: 'About $20' }, { resources: 'One borrowed tablet' }, { teamSize: 5 },
+    { experience: 'Beginner' }, { guidance: 'guided' as const }, { stage: 'test' as const }
+  ]) assert.notDeepEqual(shape(makeAdaptivePlan({ idea, ...variant })), shape(baseline), JSON.stringify(variant));
+  assert.notDeepEqual(shape(makeAdaptivePlan({ idea, budget: '$20' })), shape(makeAdaptivePlan({ idea, budget: '$20,000' })));
+  assert.notDeepEqual(shape(makeAdaptivePlan({ idea, teamSize: 2 })), shape(makeAdaptivePlan({ idea, teamSize: 6 })));
+  assert.notDeepEqual(shape(makeAdaptivePlan({ idea, experience: 'Beginner' })), shape(makeAdaptivePlan({ idea, experience: 'Experienced engineer' })));
+  const advanced = makeAdaptivePlan({ idea, stage: 'test', budget: 'About $20', teamSize: 3 });
+  assert.equal(advanced.stages[0].key, 'resume');
+  assert.ok(work(advanced).every(step => step.key !== 'prototype-work'));
+  const budget = work(advanced).find(step => step.key === 'plan-budget');
+  const ownership = work(advanced).find(step => step.key === 'plan-ownership');
+  assert.deepEqual(budget?.dependencies, ['resume-evidence']);
+  assert.deepEqual(ownership?.dependencies, budget?.dependencies);
+  assert.deepEqual(work(advanced).find(step => step.key === 'test-work')?.dependencies, ['plan-tradeoff', 'plan-ownership']);
 });
 
-test('invalid dependency graphs are rejected before project activation', () => {
+test('plain-language cues change the plan unless the user explicitly supplies a different answer', () => {
+  const idea = 'I already built a prototype of an app for students. Our team of 6 has a budget of $70.';
+  const plan = makeAdaptivePlan({ idea });
+  assert.equal(plan.profile.audience, 'students');
+  assert.equal(plan.profile.budget, '$70');
+  assert.equal(plan.stages[0].key, 'resume');
+  assert.ok(work(plan).some(step => step.key === 'plan-handoffs'));
+  assert.ok(work(plan).some(step => step.key === 'plan-tradeoff'));
+  const override = makeAdaptivePlan({ idea, stage: 'discover', teamSize: 1, budget: '$10,000' });
+  assert.equal(override.stages[0].key, 'discover');
+  assert.ok(work(override).every(step => !['plan-handoffs', 'plan-tradeoff'].includes(step.key)));
+});
+
+test('invalid dependency graphs and optional prerequisites on required work are rejected', () => {
   const plan = makeAdaptivePlan({ idea: 'An app to track class assignments' });
-  const first = plan.stages[0]!.activities[0]!;
-  const second = plan.stages[1]!.activities[0]!;
+  const [first, second] = work(plan);
   for (const dependency of ['missing-work', first.key, second.key]) {
     first.dependencies = [dependency];
     assert.equal(adaptivePlanSchema.safeParse(plan).success, false);
@@ -47,5 +88,10 @@ test('invalid dependency graphs are rejected before project activation', () => {
   second.dependencies = [first.key, first.key];
   assert.equal(adaptivePlanSchema.safeParse(plan).success, false);
   second.dependencies = [first.key];
+  first.completionPolicy.optional = true;
+  assert.equal(adaptivePlanSchema.safeParse(plan).success, false);
+  first.completionPolicy.optional = false;
   assert.equal(adaptivePlanSchema.safeParse(plan).success, true);
+  plan.stages[1].key = plan.stages[0].key;
+  assert.equal(adaptivePlanSchema.safeParse(plan).success, false);
 });

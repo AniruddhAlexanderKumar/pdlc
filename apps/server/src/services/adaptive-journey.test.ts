@@ -47,3 +47,19 @@ test('falls back to the same deterministic plan on malformed, unknown or unavail
   fetchMock.mock.mockImplementation(async () => new Response(null, { status: 503 }));
   assert.deepEqual(await draftAdaptiveJourney(profile, true), fallback);
 });
+
+test('AI can select approved optional work but cannot remove the professional review gate', async t => {
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => response(JSON.stringify({
+    focus: ['privacy']
+  })));
+  const plan = await draftAdaptiveJourney(profile, true);
+  const focus = plan.plan.stages.flatMap(stage => stage.activities).find(step => step.key === 'focus-privacy');
+  assert.equal(focus?.completionPolicy.optional, true);
+  const regulated = { idea: 'A regulated medical monitoring concept' };
+  const review = await draftAdaptiveJourney(regulated, true);
+  assert.deepEqual(review.plan, (await draftAdaptiveJourney(regulated, false)).plan);
+  fetchMock.mock.mockImplementation(async () => response(JSON.stringify({
+    stageDescriptions: [{ key: 'not-a-stage', description: 'Invalid' }]
+  })));
+  assert.equal((await draftAdaptiveJourney(profile, true)).source, 'template');
+});
