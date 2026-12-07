@@ -27,3 +27,5 @@ export * from './founder-identity.js';
 export * from './assistant-operator.js';
 
 export * from './design.js';
+
+export * from './intelligence.js';

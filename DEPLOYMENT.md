@@ -2,6 +2,10 @@
 
 ## Deploying the Solution Velocity workspace
 
+Migration 047 adds the dormant SV Ads schema. Keep all SV Ads flags unset during ordinary deployments. [SV Ads operations](SV_ADS.md)
+
+Migration 048 adds SV Intelligence. Keep commercial collection, external access, exports, the licensed API and AI licensing disabled unless specifically authorized. [SV Intelligence operations](SV_INTELLIGENCE.md)
+
 The Express application uses the Kysely migrations under `apps/server/src/db/migrations`. Run `npm run migrate` before starting a new build when `MIGRATIONS_ON_STARTUP=false`. Adaptive Journey migrations 040–042 add onboarding previews, evidence and activity history, and adaptation versions. Migrations `045_assistant_operator` and `046_orbit_project_assistant` add Orbit (`assistant_conversations.mode`/`operator_policy`, `assistant_messages.run_id`, `assistant_runs`, `assistant_tool_calls`, `projects.workspace_root`, `assistant_usage` telemetry columns, and `assistant_rate_buckets`). On startup (`apps/server/src/index.ts`), `recoverStaleAssistantRuns` marks any interrupted `'running'` runs as `'failed'` so concurrency quotas remain accurate across restarts. Existing project rows and evidence are preserved. The application uses built-in Journey templates when the AI provider is unavailable. [Solution Velocity setup](README.md)
 
 ### Optional Orbit & Autonomous Server Operator environment variables

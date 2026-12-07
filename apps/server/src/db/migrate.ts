@@ -47,6 +47,8 @@ import * as m043 from './migrations/043_practical_help_guides.js';
 import * as m044 from './migrations/044_assistant_workspace_batches.js';
 import * as m045 from './migrations/045_assistant_operator.js';
 import * as m046 from './migrations/046_orbit_project_assistant.js';
+import * as m047 from './migrations/047_sv_ads.js';
+import * as m048 from './migrations/048_sv_intelligence.js';
 
 /**
  * Migrations are imported statically so they are bundled into the production build.
@@ -99,7 +101,9 @@ const migrations: Record<string, Migration> = {
   '043_practical_help_guides': m043,
   '044_assistant_workspace_batches': m044,
   '045_assistant_operator': m045,
-  '046_orbit_project_assistant': m046
+  '046_orbit_project_assistant': m046,
+  '047_sv_ads': m047,
+  '048_sv_intelligence': m048
 };
 
 const provider: MigrationProvider = { getMigrations: async () => migrations };

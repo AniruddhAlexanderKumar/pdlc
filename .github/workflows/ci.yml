@@ -68,6 +68,10 @@ jobs:
         run: npm run build
       - name: Apply Kysely migrations to disposable PostgreSQL
         run: npm run migrate
+      - name: Verify disabled SV Ads infrastructure in an isolated database
+        run: |
+          node --input-type=module -e 'import pg from "pg"; const c = new pg.Client({connectionString: process.env.DATABASE_URL}); await c.connect(); await c.query("CREATE DATABASE sv_ads_check"); await c.end();'
+          DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/sv_ads_check APP_URL=http://127.0.0.1:4007 node --import tsx apps/server/scripts/sv-ads-smoke.mjs
       - name: Build production Docker image
         run: docker build -t solution-velocity:ci .
       - name: Verify production image health against migrated test database
@@ -84,6 +88,10 @@ jobs:
           done
       - name: Install Chromium
         run: npx playwright-core install --with-deps chromium
+      - name: Verify SV Intelligence access, privacy and dashboard
+        run: |
+          node --input-type=module -e 'import pg from "pg"; const c = new pg.Client({connectionString: process.env.DATABASE_URL}); await c.connect(); await c.query("CREATE DATABASE sv_intelligence_check"); await c.end();'
+          DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/sv_intelligence_check APP_URL=http://127.0.0.1:4011 SVI_BROWSER=true node --import tsx apps/server/scripts/sv-intelligence-smoke.mjs
       - name: API and browser integration tests
         env:
           CAD_NATIVE_EXPERIMENTAL: 'true'

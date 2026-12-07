@@ -1,5 +1,9 @@
 # Security Notes
 
+SV Intelligence publishes reviewed aggregate cells from a separate schema. The dashboard and review APIs require platform-admin access. External licenses are scoped to an approved commercial dataset version and disabled by default. [SV Intelligence privacy boundaries](SV_INTELLIGENCE.md)
+
+SV Ads uses a separate schema and server-enforced advertiser and platform-admin scopes. It has no live delivery, profiling, billing or tracking endpoint. [SV Ads privacy boundaries](SV_ADS.md)
+
 ## Solution Velocity Journey permissions
 
 The Design Studio task uses the same server-side assignment and progression checks as other Journey tasks. Prototyping or testing checks the required Studio prerequisite against saved, project-scoped design revisions. A materials entry or uploaded file does not satisfy that prerequisite.

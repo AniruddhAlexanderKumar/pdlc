@@ -1,0 +1,136 @@
+// Use a disposable local database and synthetic aggregates only.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+
+const target = new URL(process.env.DATABASE_URL);
+assert.ok(['localhost','127.0.0.1'].includes(target.hostname) && /^\/sv_intelligence_check(?:_[a-z0-9]+)?$/.test(target.pathname));
+const base = new URL(process.env.APP_URL);
+assert.ok(['localhost','127.0.0.1'].includes(base.hostname));
+const { createApp } = await import('../src/app.ts');
+const { db } = await import('../src/db/index.ts');
+const { migrateToLatest } = await import('../src/db/migrate.ts');
+const { sql } = await import('kysely');
+await migrateToLatest(() => {});
+const server = createApp().listen(Number(base.port),'127.0.0.1');
+await once(server,'listening');
+const root = '/intelligence';
+try {
+  function client() {
+    let cookie;
+    return {
+      get cookie() { return cookie; },
+      async call(method,path,expected,body,token) {
+        const r = await fetch(new URL('/api'+path,base),{
+          method,headers:{origin:base.origin,'content-type':'application/json',
+            ...(cookie ? {cookie} : {}),...(token ? {authorization:'Bearer '+token} : {})},
+          body:body === undefined ? undefined : JSON.stringify(body)
+        });
+        cookie = r.headers.get('set-cookie')?.split(';')[0] ?? cookie;
+        const data = r.status === 204 ? undefined : r.headers.get('content-type')?.includes('application/json') ? await r.json() : await r.text();
+        assert.equal(r.status,expected,`${method} ${path}: ${JSON.stringify(data)}`);
+        return data;
+      }
+    };
+  }
+  async function account(name, isAdmin = false) {
+    const session = client();
+    const profile = await session.call('POST','/auth/register',201,{
+      name,email:`intelligence-${randomUUID()}@example.test`,password:'Synthetic-Local-Test-721x!',workspaceName:name,acceptedTerms:true
+    });
+    if (isAdmin) await sql`UPDATE public.users SET is_admin=true WHERE id=${profile.user.id}::uuid`.execute(db);
+    return session;
+  }
+  const viewer = await account('Ordinary owner');
+  const editor = await account('Draft administrator',true);
+  const reviewer = await account('Review administrator',true);
+  const guest = client();
+  await guest.call('GET',root+'/admin/dashboard?section=market',401);
+  await viewer.call('GET',root+'/admin/dashboard?section=market',403);
+  await guest.call('GET',root+'/licensed/'+randomUUID(),404);
+  const query = root+'/admin/dashboard?section=market';
+  const endpoint = root+'/admin/datasets';
+  assert.deepEqual((await editor.call('GET',query,200)).cells,[]);
+  await editor.call('GET',query+'&industry=hardware&product=light',400);
+  const sample = {
+    scope:'operational',section:'market',metric:'materials',dimension:'category',cadence:'month',unit:'count',
+    provenance:'approved-first-party-aggregate',cells:[
+      { period:'2024-01-01',bucket:'polymers',value:37,eligibleUsers:40,independentBusinesses:12 },
+      { period:'2024-02-01',bucket:'polymers',value:55,eligibleUsers:50,independentBusinesses:12 },
+      { period:'2024-02-01',bucket:'metals',value:90,eligibleUsers:75,independentBusinesses:17 }
+    ]
+  };
+  await editor.call('POST',endpoint,404,{...sample,scope:'commercial'});
+  await editor.call('POST',endpoint,400,{...sample,cells:[{...sample.cells[0],eligibleUsers:29}]});
+  await editor.call('POST',endpoint,400,{...sample,cells:[{...sample.cells[0],cadFile:'private'}]});
+  const staged = await editor.call('POST',endpoint,201,sample);
+  await editor.call('POST',endpoint+'/'+staged.id+'/approve',400);
+  const draft = await reviewer.call('GET',endpoint+'/'+staged.id+'/review',200);
+  assert.equal(draft.cells.length,3);
+  assert.deepEqual((await editor.call('GET',query,200)).cells,[]);
+  await reviewer.call('POST',endpoint+'/'+staged.id+'/approve',204);
+  const fetched = await editor.call('GET',query+'&dimension=category&bucket=polymers&from=2024-02-01',200);
+  assert.equal(fetched.cells.length,1);
+  assert.equal(fetched.cells[0].value,60);
+  assert.equal('eligibleUsers' in fetched.cells[0],false);
+  const overlap = await editor.call('POST',endpoint,201,sample);
+  await reviewer.call('POST',endpoint+'/'+overlap.id+'/approve',409);
+  const alternate = await editor.call('POST',endpoint,201,{...sample,dimension:'industry',cells:[{...sample.cells[0],period:'2024-03-01'}]});
+  await reviewer.call('POST',endpoint+'/'+alternate.id+'/approve',409);
+  await editor.call('GET',endpoint+'/'+staged.id+'/export',404);
+  process.env.SV_INTELLIGENCE_EXPORT_ENABLED='true';
+  assert.match(await editor.call('GET',endpoint+'/'+staged.id+'/export',200),/polymers,60/);
+
+  process.env.SV_INTELLIGENCE_COMMERCIAL_COLLECTION_ENABLED='true';
+  const commercial = await editor.call('POST',endpoint,201,{...sample,scope:'commercial'});
+  await reviewer.call('POST',endpoint+'/'+commercial.id+'/approve',204);
+  assert.equal((await reviewer.call('GET',query,200)).cells.length,3);
+  process.env.SV_INTELLIGENCE_EXTERNAL_ACCESS_ENABLED='true';
+  const licenseInput = {datasetId:commercial.id,organization:'Synthetic enterprise',termsReference:'synthetic-terms',
+    purpose:'analytics',expiresAt:new Date(Date.now()+3600_000).toISOString()};
+  await reviewer.call('POST',root+'/admin/licenses',404,licenseInput);
+  process.env.SV_INTELLIGENCE_API_ENABLED='true';
+  await reviewer.call('POST',root+'/admin/licenses',404,{...licenseInput,purpose:'ai-training'});
+  const license = await reviewer.call('POST',root+'/admin/licenses',201,licenseInput);
+  await guest.call('GET',root+'/licensed/'+staged.id,401,undefined,license.token);
+  const release = await guest.call('GET',root+'/licensed/'+commercial.id,200,undefined,license.token);
+  assert.equal(release.cells.length,3);
+  assert.equal('actor_id' in release.cells[0],false);
+  await reviewer.call('DELETE',root+'/admin/licenses/'+license.id,204);
+  await guest.call('GET',root+'/licensed/'+commercial.id,401,undefined,license.token);
+  const { rows: [history] } = await sql`SELECT count(*) AS total FROM sv_intelligence.audit WHERE dataset_id=${commercial.id}::uuid`.execute(db);
+  assert.equal(history.total,5);
+  await viewer.call('GET',root+'/admin/access-audit',403);
+  assert.ok((await reviewer.call('GET',root+'/admin/access-audit',200))
+    .some(entry => entry.license_id === license.id && entry.action === 'licensed-read'));
+
+  if (process.env.SVI_BROWSER === 'true') {
+    const { chromium } = await import('playwright-core');
+    const browser = await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox']});
+    try {
+      const page = await browser.newPage({viewport:{width:390,height:844}});
+      const errors = [];
+      page.on('pageerror',error => errors.push(error.message));
+      const session = editor.cookie;
+      const separator = session.indexOf('=');
+      await page.context().addCookies([{name:session.slice(0,separator),value:session.slice(separator+1),url:base.origin}]);
+      await page.goto(new URL('/intelligence',base).href);
+      await page.getByRole('heading',{name:'SV Intelligence'}).waitFor();
+      await page.getByText('Insufficient approved data for these filters.').waitFor();
+      await page.getByRole('button',{name:'Market Intelligence',exact:true}).click();
+      await page.getByLabel('Metric').selectOption('materials');
+      await page.getByRole('heading',{name:'Group activity heatmap'}).waitFor();
+      await page.getByLabel('Group').selectOption('polymers');
+      await page.getByRole('button',{name:'2024-01-01: 40'}).click();
+      await page.getByText('2024-01-01 · 40',{exact:true}).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert.deepEqual(errors,[]);
+    } finally { await browser.close(); }
+  }
+  process.env.SV_INTELLIGENCE_ENABLED='false';
+  await reviewer.call('GET',query,404);
+  console.log('PASS SV Intelligence migration, admin access, approved aggregates, suppression, fixed breakdowns, exports, isolation, licenses and audit');
+} finally {
+  server.close();
+  await db.destroy();
+}

@@ -12,6 +12,7 @@ import { ToastProvider } from './components/Toast';
 import { Button, ConfirmProvider, Spinner } from './components/ui';
 import { AchievementsPage } from './pages/Achievements';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
+import { SvIntelligencePage } from './pages/SvIntelligence';
 import { AuthPage, ForgotPasswordPage, JoinPage, ResetPage, VerifyEmailPage } from './pages/auth/Auth';
 const AssistantPage = lazy(() => import('./pages/Assistant').then(m => ({ default: m.AssistantPage })));
 import { AssistantAdminPage } from './pages/admin/AssistantAdmin';
@@ -209,6 +210,7 @@ const router = createBrowserRouter([
           { path: '/admin', element: <AdminDashboard /> },
           { path: '/admin/help', element: <HelpAdminPage /> },
           { path: '/admin/assistant', element: <AssistantAdminPage /> },
+          { path: '/intelligence', element: <SvIntelligencePage /> },
           { path: '/analytics', element: <AdminDashboard /> }
         ]
       },

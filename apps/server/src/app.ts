@@ -14,6 +14,8 @@ import { HttpError } from './lib/http.js';
 import { logger } from './lib/logger.js';
 import { authRouter } from './routes/auth.js';
 import { adminRouter } from './routes/admin.js';
+import { adsRouter } from './routes/sv-ads.js';
+import { intelligenceRouter } from './routes/intelligence.js';
 import { aiRouter } from './routes/ai.js';
 import { analyticsRouter } from './routes/analytics.js';
 import { accessRequestsRouter } from './routes/access-requests.js';
@@ -105,7 +107,7 @@ export function createApp() {
     pinoHttp({
       logger,
       // Log writes only (reads are noisy), with just the fields worth keeping.
-      autoLogging: { ignore: (req) => req.method === 'GET' },
+      autoLogging: { ignore: (req) => req.method === 'GET' || /^\/api\/(?:sv-ads|intelligence)(?:[/?]|$)/.test(req.originalUrl) },
       serializers: {
         req: (req) => ({ id: req.id, method: req.method, url: req.url, ip: req.remoteAddress }),
         res: (res) => ({ statusCode: res.statusCode })
@@ -153,6 +155,8 @@ export function createApp() {
   api.use('/help-admin', requireAuth, helpAdminRouter);
   api.use('/analytics', analyticsRouter);
   api.use('/admin', requireAuth, adminRouter);
+  api.use('/sv-ads', requireAuth, adsRouter);
+  api.use('/intelligence', intelligenceRouter);
   api.use('/workspace', requireAuth, workspaceRouter);
   api.use('/game', requireAuth, gameRouter);
   api.use('/dashboard', requireAuth, dashboardRouter);
