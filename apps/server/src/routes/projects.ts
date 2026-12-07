@@ -218,6 +218,23 @@ projectsRouter.post(
   })
 );
 
+projectsRouter.patch(
+  '/:projectId/settings',
+  requireRole('owner', 'admin'),
+  route(async (req, res) => {
+    const actor = auth(req);
+    if (actor.workspaceMode !== 'team' || actor.isDemo) throw forbidden('Project management is available to team workspace owners and admins.');
+    const id = parse(uuid, param(req, 'projectId'));
+    const changes = parse(z.object({ name: shortText(120).min(1), description: shortText(2000) }).strict(), req.body);
+    const project = await db.updateTable('projects')
+      .set({ ...changes, updated_at: new Date() })
+      .where('id', '=', id).where('workspace_id', '=', actor.workspaceId)
+      .returning(['id', 'name', 'description', 'updated_at']).executeTakeFirst();
+    if (!project) throw notFound('Project');
+    res.json({ id: project.id, name: project.name, description: project.description, updatedAt: project.updated_at.toISOString() });
+  })
+);
+
 projectsRouter.get(
   '/:projectId/issues',
   route(async (req, res) => {

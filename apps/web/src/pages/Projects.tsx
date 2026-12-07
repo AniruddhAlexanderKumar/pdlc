@@ -34,13 +34,14 @@ export function ProjectsPage() {
       <PageHeader
         title="Choose a project"
         subtitle="Select a project to work on its issues and linked diagrams. Your existing workspace data stays where it is."
-        actions={
-          canCreate ? (
+        actions={<div className="flex flex-wrap items-center gap-3">
+          {me.workspace.mode === "team" && canCreate && !me.demo && <Link to="/projects/manage" className="text-sm font-medium text-blue-700 underline dark:text-blue-300">Manage projects</Link>}
+          {canCreate ? (
             <Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>
               New project
             </Button>
-          ) : undefined
-        }
+          ) : undefined}
+        </div>}
       />
       <div className="space-y-4 px-4 py-5 md:px-6">
         <Link to="/help/first-project" className="text-sm font-medium text-blue-700 hover:underline">How do projects work?</Link>

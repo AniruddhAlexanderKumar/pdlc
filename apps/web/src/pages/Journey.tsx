@@ -96,9 +96,11 @@ export function JourneyPage() {
             title={me.workspace.role === 'member' ? 'No projects yet' : 'Start with your idea'}
             body={me.workspace.role === 'member' ? 'Ask your workspace admin when a project will be ready.' : 'Describe what you want to build. You can look over the plan before starting.'}
             action={me.workspace.role !== 'member' ? (
-              <Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>
-                Create a project
-              </Button>
+              <div className="flex flex-wrap justify-center gap-3">
+                <Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>Create a project</Button>
+                {me.workspace.mode === 'team' && !me.demo && <Link to="/projects/manage"
+                  className="inline-flex min-h-10 items-center text-sm font-medium text-blue-700 underline dark:text-blue-300">Manage projects</Link>}
+              </div>
             ) : undefined}
           />
         </div>
@@ -134,6 +136,7 @@ function JourneyHeader({ project, onSelect, onCreate }: { project: Project; onSe
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ProjectSelector selectedId={project.id} onSelect={onSelect} onCreate={onCreate} />
+          {!me.demo && me.workspace.mode === 'team' && me.workspace.role !== 'member' && <Link to="/projects/manage" className="inline-flex min-h-10 items-center px-2 text-sm font-medium text-blue-700 hover:underline dark:text-blue-300">Manage projects</Link>}
           {!me.demo && <Link to={`/assistant?project=${project.id}`} className="inline-flex min-h-10 items-center gap-1.5 px-1 text-sm font-semibold text-blue-700 hover:underline dark:text-blue-300">
             <Sparkles aria-hidden="true" className="h-4 w-4" /> Ask Orbit
           </Link>}
@@ -205,10 +208,11 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
   const canReview = (!adaptive && !team) || me.workspace.role !== 'member';
   const complete = summary.percent === 100 && !current;
   return <div className="mx-auto max-w-4xl space-y-7 px-4 py-6 sm:px-8 sm:py-8">
-    <Card className="overflow-hidden rounded-xl">
+    <Card className="overflow-hidden rounded-xl border-t-4 border-t-blue-500">
       <div className="space-y-4 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">{complete ? 'Status' : 'Next step'}</p>
             <p className="text-sm font-semibold text-blue-700 dark:text-blue-300">{current ? stageTitle(current) : 'Project Journey'}</p>
             <h2 className="mt-1 break-words text-xl font-semibold sm:text-2xl">{nextLabel?.title ?? (complete ? 'Journey complete' : current ? 'Finish the work in this stage' : 'Add work to your Journey')}</h2>
             {nextLabel && <p className="mt-1 break-words text-sm text-zinc-600 dark:text-zinc-300">{nextAction?.reason || nextLabel.description}</p>}
@@ -264,7 +268,8 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
       </div>
     </Card>
     <JourneyAdaptation projectId={projectId} adaptive={adaptive} />
-    <section aria-label="Development path" className="relative isolate space-y-8 before:absolute before:bottom-7 before:left-[1.3rem] before:top-6 before:-z-10 before:w-0.5 before:bg-blue-100 md:before:left-1/2 md:before:-translate-x-1/2 dark:before:bg-blue-950">
+    <h2 className="text-lg font-semibold">Project stages</h2>
+    <section aria-label="Development path" className="space-y-3">
       {stages.map((stage) => {
         const active = stage.id === current?.id;
         const title = stageTitle(stage);
@@ -272,21 +277,17 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
           : stage.state === 'completed' ? 'Complete' : active ? 'Current stage'
           : stage.totalUnits === 0 ? 'No steps yet' : 'Upcoming';
         const legacyLocked = !adaptive && Boolean(current && stage.position > current.position);
-        return <section key={stage.id} id={stage.id} className="scroll-m-4 space-y-2" aria-label={title}>
-          <div className="pl-12 md:flex md:justify-center md:pl-0">
-            <div className="inline-block max-w-sm rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2 md:text-center dark:border-zinc-800 dark:bg-zinc-950">
-              <h2 className="break-words text-base font-semibold">{title}</h2>
-              <p className={cx('text-xs', active ? 'font-semibold text-blue-700 dark:text-blue-300' : 'text-zinc-600 dark:text-zinc-400')}>{state}</p>
-              {stage.description && <p className="mt-1 break-words text-sm text-zinc-600 dark:text-zinc-400">{stage.description}</p>}
-            </div>
+        return <section key={stage.id} id={stage.id} className={cx("scroll-m-4 rounded-xl border bg-white dark:bg-zinc-900", active ? "border-blue-300 dark:border-blue-800" : "border-zinc-200 dark:border-zinc-800")} aria-label={title}>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
+            <h2 className="break-words text-base font-semibold">{title}</h2>
+            <p className={cx('text-xs', active ? 'font-semibold text-blue-700 dark:text-blue-300' : 'text-zinc-600 dark:text-zinc-400')}>{state}</p>
           </div>
-          <ol className="space-y-2">
-            {stage.activities.map((activity, index) => <PathStep
+          <ol className="divide-y divide-zinc-100 dark:divide-zinc-800">
+            {stage.activities.map(activity => <PathStep
               key={activity.id}
               projectId={projectId}
               activity={activity}
               guidance={journey.data?.journey.adaptiveProfile?.guidance}
-              alternate={index % 2 !== 0}
               selected={activity.id === openStep}
               recommended={activity.id === next?.id}
               locked={legacyLocked && activity.status !== 'completed'}
@@ -294,7 +295,7 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
               onContinue={next && next.id !== activity.id ? () => goTo(next.id, true) : undefined}
             />)}
           </ol>
-          {(!legacyLocked || stage.totalUnits === 0) && <details open={history === stage.id ? true : undefined} className="ml-12 rounded-md text-sm md:ml-0 md:text-center">
+          {(!legacyLocked || stage.totalUnits === 0) && <details open={history === stage.id ? true : undefined} className="border-t border-zinc-100 px-2 text-sm dark:border-zinc-800">
             <summary id={`records-${stage.id}`} className="cursor-pointer px-3 py-2 font-medium text-zinc-600 dark:text-zinc-300" onClick={() => {
               if (history === stage.id) setHistory(null);
             }}>Project history and step details{stage.issues.length ? ` (${stage.issues.length} team tasks)` : ''}</summary>
@@ -326,18 +327,17 @@ const pathStates = {
   skipped: { label: 'Skipped', icon: Minus, tone: 'border-zinc-200 bg-zinc-100 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400' }
 } as const;
 
-function PathStep({ projectId, activity, guidance, alternate, selected, recommended, locked, onSelect, onContinue }: {
+function PathStep({ projectId, activity, guidance, selected, recommended, locked, onSelect, onContinue }: {
   projectId: string;
   activity: JourneyActivity;
   guidance?: 'guided' | 'concise';
-  alternate: boolean;
   selected: boolean;
   recommended: boolean;
   locked: boolean;
   onSelect: () => void;
   onContinue?: () => void;
 }) {
-  const { title, description, optional } = stepLabel(activity);
+  const { title, optional } = stepLabel(activity);
   const state = activity.skipped ? 'skipped'
     : locked ? 'locked'
     : activity.state ?? (activity.waitingOn.length > 0 || activity.status === 'blocked' ? 'locked'
@@ -351,28 +351,26 @@ function PathStep({ projectId, activity, guidance, alternate, selected, recommen
       aria-controls={selected ? `work-${activity.id}` : undefined}
       aria-current={recommended ? 'step' : undefined}
       onClick={onSelect}
-      className="group grid w-full grid-cols-[2.75rem_minmax(0,1fr)] items-start gap-2 rounded-xl text-left focus-visible:outline-2 focus-visible:outline-blue-500 md:grid-cols-[minmax(0,1fr)_3.75rem_minmax(0,1fr)] md:gap-3"
+      className="group flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-blue-500 dark:hover:bg-zinc-800"
     >
       <span className={cx(
-        'col-start-1 row-start-1 mt-1 flex size-11 items-center justify-center rounded-full border motion-safe:transition-colors md:col-start-2 md:justify-self-center',
+        'flex size-8 shrink-0 items-center justify-center rounded-full border',
         tone,
         recommended && 'ring-2 ring-blue-500 ring-offset-2 dark:ring-offset-zinc-950',
       )}><Icon className="size-[18px]" aria-hidden="true" /></span>
       <span className={cx(
-        'col-start-2 row-start-1 min-w-0 rounded-xl border bg-white px-3 py-2 motion-safe:transition-colors dark:bg-zinc-900',
-        alternate ? 'md:col-start-3' : 'md:col-start-1',
-        recommended || selected ? 'border-blue-400 dark:border-blue-700' : 'border-zinc-200 dark:border-zinc-800',
+        'min-w-0 flex-1',
+        recommended || selected ? 'text-blue-800 dark:text-blue-300' : '',
         state === 'locked' ? 'text-zinc-600 dark:text-zinc-400' : 'group-hover:border-blue-300 dark:group-hover:border-blue-700',
       )}>
         <span className="flex items-start justify-between gap-2">
           <span className="break-words font-semibold [overflow-wrap:anywhere]">{title}</span>
           <ChevronDown aria-hidden="true" className={cx('mt-0.5 size-4 shrink-0 text-zinc-500 motion-safe:transition-transform', selected && 'rotate-180')} />
         </span>
-        {state !== 'locked' && description && <span className="mt-0.5 block break-words text-sm text-zinc-600 dark:text-zinc-400">{description}</span>}
         <span className="mt-0.5 block text-xs text-zinc-600 dark:text-zinc-400">{label}{optional && !activity.skipped && ' · Optional'}</span>
       </span>
     </button>
-    {selected && <div id={`work-${activity.id}`} className="relative ml-[3.25rem] mt-2 rounded-xl border border-zinc-200 bg-white motion-safe:animate-rise md:ml-0 dark:border-zinc-800 dark:bg-zinc-900">
+    {selected && <div id={`work-${activity.id}`} className="mx-3 mb-3 rounded-lg border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950">
       <StepWork key={activity.id} projectId={projectId} activity={activity} defaultGuidance={guidance} locked={state === 'locked'} onContinue={onContinue} />
     </div>}
   </li>;

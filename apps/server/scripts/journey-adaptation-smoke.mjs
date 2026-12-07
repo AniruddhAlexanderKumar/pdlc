@@ -75,6 +75,20 @@ await other('POST', '/auth/register', {
   name: 'Other Owner', email: `adapt-other-${run}@example.com`, password, workspaceName: 'Other Lab', acceptedTerms: true
 }, 201);
 await other('GET', `${root}/adaptations`, undefined, 404);
+const settingsPath = `/projects/${project.id}/settings`;
+const settings = { name: 'Updated handheld tester', description: 'Workspace project details' };
+await member('PATCH', settingsPath, settings, 403);
+await other('PATCH', settingsPath, settings, 404);
+await owner('PATCH', settingsPath, settings, 200);
+const { data: adminInvite } = await owner('POST', '/workspace/invites', { role: 'admin' }, 201);
+const teamAdmin = client();
+await teamAdmin('POST', '/auth/register', {
+  name: 'Project Admin', email: `adapt-admin-${run}@example.com`, password,
+  inviteToken: adminInvite.url.split('/join/')[1], acceptedTerms: true
+}, 201);
+await teamAdmin('PATCH', settingsPath, { ...settings, name: 'Handheld tester' }, 200);
+await teamAdmin('PATCH', settingsPath, { ...settings, key: 'NEWKEY' }, 400);
+
 await other('PATCH', `${root}/records/${requirement.id}`, { label: 'Foreign change' }, 404);
 
 const { data: otherProject } = await owner('POST', '/projects', { key: 'OTHER', name: 'Another product', template: 'software' }, 201);

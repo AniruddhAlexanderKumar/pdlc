@@ -22,7 +22,7 @@ The API stores each preview for 24 hours under its originating user and workspac
 
 ## Work through the path
 
-Open a circular node to see its instructions, effort, expected work and an example. A node can be locked, available, in progress, under review, completed or in need of revision. The top of the page shows the current stage, completion percentage, a recommended step and its blockers. Completed steps stay available to revisit.
+Open a step in the stage list to see its instructions, effort, expected work and an example. A node can be locked, available, in progress, under review, completed or in need of revision. The top of the page shows the current stage, completion percentage, a recommended step and its blockers. Completed steps stay available to revisit.
 
 An adaptive step can require a written response, research, a requirement, a budget, a design or prototype, an uploaded file, a test or a decision. The server checks dependencies and evidence before completion. Eligible notes, research, budgets and decisions can use **Save and finish step** to record the evidence and finish the step in a single transaction. **Go to next step** opens the next recommendation. For a step that needs approval, submit the work for review. Owners and admins can approve or request revisions. Optional adaptive steps can be marked not applicable with a reason. In a team workspace, an owner or admin assigns each step from its workspace. Only the assignee can submit evidence, request review, skip an optional step, or finish the step. Approvals are recorded by an owner or admin. The assignee then finishes the approved step. Personal workspaces can finish steps without assigning them. Discussion and activity revisions are visible in the milestone workspace.
 
@@ -78,3 +78,7 @@ The browser script accepts a local Chromium executable through `CHROMIUM_PATH`. 
 New accounts open Journey with the quick walkthrough and a button to create a project. People can start a project while taking the walkthrough, skip it, or restart it from the account menu.
 
 An approved adaptation on an adaptive Journey adds a follow-up as a prerequisite for affected unfinished steps. It preserves existing evidence and completed work. A failed test or blocked step can prefill an impact proposal. Other changes, including schedule and resource changes, can be reported in Journey updates. The Assistant uses authorised saved records and file metadata. It does not inspect arbitrary attachment contents.
+
+## Manage team projects
+
+Select **Manage projects** from Journey or Projects to search, create, or edit team projects. Workspace owners and admins can update a project’s name and description through `PATCH /api/projects/:projectId/settings`. The project key stays stable so existing references keep working.

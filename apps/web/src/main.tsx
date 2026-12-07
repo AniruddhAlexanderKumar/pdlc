@@ -23,6 +23,7 @@ import { MaterialsPage } from './pages/Materials';
 import { ProductPage } from './pages/product/ProductPage';
 import { ProductsPage } from './pages/Products';
 import { ProjectsPage } from './pages/Projects';
+import { ManageProjectsPage } from './pages/ManageProjects';
 import { ProjectHomePage } from './pages/ProjectHome';
 import { ProjectIssuesPage } from './pages/ProjectIssues';
 const TeamworkGraphPage = lazy(() => import('./pages/TeamworkGraph').then(m => ({ default: m.TeamworkGraphPage })));
@@ -225,6 +226,7 @@ const router = createBrowserRouter([
               { path: '/dashboard', element: <DashboardPage /> },
               { path: '/products', element: <ProductsPage /> },
               { path: '/projects', element: <ProjectsPage /> },
+              { path: '/projects/manage', element: <ManageProjectsPage /> },
               { path: '/designs', element: <Suspense fallback={<Spinner label="Loading Design Studio" />}><DesignStudioHomePage /></Suspense> },
               { path: '/designs/sketches', element: <StudioHomePage /> },
               { path: '/designs/diagrams', element: <Suspense fallback={<Spinner label="Loading Design Studio" />}><DesignStudioPage /></Suspense> },

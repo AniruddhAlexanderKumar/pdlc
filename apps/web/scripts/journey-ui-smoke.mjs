@@ -201,7 +201,7 @@ try {
     page.getByRole('button', { name: 'What should I work on next?', exact: true }).click()
   ]);
   assert.equal(answer.status(), 201, await answer.text());
-  await page.getByRole('heading', { name: 'Journey progress · 0%', exact: true }).waitFor();
+  await page.getByText(/Journey progress:?\s*(?:·\s*)?0%/).first().waitFor();
   await page.getByRole('button', { name: 'Choose Project', exact: true }).click();
   const chooseProjectDialog = page.getByRole('dialog', { name: 'Choose Project' });
   await chooseProjectDialog.waitFor();
@@ -544,6 +544,16 @@ try {
   await memberStep.getByLabel('Step notes').fill('Students need a shared list they can use during class.');
   await memberStep.getByRole('button', { name: 'Save and finish step' }).click();
   await memberStep.getByText('Step complete', { exact: true }).waitFor();
+  assert.equal(await teamMember.getByRole('link', { name: 'Manage projects', exact: true }).count(), 0);
+  await teamMember.goto(base + '/projects/manage');
+  await teamMember.waitForURL(url => url.pathname === '/projects');
+  await teamOwner.getByRole('link', { name: 'Manage projects', exact: true }).click();
+  await teamOwner.getByRole('heading', { name: 'Manage projects', exact: true }).waitFor();
+  await teamOwner.getByLabel('Search team projects').fill('TEAMAPP');
+  await teamOwner.getByRole('button', { name: 'Edit details', exact: true }).click();
+  await teamOwner.getByLabel('Project name').fill('Team reading list revised');
+  await teamOwner.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await teamOwner.getByRole('heading', { name: 'Team reading list revised', exact: true }).waitFor();
   await teamOwner.close();
   await teamMember.close();
   console.log('PASS owner assignment and assignee-only completion on mobile');
