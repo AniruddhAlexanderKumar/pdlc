@@ -194,7 +194,7 @@ try {
   assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Journey','Design Studio','Orbit']);
   await page.getByRole('link', { name: 'Ask Orbit', exact: true }).click();
   await page.getByRole('heading', { name: 'Orbit', exact: true }).waitFor();
-  await page.getByText('DESKLIGHT · Desk light').waitFor();
+  await page.getByRole('button', { name: /^DESKLIGHT · Desk light ·/ }).waitFor();
   await page.getByText(/Project workspace active/).waitFor();
   const [answer] = await Promise.all([
     page.waitForResponse(response => /\/assistant\/conversations\/[^/]+\/runs$/.test(response.url())),
@@ -210,7 +210,7 @@ try {
   await page.getByRole('button', { name: 'Choose Project', exact: true }).click();
   await chooseProjectDialog.waitFor();
   await chooseProjectDialog.getByRole('option', { name: /Desk light/ }).click();
-  await page.getByText('DESKLIGHT · Desk light').waitFor();
+  await page.getByRole('button', { name: /^DESKLIGHT · Desk light ·/ }).waitFor();
   assert.equal(await page.getByText(/shell_exec|write_reversible|destructive_or_external|Server Operator/).count(), 0);
   await page.getByRole('button', { name: 'Chats', exact: true }).click();
   await page.getByRole('complementary', { name: 'Conversation history' }).getByRole('button', { name: 'What should I work on next?', exact: true }).waitFor();
