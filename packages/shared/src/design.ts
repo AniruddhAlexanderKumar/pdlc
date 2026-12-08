@@ -1,5 +1,9 @@
 /** Versioned, editable source for the initial conceptual diagram editor. */
-export type DiagramNode = { id: string; label: string; x: number; y: number };
+export const DIAGRAM_SHAPES = ['box', 'ellipse', 'diamond'] as const;
+export type DiagramNode = {
+  id: string; label: string; x: number; y: number;
+  shape?: typeof DIAGRAM_SHAPES[number]; color?: string;
+};
 export type DiagramEdge = { id: string; from: string; to: string; label: string };
 export type DiagramSource = { schemaVersion: 1; nodes: DiagramNode[]; edges: DiagramEdge[] };
 export type ModelSource = {

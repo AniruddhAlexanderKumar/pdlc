@@ -1,3 +1,5 @@
+import { DiagramShape } from './DiagramShape';
+import { connectorBounds } from './diagramGeometry';
 import { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -153,10 +155,10 @@ function DiagramSnapshot({source}: {source:DiagramSource}) {
   return <svg role="img" aria-label="Saved diagram" viewBox={`${minX} ${minY} ${maxX-minX} ${maxY-minY}`} className="h-full w-full" preserveAspectRatio="xMidYMid meet">
     {source.edges.map(edge => {
       const from = nodes.get(edge.from), to = nodes.get(edge.to);
-      return from && to ? <line key={edge.id} x1={from.x+70} y1={from.y+24} x2={to.x+70} y2={to.y+24} stroke="#64748b" strokeWidth="2" /> : null;
+      return from && to ? <line key={edge.id} {...connectorBounds(from,to)} stroke="#64748b" strokeWidth="2" /> : null;
     })}
-    {source.nodes.map(node => <g key={node.id}><rect x={node.x} y={node.y} width="140" height="48" rx="8" fill="#dbeafe" stroke="#2563eb" />
-      <text x={node.x+12} y={node.y+29} fill="#172554" fontSize="12">{node.label.length>19 ? node.label.slice(0,18)+'…' : node.label}</text>
+    {source.nodes.map(node => <g key={node.id}><DiagramShape node={node} />
+      <text x={node.x+80} y={node.y+46} textAnchor="middle" fill="#172554" fontSize="12">{node.label.length>19 ? node.label.slice(0,18)+'…' : node.label}</text>
     </g>)}
   </svg>;
 }

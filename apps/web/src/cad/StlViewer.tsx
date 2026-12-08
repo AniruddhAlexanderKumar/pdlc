@@ -487,10 +487,20 @@ export function StlViewer({
     rotRef.current.y = -0.6;
     rotRef.current.zoom = 2.5;
   };
+  const setView = (view: string) => {
+    if (view === 'isometric') return resetView();
+    rotRef.current.x = view === 'front' ? -Math.PI / 2 : 0;
+    rotRef.current.y = view === 'right' ? Math.PI / 2 : 0;
+  };
 
   return (
     <>
     {inspect && <div className="mb-2 flex flex-wrap gap-3 text-sm">
+      <label>View <select className="rounded border border-zinc-300 bg-transparent p-1" value="" onChange={event => setView(event.target.value)}>
+        <option value="" disabled>Choose a view</option>
+        <option value="isometric">Orbit view</option><option value="top">Top</option>
+        <option value="front">Front</option><option value="right">Right</option>
+      </select></label>
       <label>Section axis <select className="rounded border border-zinc-300 bg-transparent p-1" value={axis} onChange={event => setAxis(Number(event.target.value))}>
         <option value={0}>X</option><option value={1}>Y</option><option value={2}>Z</option>
       </select></label>

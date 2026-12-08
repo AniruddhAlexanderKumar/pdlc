@@ -15,3 +15,9 @@ Use **Review version** to open a saved diagram or 3D model. The review link incl
 **Inspect STL** accepts local STL exports up to 5 MB. Orbit, zoom, read overall bounds and clip along X, Y or Z. Sectioning hides geometry beyond the plane and leaves the underlying model intact. STL lacks units, so this viewer assumes millimetres. This workflow works with CAD tools that can export STL. Live vendor connectors, assembly interference analysis and automated BOM or compliance impact calculations are beyond this workflow.
 
 Migration `049_studio_concepts` adds the concept cards and revision comments. The board, reference image endpoints and revision reviews check the active workspace on the server. The new board and notes preserve the existing Design Studio version history and Journey evidence rules.
+
+## Draw and exchange diagrams
+
+Use the canvas inspector to switch a box to an ellipse or diamond and choose a fill color. Hold Shift to select several boxes, then use **Align left** or **Align top**. **Connect boxes** lets you choose the source and destination directly on the canvas. Shapes and colors are saved in each revision and carried through to reviews and visual exports.
+
+Use SVG or PNG for design-tool handoff and DXF for a 2D drafting handoff. DXF includes the shape outlines, connectors and box labels in unitless drawing coordinates. Open it in a CAD tool and assign units before treating it as a measured drawing. Use STL for 3D model exchange. Saved models and local STL previews also offer Top, Front and Right views. These file workflows are manual.

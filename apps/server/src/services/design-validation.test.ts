@@ -11,4 +11,6 @@ test('diagram source rejects duplicate IDs, dangling and self edges, unknown ver
  assert(!diagramSourceSchema.safeParse({...source,edges:[{...source.edges[0],to:a}]}).success);
  assert(!diagramSourceSchema.safeParse({...source,nodes:[{...source.nodes[0],x:-1}]}).success);
  assert(!diagramSourceSchema.safeParse({...source,arbitrary:'unexpected'}).success);
+ assert(diagramSourceSchema.safeParse({...source,nodes:[{...source.nodes[0],shape:'ellipse',color:'#c7f4eb'},source.nodes[1]]}).success);
+ assert(!diagramSourceSchema.safeParse({...source,nodes:[{...source.nodes[0],color:'url(https://example.test)'},source.nodes[1]]}).success);
 });

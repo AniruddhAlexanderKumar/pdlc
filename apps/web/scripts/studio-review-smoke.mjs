@@ -69,6 +69,26 @@ try {
   await page.getByLabel('Revision',{exact:false}).selectOption('1');
   await page.getByText('No comments on this version yet.').waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.getByRole('link',{name:'Open editor'}).click();
+  await page.getByRole('button',{name:'Select Lamp body',exact:true}).press('Enter');
+  await page.getByLabel('Box shape').selectOption('ellipse');
+  await page.getByRole('button',{name:'Mint',exact:true}).click();
+  await page.getByRole('button',{name:'Add box',exact:true}).click();
+  await page.getByRole('button',{name:'Select New box',exact:true}).press('Enter');
+  await page.getByRole('button',{name:'Select Lamp body',exact:true}).press('Shift+Enter');
+  await page.getByRole('button',{name:'Align top',exact:true}).click();
+  await page.getByRole('button',{name:'Connect boxes',exact:true}).click();
+  await page.getByRole('button',{name:'Select Lamp body',exact:true}).press('Enter');
+  await page.getByRole('button',{name:'Select New box',exact:true}).press('Enter');
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button',{name:'Export DXF',exact:true}).click();
+  assert.match((await downloadPromise).suggestedFilename(), /\.dxf$/);
+  await page.getByRole('status').filter({ hasText:/^Saved$/ }).waitFor();
+  const saved = await request(page.request,'GET','/designs/'+document.id,undefined,200);
+  assert.equal(saved.source.nodes[0].shape,'ellipse');
+  assert.equal(saved.source.nodes[0].color,'#c7f4eb');
+  assert.equal(saved.source.nodes[0].y,saved.source.nodes[1].y);
+  assert.equal(saved.source.edges.length,1);
   await page.goto(base+`/designs?project=${project.id}&view=inspect`);
   await page.getByLabel('STL file').setInputFiles({name:'triangle.stl',mimeType:'model/stl',buffer:Buffer.from(
     'solid triangle\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 0\n   vertex 10 0 0\n   vertex 0 10 0\n  endloop\n endfacet\nendsolid triangle')});

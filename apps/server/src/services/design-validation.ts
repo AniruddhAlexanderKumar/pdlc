@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { DIAGRAM_SHAPES } from '@sv/shared';
 import { shortText, uuid } from '../lib/http.js';
 
-const node = z.object({ id: uuid, label: shortText(120).min(1), x: z.number().finite().min(0).max(1760), y: z.number().finite().min(0).max(1120) }).strict();
+const node = z.object({ id: uuid, label: shortText(120).min(1), x: z.number().finite().min(0).max(1760), y: z.number().finite().min(0).max(1120), shape: z.enum(DIAGRAM_SHAPES).optional(), color: z.string().regex(/^#[0-9a-f]{6}$/i).optional() }).strict();
 const edge = z.object({ id: uuid, from: uuid, to: uuid, label: shortText(80) }).strict();
 export const diagramSourceSchema = z.object({ schemaVersion: z.literal(1), nodes: z.array(node).max(100), edges: z.array(edge).max(200) }).strict().superRefine((source, ctx) => {
   const ids = new Set<string>();
