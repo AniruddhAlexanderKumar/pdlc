@@ -2,6 +2,8 @@
 
 ## Deploying the Solution Velocity workspace
 
+Migration 049 adds project concept cards, JPEG references and comments on saved design revisions. [Studio review workflow](docs/design-studio.md)
+
 Migration 047 adds the dormant SV Ads schema. Keep all SV Ads flags unset during ordinary deployments. [SV Ads operations](SV_ADS.md)
 
 Migration 048 adds SV Intelligence. Keep commercial collection, external access, exports, the licensed API and AI licensing disabled unless specifically authorized. [SV Intelligence operations](SV_INTELLIGENCE.md)

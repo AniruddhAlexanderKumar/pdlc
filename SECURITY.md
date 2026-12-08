@@ -13,6 +13,8 @@ The Express application scopes Journey, design, evidence, proposals and Assistan
 
 ## Founder prototype and Design Studio
 
+Concept board edits are restricted to the author or workspace managers, and selecting a concept requires a workspace owner or admin. Review notes and resized JPEG references stay inside the active workspace. Copied review URLs still require authentication. [Studio review workflow](docs/design-studio.md)
+
 The upstream `/api/founders-console` prototype returns sample records and simulated outcomes and lacks a founder-specific authorization boundary. It is unmounted and its namespace is denied for all methods before ordinary session loading; the prototype UI is unavailable. The separate experimental founder flows remain local/test-only and their production security review remains blocked. No founder-management rollout is implied by CI.
 
 The 3D editor runs locally in the browser. CSP limits frames to the application origin. Product exports are generated on the server from a saved model version associated with the same workspace and product. The separate upstream NVIDIA vision service accepts image URLs, falls back from the NVIDIA key to the generic AI key, and logs/returns upstream error text. Its credential routing, data disclosure and error handling require review before production use; the TypeScript fix alone is not security approval.

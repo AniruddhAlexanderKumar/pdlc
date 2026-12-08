@@ -128,3 +128,44 @@ designsRouter.get('/:id/revisions/:revision/stl', route(async (req, res) => {
   res.set('Cache-Control', 'no-store').attachment(`${document.title}-v${revision}.stl`)
     .type('application/octet-stream').send(Buffer.from(mesh));
 }));
+
+async function checkedRevision(actor: AuthContext, id: string, revision: number) {
+  await getDocument(db, actor, id);
+  const {rows:[version]} = await sql<{source: DiagramSource | ModelSource}>`
+    SELECT source FROM design_revisions WHERE document_id=${id}::uuid AND revision=${revision}
+  `.execute(db);
+  if (!version) throw notFound('Design revision');
+  return version;
+}
+const versionNumber = z.coerce.number().int().min(1).max(2147483647);
+designsRouter.get('/:id/revisions/:revision', route(async(req,res) => {
+  const version = await checkedRevision(auth(req),parse(uuid,param(req,'id')),parse(versionNumber,param(req,'revision')));
+  res.set('Cache-Control','no-store').json(version);
+}));
+designsRouter.get('/:id/revisions/:revision/notes', route(async(req,res) => {
+  const id = parse(uuid,param(req,'id'));
+  const revision = parse(versionNumber,param(req,'revision'));
+  await checkedRevision(auth(req),id,revision);
+  const {rows} = await sql`
+    SELECT n.id,n.body,n.x,n.y,n.created_at AS "createdAt",u.name AS author
+    FROM studio_revision_notes n LEFT JOIN users u ON u.id=n.author_id
+    WHERE n.design_id=${id}::uuid AND n.revision=${revision} ORDER BY n.created_at DESC,n.id LIMIT 100
+  `.execute(db);
+  res.set('Cache-Control','no-store').json(rows);
+}));
+designsRouter.post('/:id/revisions/:revision/notes', route(async(req,res) => {
+  const actor = auth(req);
+  const id = parse(uuid,param(req,'id'));
+  const revision = parse(versionNumber,param(req,'revision'));
+  const data = parse(z.object({
+    body:shortText(1200).min(1),
+    pin:z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1)}).strict().optional()
+  }).strict(),req.body);
+  const version = await checkedRevision(actor,id,revision);
+  if (data.pin && !('nodes' in version.source)) throw badRequest('Canvas pins are available on diagrams.');
+  const {rows:[note]} = await sql`
+    INSERT INTO studio_revision_notes(design_id,revision,author_id,body,x,y)
+    VALUES (${id}::uuid,${revision},${actor.userId}::uuid,${data.body},${data.pin?.x ?? null},${data.pin?.y ?? null}) RETURNING id
+  `.execute(db);
+  res.status(201).json(note);
+}));

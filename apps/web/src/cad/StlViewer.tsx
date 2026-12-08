@@ -6,6 +6,7 @@ type StlViewerProps = ({ url: string; bytes?: never } | { bytes: ArrayBuffer; ur
   className?: string;
   height?: number;
   autoRotate?: boolean;
+  inspect?: boolean;
 };
 
 interface ParsedMesh {
@@ -238,8 +239,13 @@ export function StlViewer({
   bytes,
   className = '',
   height = 360,
-  autoRotate = true
+  autoRotate = true,
+  inspect = false
 }: StlViewerProps) {
+  const [section, setSection] = useState(100);
+  const [axis, setAxis] = useState(2);
+  const clipping = useRef({axis, section});
+  useEffect(() => { clipping.current = {axis, section}; }, [axis, section]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [mesh, setMesh] = useState<ParsedMesh | null>(null);
   const [loading, setLoading] = useState(true);
@@ -306,6 +312,7 @@ export function StlViewer({
     const cz = (minZ + maxZ) / 2;
     const maxSpan = Math.max(maxX - minX, maxY - minY, maxZ - minZ) || 1;
     const scaleFactor = 2.0 / maxSpan;
+    const boundsSize = mesh.bounds.size;
 
     const normPositions = new Float32Array(mesh.positions.length);
     for (let i = 0; i < mesh.positions.length; i += 3) {
@@ -321,8 +328,10 @@ export function StlViewer({
       uniform mat4 u_mvp;
       uniform mat4 u_model;
       varying vec3 v_norm;
+      varying vec3 v_pos;
       void main() {
         gl_Position = u_mvp * vec4(a_pos, 1.0);
+        v_pos = a_pos;
         v_norm = (u_model * vec4(a_norm, 0.0)).xyz;
       }
     `;
@@ -330,7 +339,11 @@ export function StlViewer({
     const fsSource = `
       precision mediump float;
       varying vec3 v_norm;
+      varying vec3 v_pos;
+      uniform vec3 u_clipAxis;
+      uniform float u_clipLimit;
       void main() {
+        if (dot(v_pos,u_clipAxis) > u_clipLimit) discard;
         vec3 n = normalize(v_norm);
         vec3 light1 = normalize(vec3(0.5, 0.8, 1.0));
         vec3 light2 = normalize(vec3(-0.5, -0.6, -0.8));
@@ -376,6 +389,8 @@ export function StlViewer({
     gl.vertexAttribPointer(aNormLoc, 3, gl.FLOAT, false, 0, 0);
 
     const uMvpLoc = gl.getUniformLocation(program, 'u_mvp');
+    const clipAxisLoc = gl.getUniformLocation(program, 'u_clipAxis');
+    const clipLimitLoc = gl.getUniformLocation(program, 'u_clipLimit');
     const uModelLoc = gl.getUniformLocation(program, 'u_model');
 
     gl.enable(gl.DEPTH_TEST);
@@ -418,6 +433,9 @@ export function StlViewer({
       gl.uniformMatrix4fv(uMvpLoc, false, new Float32Array(mvp));
       gl.uniformMatrix4fv(uModelLoc, false, new Float32Array(model));
 
+      const { axis, section } = clipping.current;
+      gl.uniform3f(clipAxisLoc, Number(axis === 0), Number(axis === 1), Number(axis === 2));
+      gl.uniform1f(clipLimitLoc, inspect && section < 100 ? (section / 100 - .5) * boundsSize[axis] * scaleFactor : 1e10);
       gl.drawArrays(gl.TRIANGLES, 0, triangleCount * 3);
 
       animFrameRef.current = requestAnimationFrame(render);
@@ -432,7 +450,7 @@ export function StlViewer({
       gl.deleteBuffer(normBuffer);
       gl.deleteProgram(program);
     };
-  }, [mesh, autoRotate]);
+  }, [mesh, autoRotate, inspect]);
 
   // Mouse & Touch interaction handlers
   const handlePointerDown = (e: React.PointerEvent) => {
@@ -471,6 +489,13 @@ export function StlViewer({
   };
 
   return (
+    <>
+    {inspect && <div className="mb-2 flex flex-wrap gap-3 text-sm">
+      <label>Section axis <select className="rounded border border-zinc-300 bg-transparent p-1" value={axis} onChange={event => setAxis(Number(event.target.value))}>
+        <option value={0}>X</option><option value={1}>Y</option><option value={2}>Z</option>
+      </select></label>
+      <label className="flex items-center gap-2">Section depth <input type="range" min={0} max={100} value={section} onChange={event => setSection(Number(event.target.value))} /> {section}%</label>
+    </div>}
     <div
       className={`relative overflow-hidden rounded-xl bg-slate-900 border border-slate-800 shadow-inner select-none ${className}`}
       style={{ height }}
@@ -526,5 +551,6 @@ export function StlViewer({
         </>
       )}
     </div>
+    </>
   );
 }

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { Box, Network, PencilRuler } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DesignDetail, DesignKind, ModelSource, DiagramSource, Project } from '@sv/shared';
@@ -14,6 +15,9 @@ import { useCadDocuments } from './CadDocuments';
 import { WorkspaceWalkthrough, useWalkthrough } from '../components/journey/WorkspaceWalkthrough';
 import { ProjectContextBar } from '../components/journey/ProjectContextBar';
 import { StudioJourneyPlan, StudioTask } from '../components/journey/StudioTask';
+
+import { ConceptBoard } from '../design-studio/ConceptBoard';
+const InspectStl = lazy(() => import('../design-studio/InspectStl').then(module => ({ default:module.InspectStl })));
 
 export function DesignStudioHomePage() {
   const me = useSession();
@@ -53,6 +57,10 @@ function DesignStudioHome() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
+  const [search,setSearch] = useState('');
+  const [filter,setFilter] = useState('');
+  const tab = params.get('view') ?? 'designs';
+  const matches = (item:ProjectDesign) => (!filter || item.kind === filter) && item.label.toLowerCase().includes(search.trim().toLowerCase());
   const createdPath = useRef<string | null>(null);
   const create = useMutation({
     mutationFn: ({ name, projectId, activityId, kind }: { name: string; projectId: string; activityId?: string; kind: DesignKind }) =>
@@ -88,7 +96,7 @@ function DesignStudioHome() {
           Design Studio
         </h1>
         <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-          Draw a diagram or make a simple 3D model for your project.
+          Develop concepts, browse designs, and review saved versions.
         </p>
       </header>
       <div className="space-y-4 px-5 py-5 md:px-8">
@@ -102,8 +110,17 @@ function DesignStudioHome() {
           <p>We recommend making a first design and adding any materials you already know you’ll use. You can also start with the first step in Journey.</p>
           <Link className="font-semibold underline" to={`/?project=${projectId}`}>Start with Journey</Link>
         </section>}
+        {projectId && <nav className="flex flex-wrap gap-2" aria-label="Studio views">
+          {Object.entries({designs:'Designs',concepts:'Concept board',inspect:'Inspect STL'}).map(([value,label]) => <Button key={value} size="sm"
+            variant={tab===value ? 'primary' : 'secondary'} aria-pressed={tab===value} onClick={() => setParams(current => {
+              const next = new URLSearchParams(current);next.set('view',value);return next;
+            })}>{label}</Button>)}
+          {me.workspace.role !== 'member' && <Link className="self-center px-2 text-sm text-blue-700 underline dark:text-blue-300" to={`/external-reviews?project=${projectId}`}>Supplier and external reviews</Link>}
+        </nav>}
+        {projectId && tab==='concepts' && <ConceptBoard key={projectId} projectId={projectId} designs={designs} />}
+        {projectId && tab==='inspect' && <Suspense fallback={<Spinner label="Loading STL viewer" />}><InspectStl /></Suspense>}
         {projectId && journey.data && <StudioJourneyPlan projectId={projectId} stages={journey.data.stages} />}
-        {projectId && <section aria-label="Project designs" className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+        {projectId && tab==='designs' && <section aria-label="Project designs" className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="font-semibold">Project designs</h2>
           {activities.length > 0 && <label className="block max-w-md text-sm">Link new work to
             <Select value={step?.id ?? ''} onChange={event => setParams(current => {
@@ -120,12 +137,17 @@ function DesignStudioHome() {
             <Link className="underline" to={`/?project=${projectId}&step=${step.id}`}>Back to Journey step</Link>
             <Link className="underline" to={`/assistant?project=${projectId}&step=${step.id}`}>Get help with this design</Link>
           </div>}
-          {stepDesigns.map(item => <DesignListItem key={item.id} item={item} projectId={projectId} returnStep={step?.id} />)}
-          {step && otherDesigns.length > 0 && <details className="text-sm">
-            <summary className="cursor-pointer font-medium">Other project designs ({otherDesigns.length})</summary>
-            <div className="mt-2 space-y-2">{otherDesigns.map(item => <DesignListItem key={item.id} item={item} projectId={projectId} />)}</div>
-          </details>}
-          {!step && otherDesigns.map(item => <DesignListItem key={item.id} item={item} projectId={projectId} />)}
+          {designs.length > 0 && <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
+            <Input aria-label="Search designs" placeholder="Search designs by name" value={search} onChange={event => setSearch(event.target.value)} />
+            <Select aria-label="Design type" value={filter} onChange={event => setFilter(event.target.value)}>
+              <option value="">All types</option><option value="model">3D models</option><option value="diagram">Diagrams</option><option value="sketch">Sketches</option>
+            </Select>
+          </div>}
+          {designs.length > 0 && !designs.some(matches) && <p className="text-sm">No designs match your filters.</p>}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {[...stepDesigns,...otherDesigns].filter(matches).map(item =>
+              <DesignListItem key={item.id} item={item} projectId={projectId} returnStep={stepDesigns.includes(item) ? step?.id : undefined} />)}
+          </div>
           {records.isSuccess && designs.length === 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">Give your design a name, then choose a diagram or a 3D model.</p>}
           {!canLink && <p className="text-sm">Only the person assigned to this step can attach work. Choose Project only to save a design without adding it to this step.</p>}
           <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
@@ -158,7 +180,15 @@ function DesignStudioHome() {
 
 function DesignListItem({ item, projectId, returnStep }: { item: ProjectDesign; projectId: string; returnStep?: string }) {
   const kind = item.kind === 'model' ? '3D model' : item.kind === 'sketch' ? 'Sketch' : 'Diagram';
-  return <p className="break-words text-sm">
-    <Link className="font-medium text-blue-700 underline dark:text-blue-300" to={designUrl(item.kind, item.id, projectId, returnStep ?? item.activityId ?? undefined)}>{item.label}</Link> · {kind} · Version {item.revision}
-  </p>;
+  const Icon = item.kind === 'model' ? Box : item.kind === 'sketch' ? PencilRuler : Network;
+  return <article className="min-w-0 overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-700">
+    <div className="grid min-h-20 place-items-center bg-gradient-to-br from-blue-50 to-slate-100 text-blue-800 dark:from-blue-950 dark:to-zinc-800 dark:text-blue-200">
+      <Icon className="size-9" aria-hidden="true" />
+    </div>
+    <div className="space-y-1 p-3">
+      <p className="text-xs text-zinc-600 dark:text-zinc-300">{kind} · Version {item.revision}{returnStep ? ' · Linked to this step' : ''}</p>
+      <Link className="block break-words font-semibold text-blue-700 underline dark:text-blue-300" to={designUrl(item.kind, item.id, projectId, returnStep ?? item.activityId ?? undefined)}>{item.label}</Link>
+      {item.kind !== 'sketch' && <Link className="inline-block text-sm text-blue-700 underline dark:text-blue-300" to={`/designs/${item.id}/review?version=${item.revision}`}>Review version</Link>}
+    </div>
+  </article>;
 }

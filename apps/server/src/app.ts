@@ -32,6 +32,7 @@ import { teamworkGraphRouter } from './routes/teamwork-graph.js';
 import { graphIntelligenceRouter } from './routes/graph-intelligence.js';
 import { voiceRouter } from './routes/voice.js';
 import { designsRouter } from './routes/designs.js';
+import { studioRouter } from './routes/studio.js';
 import { cadDocumentsRouter } from './routes/cad-documents.js';
 import { reviewerRouter, reviewManagementRouter } from './routes/external-reviews.js';
 import { helpRouter, helpAdminRouter } from './routes/help.js';
@@ -169,6 +170,7 @@ export function createApp() {
   api.use('/teamwork-graph', requireAuth, graphIntelligenceRouter, teamworkGraphRouter);
   api.use('/voice', requireAuth, voiceRouter);
   api.use('/designs', requireAuth, designsRouter);
+  api.use('/studio', requireAuth, studioRouter);
   if(config.CAD_NATIVE_EXPERIMENTAL) api.use('/cad-documents', requireAuth, rateLimit({windowMs:60_000, limit:config.NODE_ENV==='test'?10000:60, standardHeaders:'draft-8', legacyHeaders:false}), cadDocumentsRouter);
   api.use('/materials', requireAuth, materialsRouter);
   api.use('/suppliers', requireAuth, suppliersRouter);

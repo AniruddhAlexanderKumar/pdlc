@@ -49,6 +49,7 @@ import { useAnalyticsPageView } from './lib/analytics';
 
 const DesignStudioHomePage = lazy(() => import('./pages/DesignStudioHome').then(module => ({ default: module.DesignStudioHomePage })));
 const DesignStudioPage = lazy(() => import('./pages/DesignStudio').then(module => ({ default: module.DesignStudioPage })));
+const DesignReviewPage = lazy(() => import('./design-studio/DesignReview').then(module => ({ default: module.DesignReviewPage })));
 const DesignEditorPage = lazy(() => import('./pages/DesignStudio').then(module => ({ default: module.DesignEditorPage })));
 
 const queryClient = new QueryClient({
@@ -230,6 +231,7 @@ const router = createBrowserRouter([
               { path: '/designs', element: <Suspense fallback={<Spinner label="Loading Design Studio" />}><DesignStudioHomePage /></Suspense> },
               { path: '/designs/sketches', element: <StudioHomePage /> },
               { path: '/designs/diagrams', element: <Suspense fallback={<Spinner label="Loading Design Studio" />}><DesignStudioPage /></Suspense> },
+              { path: '/designs/:id/review', element: <Suspense fallback={<Spinner label="Loading design review" />}><DesignReviewPage /></Suspense> },
               { path: '/designs/:id', element: <Suspense fallback={<Spinner label="Loading Design Studio" />}><DesignEditorPage /></Suspense> },
               { path: '/designs/cad', element: <CadDocumentsPage /> },
               { path: '/designs/cad/:id', element: <CadDocumentPage /> },

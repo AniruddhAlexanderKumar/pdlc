@@ -116,6 +116,7 @@ jobs:
           node apps/server/scripts/design-studio-smoke.mjs
           node apps/server/scripts/founders-boundary-smoke.mjs
           node apps/web/scripts/studio-home-integration-smoke.mjs
+          node apps/web/scripts/studio-review-smoke.mjs
           node apps/web/scripts/studio-home-browser-smoke.mjs
           node apps/server/scripts/journey-adaptation-smoke.mjs
           node --import tsx apps/server/scripts/assistant-workspace-smoke.mjs
