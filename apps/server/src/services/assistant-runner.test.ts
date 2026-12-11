@@ -1161,6 +1161,25 @@ describe('assistant-runner autonomous execution engine', () => {
     assert.equal(abortedEvents.length, 1);
   });
 
+  it('reports a provider failure separately from disabled AI', async () => {
+    const mem = makeMemoryStore();
+    const runner = createAssistantRunner({
+      store: mem.store,
+      aiEnabled: () => true,
+      getAvailableToolDefinitions: async () => ({ definitions: [] }),
+      findHelpGuides: async () => [],
+      executeModelTurn: async () => { throw new HttpError(503, 'Provider timed out', 'assistant_ai_unavailable'); }
+    });
+    const { run } = await runner.startAssistantRun({
+      actor: adminActor, conversationId: convId, content: 'What should I test next?', mode: 'workspace'
+    });
+    await waitForEvent(runner.subscribeToRun, run.id, ['run_completed']);
+    const finalRun = await runner.getAssistantRun(run.id, adminActor);
+    const reply = mem.messages.find(message => message.id === finalRun.assistantMessageId)?.content ?? '';
+    assert.match(reply, /The AI provider did not return a reply/);
+    assert.doesNotMatch(reply, /AI generation is disabled/);
+  });
+
   it('recovers stale running runs on startup and supports AI-disabled deterministic fallback', async () => {
     const mem = makeMemoryStore();
     const staleRun = await mem.store.insertRun({

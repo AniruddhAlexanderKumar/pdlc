@@ -234,7 +234,7 @@ export async function readJourneyView(workspaceId: string, projectId: string, ex
     executor.selectFrom('journey_dependencies')
       .select(['activity_id', 'depends_on_id', 'is_required']).where('project_id', '=', project.id).execute(),
     loadArtifacts(workspaceId, project.id, executor),
-    adaptiveProfile ? listProgressEvidence(executor, project.id) : [],
+    listProgressEvidence(executor, project.id),
     sql<{
       id: string; activity_id: string; action: string; detail: string; actor_name: string | null; created_at: Date;
     }>`

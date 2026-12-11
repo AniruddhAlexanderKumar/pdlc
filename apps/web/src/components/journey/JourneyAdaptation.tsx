@@ -32,12 +32,14 @@ interface Proposal {
   relatedRecords: { id: string; kind: string; title: string; revision: number | null }[];
   suggestedActivity: { title: string; description: string; stageId: string };
   addedActivityId: string | null;
+  budgetChange?: { previous: string | null; proposed: string };
   requirementChange: { previousLabel: string; previousText: string; label: string; text: string } | null;
 }
 
 interface Adaptations {
   version: number;
   canApprove: boolean;
+  currentBudget: string | null;
   proposals: Proposal[];
 }
 
@@ -62,6 +64,7 @@ function AdaptationPanel({ projectId, adaptive, initialNote, activityId, recordI
   const [open, setOpen] = useState(Boolean(initialNote));
   const [kind, setKind] = useState<ChangeKind>(initialKind ?? (initialNote ? 'feature' : 'budget'));
   const [description, setDescription] = useState(initialNote);
+  const [proposedBudget, setProposedBudget] = useState('');
   const [followUpTitle, setFollowUpTitle] = useState('');
   const [requirementId, setRequirementId] = useState('');
   const [label, setLabel] = useState('');
@@ -93,9 +96,10 @@ function AdaptationPanel({ projectId, adaptive, initialNote, activityId, recordI
   const propose = useMutation({
     mutationFn: () => isRequirementEdit
       ? patch<Proposal>(`${recordsPath(projectId)}/${requirementId}`, { label: label.trim(), text: requirementText.trim(), reason: description.trim() })
-      : post<Proposal>(path, { kind, description: description.trim(), activityId, recordId: kind === initialKind ? recordId : undefined, followUpTitle: followUpTitle.trim() || undefined }),
+      : post<Proposal>(path, { kind, description: description.trim(), proposedBudget: kind === 'budget' ? proposedBudget.trim() || undefined : undefined, activityId, recordId: kind === initialKind ? recordId : undefined, followUpTitle: followUpTitle.trim() || undefined }),
     onSuccess: async () => {
       setDescription('');
+      setProposedBudget('');
       setFollowUpTitle('');
       setNotice('Journey update ready for review.');
       await refresh();
@@ -139,6 +143,12 @@ function AdaptationPanel({ projectId, adaptive, initialNote, activityId, recordI
               {Object.entries(changeLabels).map(([value, title]) => <option key={value} value={value}>{title}</option>)}
             </Select>
           </label>
+          {kind === 'budget' && <div className="space-y-2 text-sm">
+            {changes.data && <p>Current build budget <strong>{changes.data.currentBudget ?? 'Not set'}</strong></p>}
+            <label className="block font-semibold">New build budget (optional)
+              <Input className="mt-1" maxLength={300} value={proposedBudget} onChange={event => setProposedBudget(event.target.value)} placeholder="e.g. ₹3,000" />
+            </label>
+          </div>}
           {kind === 'requirement' && <label className="block text-sm font-semibold">Which requirement?
             <Select className="mt-1" value={requirementId} onChange={event => {
               const requirement = requirements.find(item => item.id === event.target.value);
@@ -220,13 +230,17 @@ function ProposalDetails({ projectId, proposal, children }: { projectId: string;
     </header>
     <p className="whitespace-pre-wrap break-words">{proposal.description}</p>
     <p>{proposal.explanation}</p>
+    {proposal.budgetChange && <dl className="space-y-1">
+      <div><dt className="inline font-semibold">Previous build budget </dt><dd className="inline">{proposal.budgetChange.previous ?? 'Not set'}</dd></div>
+      <div><dt className="inline font-semibold">{proposal.status === 'approved' ? 'Approved' : 'Proposed'} build budget </dt><dd className="inline">{proposal.budgetChange.proposed}</dd></div>
+    </dl>}
     {proposal.requirementChange && <div className="space-y-1">
       <p><strong>Previous:</strong> {proposal.requirementChange.previousLabel}</p>
       {proposal.requirementChange.previousText && <p className="whitespace-pre-wrap">{proposal.requirementChange.previousText}</p>}
       <p><strong>Proposed:</strong> {proposal.requirementChange.label}</p>
       {proposal.requirementChange.text && <p className="whitespace-pre-wrap">{proposal.requirementChange.text}</p>}
     </div>}
-    {proposal.affectedActivities.length > 0 && <details>
+    {proposal.affectedActivities.length > 0 && <details open={proposal.status === 'pending' && Boolean(proposal.budgetChange) || undefined}>
       <summary className="cursor-pointer font-medium">Affected steps ({proposal.affectedActivities.length})</summary>
       <ul className="mt-2 list-inside list-disc space-y-1">
         {proposal.affectedActivities.map(activity => <li key={activity.id}>

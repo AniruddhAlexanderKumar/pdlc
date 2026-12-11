@@ -17,6 +17,8 @@ import type { AdaptiveCompletionPolicy, AdaptiveProfile } from './adaptiveJourne
 export const JOURNEY_TEMPLATES = ['hardware', 'software', 'research', 'general'] as const;
 export type JourneyTemplateId = (typeof JOURNEY_TEMPLATES)[number];
 
+export const JOURNEY_RELEASE_TITLES: readonly string[] = ['Production release', 'Version released', 'Project closure', 'Report delivered'];
+
 export const JOURNEY_ACTIVITY_KINDS = ['requirement', 'milestone', 'deliverable', 'document', 'approval', 'decision', 'risk'] as const;
 export type JourneyActivityKind = (typeof JOURNEY_ACTIVITY_KINDS)[number];
 
@@ -563,24 +565,31 @@ function compareJourneyActions(left: JourneyActivity, right: JourneyActivity): n
 }
 
 function deriveReadiness(activities: JourneyActivity[], openRequirements: JourneyReadiness['blockers']): JourneyReadiness {
-  const required = activities.filter(({ completionPolicy: policy, skipped }) =>
-    policy && !policy.optional && !skipped
-      && (policy.reviewRequired || policy.readinessRequired || ['requirement', 'design', 'prototype', 'test', 'file'].includes(policy.evidence))
-  );
+  const releasePrerequisites = new Set(activities
+    .filter(activity => activity.kind === 'milestone' && JOURNEY_RELEASE_TITLES.includes(activity.title))
+    .flatMap(activity => (activity.dependencies ?? activity.waitingOn).filter(dependency => dependency.required !== false))
+    .map(dependency => dependency.id));
+  const required = activities.filter(({ completionPolicy: policy, skipped, kind, id }) => {
+    if (skipped || policy?.optional) return false;
+    return kind === 'approval' || releasePrerequisites.has(id) || Boolean(policy && (
+      policy.reviewRequired || policy.readinessRequired || ['requirement', 'design', 'prototype', 'test', 'file'].includes(policy.evidence)
+    ));
+  });
   const blockers = [...openRequirements];
   let satisfied = 0;
   for (const activity of required) {
-    if (isJourneyActivityComplete(activity)) {
+    if (isJourneyActivityComplete(activity) && activity.reviewState !== 'pending' && activity.reviewState !== 'changes_requested') {
       satisfied++;
       continue;
     }
     const reason = activity.waitingOn.length ? 'Finish ' + activity.waitingOn.map((dependency) => dependency.title).join(', ') + ' first.'
       : activity.blockedReason || activity.missingEvidence?.[0] || (activity.reviewState === 'pending'
-        ? 'Waiting for approval.' : 'Complete this required step.');
+        ? 'Waiting for approval.' : activity.reviewState === 'changes_requested'
+          ? 'Address the requested changes and submit for review again.' : 'Complete this required step.');
     blockers.push({ activityId: activity.id, title: activity.title, reason });
   }
   return {
-    state: !required.length ? 'insufficient_data' : blockers.length ? 'not_ready' : 'ready',
+    state: blockers.length ? 'not_ready' : required.length ? 'ready' : 'insufficient_data',
     checksTotal: required.length,
     checksSatisfied: satisfied,
     blockers
