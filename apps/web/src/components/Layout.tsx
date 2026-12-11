@@ -1,9 +1,9 @@
 import { createContext, useContext, useId, useRef, useState, type ReactNode } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { BookOpen, ChevronDown, Compass, PenTool, Cookie, FolderKanban, LayoutGrid, Layers, LogOut, Mic, Moon, Network, Package, Plus, Route, Settings, Shield, Sparkles, Sun, Trophy, Truck } from 'lucide-react';
-import { DEFAULT_APP_LAYOUT, type Me } from '@sv/shared';
-import { post } from '../api/client';
+import { BookOpen, ChevronDown, Compass, House, PenTool, Cookie, FolderKanban, LayoutGrid, Layers, LogOut, Mic, Moon, Network, Package, Plus, Route, Settings, Shield, Sparkles, Sun, Trophy, Truck } from 'lucide-react';
+import { DEFAULT_APP_LAYOUT, type Me, type Project } from '@sv/shared';
+import { get, post } from '../api/client';
 import { useAppLayout, useResetSession, useSession } from '../api/hooks';
 import { openCookiePreferences } from '../lib/cookieConsent';
 import { useTheme } from '../lib/theme';
@@ -11,6 +11,7 @@ import { Logo } from '../pages/auth/Auth';
 import { NotificationBell } from './NotificationBell';
 import { NewProductModal } from './NewProductModal';
 import { NewProjectModal } from './journey/NewProjectModal';
+import { ProjectHeader } from './ProjectHeader';
 import { QuickActions } from './QuickActions';
 import { VoiceDictationModal } from './VoiceDictationModal';
 import { useToast } from './Toast';
@@ -87,6 +88,50 @@ function ExploreMenu() {
   </HeaderMenu>;
 }
 
+function MyProjectsMenu() {
+  const { data: projects } = useQuery({ queryKey: ['projects'], queryFn: () => get<Project[]>('/projects') });
+  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const items = (projects ?? []).filter((p) => !p.archived);
+
+  return (
+    <HeaderMenu label="My projects" title="My projects" trigger={<><FolderKanban aria-hidden="true" className="size-[18px]" /><span className="hidden xl:inline">Projects</span><ChevronDown aria-hidden="true" className="hidden size-3.5 xl:block" /></>}>
+      {close => <nav aria-label="My projects">
+        {items.length === 0 ? (
+          <p className="px-3 py-2 text-sm text-zinc-500 dark:text-zinc-400">No projects yet</p>
+        ) : items.map((project) => (
+          <div key={project.id} className="px-1.5 py-1">
+            <div className="flex items-center gap-1">
+              <NavLink to={`/?project=${project.id}`} onClick={close} className={({ isActive }) => cx(menuItem, isActive && 'bg-blue-50 font-semibold text-blue-800 dark:bg-blue-950 dark:text-blue-200')}>
+                <FolderKanban aria-hidden="true" className="size-4 shrink-0" /> {project.name}
+              </NavLink>
+              <button
+                type="button"
+                aria-label={expanded === project.id ? `Hide ${project.name} sections` : `Show ${project.name} sections`}
+                aria-expanded={expanded === project.id}
+                onClick={() => setExpanded((current) => (current === project.id ? null : project.id))}
+                className="grid size-7 shrink-0 place-items-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              >
+                <ChevronDown aria-hidden="true" className={cx('size-4 transition-transform', expanded === project.id && 'rotate-180')} />
+              </button>
+            </div>
+            {expanded === project.id && (
+              <div className="ml-3 mt-1 space-y-0.5 border-l border-zinc-200 pl-2 dark:border-zinc-700">
+                <NavLink to={`/?project=${project.id}`} onClick={close} className={menuItem}><Route aria-hidden="true" className="size-4 shrink-0" /> Journey</NavLink>
+                <NavLink to={`/designs?project=${project.id}`} onClick={close} className={menuItem}><PenTool aria-hidden="true" className="size-4 shrink-0" /> Design</NavLink>
+                <NavLink to={`/assistant?project=${project.id}`} onClick={close} className={menuItem}><Sparkles aria-hidden="true" className="size-4 shrink-0" /> Orbit {project.name}</NavLink>
+              </div>
+            )}
+          </div>
+        ))}
+        <NavLink to="/workspace" onClick={close} className={cx(menuItem, 'mt-1 border-t border-zinc-100 dark:border-zinc-800')}>
+          <House aria-hidden="true" className="size-4 shrink-0" /> All projects
+        </NavLink>
+      </nav>}
+    </HeaderMenu>
+  );
+}
+
 function WorkspaceMenu() {
   const me = useSession();
   const resetSession = useResetSession();
@@ -156,6 +201,7 @@ function WorkspaceHeader({ onNewProject, onNewProduct, onVoice }: { onNewProject
           <Link to="/" aria-label="Solution Velocity home" className="shrink-0 rounded focus-visible:outline-2 focus-visible:outline-blue-500">
             <Logo className="max-[380px]:[&>span:last-child]:sr-only max-[380px]:[&>span:first-child]:w-10" />
           </Link>
+          <NavLink to="/workspace" className={({ isActive }) => cx('hidden rounded px-2 py-1 text-sm font-semibold sm:inline', isActive ? 'text-[#16598d] dark:text-blue-200' : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800')}>My Workspace</NavLink>
           <span className="hidden min-w-0 truncate border-l border-zinc-200 pl-3 text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400 2xl:block">{me.workspace.name}</span>
         </div>
         <nav aria-label="Main" className="col-span-2 row-start-2 mb-2 flex w-full gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800/70 lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:mb-0 lg:w-auto">
@@ -178,6 +224,7 @@ function WorkspaceHeader({ onNewProject, onNewProduct, onVoice }: { onNewProject
           <QuickActions onNew={onNewProduct} />
           {!me.demo && <IconButton className="grid size-9 place-items-center" label="Voice capture" onClick={onVoice}><Mic aria-hidden="true" className="size-4" /></IconButton>}
           <NotificationBell />
+          <MyProjectsMenu key={location.key} />
           <ExploreMenu key={location.key} />
           <WorkspaceMenu key={`account-${location.key}`} />
         </div>
@@ -208,6 +255,7 @@ export function Layout() {
           <WorkspaceHeader onNewProject={() => setNewProjectOpen(true)} onNewProduct={() => setNewOpen(true)} onVoice={() => setVoiceOpen(true)} />
           <main id="workspace-content" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-[#f6f8fa] dark:bg-zinc-950">
             {me.demo && <DemoNotice expiresAt={me.demo.expiresAt} />}
+            <ProjectHeader />
             <div className={cx('h-full min-h-full', layout.contentWidth === 'constrained' && 'mx-auto w-full max-w-7xl')}><Outlet /></div>
           </main>
         </div>

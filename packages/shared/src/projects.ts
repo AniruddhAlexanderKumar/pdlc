@@ -15,6 +15,8 @@ export interface Project {
   issueCount: number;
   createdAt: string;
   updatedAt: string;
+  /** True when the project has been soft-archived; archived projects keep all records. */
+  archived?: boolean;
 }
 
 export interface Issue {

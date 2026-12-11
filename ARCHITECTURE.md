@@ -62,7 +62,7 @@ The current architecture has useful shared services but does not uniformly enfor
 | `products` | Workspace-scoped PDLC artifact with lifecycle stage, costs, price and description. The first product may be created during registration onboarding. |
 | `answers` | Product discovery answers keyed by stable question identifier |
 | `tasks` | Product-linked execution checklist; status is `todo`, `in_progress`, or `done` |
-| `projects` | Workspace-scoped work project with a unique key within its workspace and transactional next-issue counter |
+| `projects` | Workspace-scoped work project with a unique key within its workspace and transactional next-issue counter. Migration `050_project_creation_phase1` adds `idempotency_key` (unique, nullable — guards against duplicate "Create product" submissions) and `archived_at` (nullable — soft archive; archived projects keep every Journey, design and conversation record). |
 | `issues` | Project-scoped Task/Bug/Story with stable project-number key, status, priority, labels, reporter and workspace-member assignee |
 | `stage_history` | Product lifecycle stage changes |
 | `product_cad_models`, `product_cad_revisions` | Product-linked 3D CAD models and versioned STL binary artifacts |
@@ -113,6 +113,17 @@ Design Studio also stores built-in 3D models in the existing design documents an
 New adaptive Journey previews use validated variable-length graphs in `packages/shared/src/adaptiveJourney*.ts`. The saved-plan transaction, project lock, evidence checks and review rules continue to govern new and existing Journeys. See [Journey](JOURNEY_FIRST.md).
 
 The Assistant translates explicit chat instructions into bounded actions using the workspace action registry in `apps/server/src/services/assistant-workspace.ts`. Preview, execution and undo/redo share field validation and scope checks. A selected project is locked during each transaction. Batch payloads retain before and after values and results record apply, undo and redo events.
+
+## Phase 1: project-centric personal workspace
+
+The product is the project. Every product becomes its own workspace containing three capabilities that share one canonical project identity: **Journey**, **Design** and **Orbit [Project Name]**.
+
+- **Personal workspace** (`/workspace`): the signed-in entry point. Prominent **Create new product** opens the description-based `NewProjectModal` ("What do you want to build?"), which drives the existing adaptive journey-intake → journey-preview → `POST /api/projects` flow. **Continue project** lists project folders built from real data (`GET /api/projects`), each showing the current stage, progress percent (`GET /api/journeys/projects/:id`), last activity and recommended next action.
+- **Project-scoped routes** (`/projects/:projectId/journey|design|orbit`) resolve to the existing project-aware screens (`/?project=`, `/designs?project=`, `/assistant?project=`), preserving the legacy `?project=` deep links. `/projects/new` redirects to `/workspace`.
+- **Project navigation**: the sidebar `My Projects` menu and the in-context `ProjectHeader` (Journey / Design / Orbit [Project Name]) keep the active project visible and switchable everywhere; the selected project is persisted per workspace in `lib/projectContext.ts` and synced with the `?project=` param.
+- **Idempotent creation**: `POST /api/projects` accepts an optional `idempotencyKey`; a duplicate (refresh, double click, retry) returns the original project instead of creating a second one, with the `projects.idempotency_key` UNIQUE index as the concurrent-write backstop.
+- **Minimal project management**: `POST /api/projects/:projectId/archive` and `/restore` soft-archive/restore a project (owner/admin), preserving all associated Journey, design and conversation records; `GET /api/projects` reports `archived`.
+- The existing `projects` → `project_journeys` → stages/activities, Design Studio documents and `assistant_conversations` relationships already back the three capabilities; Phase 1 adds the navigation and lifecycle layers without replacing the Journey engine, Design Studio or Orbit.
 
 ## Orbit (AI Assistant) & Autonomous Server Operator architecture
 

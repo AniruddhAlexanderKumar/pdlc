@@ -51,6 +51,8 @@ export function NewProjectModal({
   const toast = useToast();
   const navigate = useNavigate();
   const formId = useId();
+  // Stable per-modal key so a duplicate submission (refresh, double click, retry) reuses the same project.
+  const idempotencyKey = useId();
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const contextHeading = useRef<HTMLParagraphElement>(null);
   const ideaInput = useRef<HTMLTextAreaElement>(null);
@@ -107,7 +109,7 @@ export function NewProjectModal({
 
   const create = useMutation({
     mutationFn: ({ proposalId }: { proposalId: string; openStudio: boolean }) =>
-      post<Project>('/projects', { proposalId, name: name.trim(), key }),
+      post<Project>('/projects', { proposalId, name: name.trim(), key, idempotencyKey }),
     onSuccess: (project, { openStudio }) => {
       qc.setQueryData<Project[]>(['projects'], (cached) => [
         project,
