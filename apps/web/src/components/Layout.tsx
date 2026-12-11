@@ -1,7 +1,7 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useId, useRef, useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { NavLink, Outlet, useNavigate } from 'react-router';
-import { BookOpen, PenTool, Cookie, FolderKanban, LayoutGrid, Layers, LogOut, Mic, Moon, Network, Package, Plus, Route, Settings, Shield, Sparkles, Sun, Trophy, Truck } from 'lucide-react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { BookOpen, ChevronDown, Compass, PenTool, Cookie, FolderKanban, LayoutGrid, Layers, LogOut, Mic, Moon, Network, Package, Plus, Route, Settings, Shield, Sparkles, Sun, Trophy, Truck } from 'lucide-react';
 import { DEFAULT_APP_LAYOUT, type Me } from '@sv/shared';
 import { post } from '../api/client';
 import { useAppLayout, useResetSession, useSession } from '../api/hooks';
@@ -28,18 +28,64 @@ const NAV = [
   { to: '/assistant', label: 'Orbit', icon: Sparkles }
 ];
 
-/** Secondary destinations, grouped in the account/workspace menu. */
-const SECONDARY_NAV = [
+const WORKSPACE_NAV = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
   { to: '/projects', label: 'Projects', icon: FolderKanban },
   { to: '/products', label: 'Products', icon: Package },
-  { to: '/teamwork-graph', label: 'Teamwork Graph', icon: Network },
   { to: '/materials', label: 'Materials', icon: Layers },
   { to: '/suppliers', label: 'Suppliers', icon: Truck },
-  { to: '/achievements', label: 'Achievements', icon: Trophy },
-  { to: '/help#walkthrough', label: 'Quick walkthrough', icon: Route },
-  { to: '/help', label: 'Help Centre', icon: BookOpen }
+  { to: '/teamwork-graph', label: 'Teamwork Graph', icon: Network },
+  { to: '/achievements', label: 'Achievements', icon: Trophy }
 ];
+
+const menuItem = 'flex min-h-10 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:hover:bg-zinc-800';
+
+function HeaderMenu({ label, title, trigger, children }: {
+  label: string;
+  title?: string;
+  trigger: ReactNode;
+  children: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="relative" onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }} onKeyDown={event => {
+      if (open && event.key === 'Escape') {
+        event.stopPropagation();
+        setOpen(false);
+        button.current?.focus();
+      }
+    }}>
+      <button ref={button} type="button" aria-label={label} aria-expanded={open} aria-controls={id}
+        title={title ?? label} onClick={() => setOpen(value => !value)}
+        className={cx('flex h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-100 aria-expanded:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:aria-expanded:bg-zinc-800', open && 'relative z-40')}>
+        {trigger}
+      </button>
+      {open && <div className="fixed inset-0 z-30" aria-hidden="true" onMouseDown={() => setOpen(false)} />}
+      <div hidden={!open} id={id}
+        className="absolute right-0 top-full z-40 mt-2 max-h-[calc(100dvh-8rem)] w-56 max-w-[calc(100vw-4rem)] overflow-y-auto rounded-xl border border-zinc-200 bg-white p-1.5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
+        {open && children(() => setOpen(false))}
+      </div>
+    </div>
+  );
+}
+
+function ExploreMenu() {
+  return <HeaderMenu label="Browse workspace" trigger={<><Compass aria-hidden="true" className="size-[18px]" /><span className="hidden xl:inline">Browse</span><ChevronDown aria-hidden="true" className="hidden size-3.5 xl:block" /></>}>
+    {close => <nav aria-label="Workspace tools">
+      {WORKSPACE_NAV.map(({ to, label, icon: Icon }) => <NavLink end={to === '/projects'} key={to} to={to} onClick={close}
+        className={({ isActive }) => cx(menuItem, isActive && 'bg-blue-50 font-semibold text-blue-800 dark:bg-blue-950 dark:text-blue-200')}>
+        <Icon aria-hidden="true" className="size-4 shrink-0" /> {label}
+      </NavLink>)}
+      <NavLink to="/help" onClick={close} className={cx(menuItem, 'mt-1 border-t border-zinc-100 dark:border-zinc-800')}>
+        <BookOpen aria-hidden="true" className="size-4 shrink-0" /> Help Centre
+      </NavLink>
+    </nav>}
+  </HeaderMenu>;
+}
 
 function WorkspaceMenu() {
   const me = useSession();
@@ -47,8 +93,6 @@ function WorkspaceMenu() {
   const toast = useToast();
   const navigate = useNavigate();
   const { theme, toggle } = useTheme();
-  const [open, setOpen] = useState(false);
-
   const switchWs = useMutation({
     mutationFn: (workspaceId: string) => post<Me>('/auth/switch-workspace', { workspaceId }),
     onError: () => window.dispatchEvent(new Event('sv:session-change-failed')),
@@ -63,137 +107,79 @@ function WorkspaceMenu() {
     onSettled: () => resetSession(null)
   });
 
+  const initials = me.user.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
   return (
-    <div className="relative" onKeyDown={event => {
-      if (event.key === 'Escape' && open) {
-        setOpen(false);
-        event.currentTarget.querySelector('button')?.focus();
-      }
-    }}>
-      <button
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        aria-label="Account and workspace menu"
-        title={`${me.user.name} · ${me.workspace.name}`}
-        className={cx('flex w-full items-center justify-center rounded-lg p-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800/60', open && 'relative z-40')}
-      >
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600/10 text-xs font-semibold text-blue-700 dark:text-blue-300">
-          {me.user.name
-            .split(' ')
-            .map((p) => p[0])
-            .slice(0, 2)
-            .join('')
-            .toUpperCase()}
+    <HeaderMenu label="Account and workspace menu" title={me.user.name} trigger={
+      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-blue-50 text-xs font-semibold text-blue-800 dark:bg-blue-950 dark:text-blue-200" aria-hidden="true">{initials}</span>
+    }>
+      {close => <>
+        <div className="border-b border-zinc-100 px-3 py-2 dark:border-zinc-800">
+          <p className="break-words text-sm font-semibold">{me.user.name}</p>
+          <p className="break-words text-xs text-zinc-600 dark:text-zinc-400">{me.workspace.name}</p>
         </div>
-      </button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div className="animate-rise absolute right-0 top-full z-40 mt-2 max-h-[calc(100dvh-5rem)] w-64 overflow-y-auto rounded-xl border border-zinc-200 bg-white p-1.5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
-            <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-400">Workspaces</p>
-            {me.workspaces.map((w) => (
-              <button
-                key={w.id}
-                disabled={w.id === me.workspace.id}
-                onClick={() => {
-                  if (!window.dispatchEvent(new Event('sv:before-session-change', { cancelable: true }))) return;
-                  setOpen(false);
-                  switchWs.mutate(w.id);
-                }}
-                className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-zinc-100 disabled:cursor-default disabled:bg-blue-500/10 dark:hover:bg-zinc-800"
-              >
-                <span className="truncate">{w.name}</span>
-                <span className="text-[11px] text-zinc-400">{w.role}</span>
-              </button>
-            ))}
-            <div className="my-1.5 border-t border-zinc-100 dark:border-zinc-800" />
-            {me.user.isAdmin && (
-              <button
-                onClick={() => {
-                  setOpen(false);
-                  navigate('/admin');
-                }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm font-medium text-blue-600 hover:bg-blue-500/10 dark:text-blue-400"
-              >
-                <Shield className="h-4 w-4" /> Admin Console
-              </button>
-            )}
-            <button
-              onClick={() => {
-                setOpen(false);
-                navigate('/settings');
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"
-            >
-              <Settings className="h-4 w-4 text-zinc-400" /> Settings & team
+        {me.workspaces.length > 1 && <div className="border-b border-zinc-100 py-1 dark:border-zinc-800">
+          <p className="px-3 pt-2 text-xs font-semibold text-zinc-600 dark:text-zinc-400">Switch workspace</p>
+          {me.workspaces.map(workspace => (
+            <button key={workspace.id} disabled={workspace.id === me.workspace.id || switchWs.isPending} className={cx(menuItem, 'justify-between disabled:opacity-60')} onClick={() => {
+              if (!window.dispatchEvent(new Event('sv:before-session-change', { cancelable: true }))) return;
+              close();
+              switchWs.mutate(workspace.id);
+            }}>
+              <span className="min-w-0 break-words">{workspace.name}</span>
+              <span className="shrink-0 text-xs capitalize text-zinc-600 dark:text-zinc-400">{workspace.role}</span>
             </button>
-            <div className="my-1.5 border-t border-zinc-100 dark:border-zinc-800" />
-            <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-400">Explore</p>
-            {SECONDARY_NAV.map((item) => (
-              <button
-                key={item.to}
-                onClick={() => {
-                  setOpen(false);
-                  navigate(item.to);
-                }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"
-              >
-                <item.icon className="h-4 w-4 text-zinc-400" /> {item.label}
-              </button>
-            ))}
-            <button
-              onClick={() => {
-                setOpen(false);
-                openCookiePreferences();
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"
-            >
-              <Cookie className="h-4 w-4 text-zinc-400" /> Cookie preferences
-            </button>
-            <button onClick={toggle} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800">
-              {theme === 'dark' ? <Sun className="h-4 w-4 text-zinc-400" /> : <Moon className="h-4 w-4 text-zinc-400" />}
-              {theme === 'dark' ? 'Light mode' : 'Dark mode'}
-            </button>
-            <button
-              onClick={() => { if (window.dispatchEvent(new Event('sv:before-session-change', { cancelable: true }))) logout.mutate(); }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
-            >
-              <LogOut className="h-4 w-4" /> Sign out
-            </button>
-          </div>
-        </>
-      )}
-    </div>
+          ))}
+        </div>}
+        <Link to="/settings" onClick={close} className={menuItem}><Settings aria-hidden="true" className="size-4" /> Settings &amp; team</Link>
+        {me.user.isAdmin && <Link to="/admin" onClick={close} className={menuItem}><Shield aria-hidden="true" className="size-4" /> Admin Console</Link>}
+        <button onClick={toggle} className={menuItem}>
+          {theme === 'dark' ? <Sun aria-hidden="true" className="size-4" /> : <Moon aria-hidden="true" className="size-4" />}
+          {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+        </button>
+        <button onClick={() => { close(); openCookiePreferences(); }} className={menuItem}><Cookie aria-hidden="true" className="size-4" /> Cookie preferences</button>
+        <button disabled={logout.isPending} onClick={() => {
+          if (window.dispatchEvent(new Event('sv:before-session-change', { cancelable: true }))) logout.mutate();
+        }} className={cx(menuItem, 'text-rose-700 dark:text-rose-400')}><LogOut aria-hidden="true" className="size-4" /> Sign out</button>
+      </>}
+    </HeaderMenu>
   );
 }
 
-function WorkspaceHeader({ onNew, onVoice }: { onNew: () => void; onVoice: () => void }) {
+function WorkspaceHeader({ onNewProject, onNewProduct, onVoice }: { onNewProject: () => void; onNewProduct: () => void; onVoice: () => void }) {
   const me = useSession();
+  const location = useLocation();
   const navigation = me.demo ? NAV.slice(0, 1) : NAV;
   return (
     <header className="relative z-40 shrink-0 border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="mx-auto grid max-w-[1600px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 sm:px-5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-        <div className="flex min-h-14 items-center lg:min-h-16"><Logo className="gap-1 sm:gap-3" /></div>
-        <nav aria-label="Main" className="col-span-2 row-start-2 mb-2 flex w-full gap-1 rounded-xl bg-zinc-100 p-1 lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:mb-0 lg:w-auto dark:bg-zinc-800/70">
+      <div className="mx-auto grid max-w-[1600px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 px-2 sm:gap-x-3 sm:px-5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+        <div className="flex min-h-14 min-w-0 items-center gap-3 lg:min-h-16">
+          <Link to="/" aria-label="Solution Velocity home" className="shrink-0 rounded focus-visible:outline-2 focus-visible:outline-blue-500">
+            <Logo className="max-[380px]:[&>span:last-child]:sr-only max-[380px]:[&>span:first-child]:w-10" />
+          </Link>
+          <span className="hidden min-w-0 truncate border-l border-zinc-200 pl-3 text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400 2xl:block">{me.workspace.name}</span>
+        </div>
+        <nav aria-label="Main" className="col-span-2 row-start-2 mb-2 flex w-full gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800/70 lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:mb-0 lg:w-auto">
           {navigation.map(({ to, label, icon: Icon, end }) => (
             <NavLink key={to} to={to} end={end} className={({ isActive }) => cx(
-              'flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-1.5 text-center text-xs font-semibold leading-tight outline-offset-2 focus-visible:outline-2 focus-visible:outline-blue-500 sm:px-4 sm:text-sm lg:flex-none',
+              'flex min-h-10 min-w-0 flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 text-center text-xs font-semibold leading-tight outline-offset-2 focus-visible:outline-2 focus-visible:outline-blue-500 sm:px-4 sm:text-sm lg:flex-none',
               isActive ? 'bg-white text-[#16598d] shadow-sm dark:bg-zinc-700 dark:text-blue-200' : 'text-zinc-600 hover:bg-white/70 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-700/70'
             )}>
-              <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
-              {label}
+              <Icon aria-hidden="true" className="size-4 shrink-0" />
+              <span>{label}</span>
             </NavLink>
           ))}
         </nav>
-        <div className="col-start-2 row-start-1 flex items-center justify-end gap-0.5 sm:gap-2 lg:col-start-3">
+        <div className="col-start-2 row-start-1 flex items-center justify-end sm:gap-1 lg:col-start-3">
           {me.workspace.role !== 'member' && (
-            <Button size="sm" aria-label="New project" icon={<Plus className="h-4 w-4" />} onClick={onNew}>
-              <span className="hidden sm:inline">New project</span>
+            <Button size="sm" aria-label="New project" icon={<Plus aria-hidden="true" className="size-4" />} onClick={onNewProject} className="min-h-9 px-2.5">
+              <span className="hidden lg:inline">New project</span>
             </Button>
           )}
-          {!me.demo && <IconButton label="Voice capture" onClick={onVoice}><Mic className="h-4 w-4" /></IconButton>}
+          <QuickActions onNew={onNewProduct} />
+          {!me.demo && <IconButton className="grid size-9 place-items-center" label="Voice capture" onClick={onVoice}><Mic aria-hidden="true" className="size-4" /></IconButton>}
           <NotificationBell />
-          <WorkspaceMenu />
+          <ExploreMenu key={location.key} />
+          <WorkspaceMenu key={`account-${location.key}`} />
         </div>
       </div>
     </header>
@@ -218,13 +204,13 @@ export function Layout() {
     <NewProductCtx.Provider value={() => setNewOpen(true)}>
       <VoiceDictationCtx.Provider value={() => setVoiceOpen(true)}>
         <div className="flex h-full min-w-0 flex-col">
-          <WorkspaceHeader onNew={() => setNewProjectOpen(true)} onVoice={() => setVoiceOpen(true)} />
-          <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-[#f6f8fa] dark:bg-zinc-950">
+          <a href="#workspace-content" className="sr-only z-50 rounded bg-white px-4 py-2 text-blue-900 focus:not-sr-only focus:absolute focus:left-2 focus:top-2">Skip to content</a>
+          <WorkspaceHeader onNewProject={() => setNewProjectOpen(true)} onNewProduct={() => setNewOpen(true)} onVoice={() => setVoiceOpen(true)} />
+          <main id="workspace-content" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-[#f6f8fa] dark:bg-zinc-950">
             {me.demo && <DemoNotice expiresAt={me.demo.expiresAt} />}
             <div className={cx('h-full min-h-full', layout.contentWidth === 'constrained' && 'mx-auto w-full max-w-7xl')}><Outlet /></div>
           </main>
         </div>
-        <QuickActions onNew={() => setNewOpen(true)} />
         {newOpen && <NewProductModal onClose={() => setNewOpen(false)} />}
         {newProjectOpen && <NewProjectModal onClose={() => setNewProjectOpen(false)} />}
         {voiceOpen && <VoiceDictationModal onClose={() => setVoiceOpen(false)} />}

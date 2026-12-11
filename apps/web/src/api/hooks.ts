@@ -80,8 +80,8 @@ export function useWorkspaceProfile() {
   });
 }
 
-export function useWorkspaceData() {
-  return useQuery({ queryKey: keys.data, queryFn: () => get<WorkspaceData>('/workspace/data') });
+export function useWorkspaceData(enabled = true) {
+  return useQuery({ queryKey: keys.data, queryFn: () => get<WorkspaceData>('/workspace/data'), enabled });
 }
 
 export function useGame() {

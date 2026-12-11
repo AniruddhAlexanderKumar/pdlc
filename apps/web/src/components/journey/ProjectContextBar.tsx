@@ -11,7 +11,7 @@ export function ProjectContextBar({ note }: { note?: string }) {
   const [selectedId, select] = useProjectParam(me.workspace.id);
 
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900/60">
+    <div className="flex min-w-0 flex-wrap items-center gap-3">
       <ProjectSelector selectedId={selectedId} onSelect={select} compact />
       {selectedId && (
         <Link

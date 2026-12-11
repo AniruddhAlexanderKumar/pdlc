@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import {
   Bot,
+  ChevronDown,
   FolderKanban,
   Globe,
   History,
@@ -867,72 +868,35 @@ function AssistantWorkspace() {
         aria-label={`Chat with ${ASSISTANT_PRODUCT_NAME}`}
       >
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-3 py-3 sm:px-5 dark:border-zinc-800">
-          <div className="flex min-w-0 flex-wrap items-center gap-3">
-            <div className="flex min-w-0 items-center gap-2.5">
+          <div className="contents sm:flex sm:min-w-0 sm:max-w-full sm:flex-wrap sm:items-center sm:gap-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                {isAdmin && activeMode === 'operator' ? (
-                  <Terminal className="size-5" aria-hidden="true" />
-                ) : (
-                  <Sparkles className="size-5" aria-hidden="true" />
-                )}
+                {isAdmin && activeMode === 'operator' ? <Terminal className="size-5" aria-hidden="true" /> : <Sparkles className="size-5" aria-hidden="true" />}
               </span>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-lg font-semibold sm:text-xl">{ASSISTANT_PRODUCT_NAME}</h1>
-                  {isAdmin && operatorAvailable && activeMode === 'operator' && (
-                    <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300">
-                      Server Operator · {policyLabel(activePolicy)}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">{ASSISTANT_TAGLINE}</p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                icon={<FolderKanban className="size-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />}
-                onClick={() => {
-                  setProjectSwitchError('');
-                  setShowChooseProject(true);
-                }}
-                disabled={send.isPending || isRunBusy}
-              >
-                Choose Project
-              </Button>
-
-              {activeProject ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProjectSwitchError('');
-                    setShowChooseProject(true);
-                  }}
-                  title="Switch active project"
-                  className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200 dark:hover:bg-emerald-950"
-                >
-                  <span className="font-bold">
-                    {activeProject.key} · {activeProject.name}
-                  </span>
-                  <span className="text-emerald-700/80 dark:text-emerald-300/80">· Project workspace active</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProjectSwitchError('');
-                    setShowChooseProject(true);
-                  }}
-                  title="Choose a project or stay in General mode"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-200/70 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                >
-                  <Globe className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" aria-hidden="true" />
-                  <span>No project · General mode</span>
-                </button>
+              <h1 className="text-lg font-semibold sm:text-xl">{ASSISTANT_PRODUCT_NAME}</h1>
+              {isAdmin && operatorAvailable && activeMode === 'operator' && (
+                <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                  Server Operator · {policyLabel(activePolicy)}
+                </span>
               )}
             </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="order-3 max-w-full min-w-0 sm:order-none"
+              icon={activeProject
+                ? <FolderKanban className="size-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                : <Globe className="size-4 shrink-0 text-zinc-500" aria-hidden="true" />}
+              onClick={() => {
+                setProjectSwitchError('');
+                setShowChooseProject(true);
+              }}
+              disabled={send.isPending || isRunBusy}
+              title={activeProject ? `Switch project from ${activeProject.name}` : 'Choose a project for this chat'}
+            >
+              <span className="truncate">{activeProject ? `${activeProject.key} · ${activeProject.name}` : 'General chat'}</span>
+              <ChevronDown className="size-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
+            </Button>
           </div>
 
           <div className="flex flex-wrap gap-1">
@@ -1134,8 +1098,7 @@ function AssistantWorkspace() {
         <div className="border-b border-zinc-200 px-4 py-2 text-sm dark:border-zinc-800">
           <details className="group">
             <summary className="cursor-pointer font-medium text-zinc-700 dark:text-zinc-200">
-              {activeProject ? `${activeProject.key} · ${activeProject.name}` : 'General chat'}{' '}
-              <span className="ml-2 text-xs font-normal text-zinc-500">Chat details</span>
+              Chat details
             </summary>
             <div className="space-y-2 py-2">
               {id && (
@@ -1229,7 +1192,7 @@ function AssistantWorkspace() {
           )}
         </div>
 
-        <div ref={thread} className="flex h-[47dvh] min-h-52 flex-col gap-4 overflow-y-auto bg-zinc-50/80 p-4 sm:p-5 dark:bg-zinc-950/50" role="log" aria-label="Messages">
+        <div ref={thread} className="flex h-[clamp(11rem,calc(100dvh-31rem),34rem)] flex-col gap-4 overflow-y-auto sm:h-[47dvh] sm:min-h-52 bg-zinc-50/80 p-4 sm:p-5 dark:bg-zinc-950/50" role="log" aria-label="Messages">
           {!id && (
             <div className="max-w-[88%] self-start rounded-2xl rounded-tl-sm border border-zinc-200 bg-white p-4 text-sm leading-6 dark:border-zinc-800 dark:bg-zinc-900">
               {isAdmin && activeMode === 'operator' ? (
@@ -1260,7 +1223,7 @@ function AssistantWorkspace() {
                   <p>
                     {activeProject
                       ? `Hi! I’m ${ASSISTANT_PRODUCT_NAME}, your AI project companion. Ask about ${activeProject.name}, check next steps, or tell me what to update.`
-                      : `Hi! I’m ${ASSISTANT_PRODUCT_NAME}, your AI project companion. Ask general product questions, or click Choose Project above to work inside a project.`}
+                      : `Hi! I’m ${ASSISTANT_PRODUCT_NAME}, your AI project companion. Ask general product questions, or select a project from the chat header.`}
                   </p>
                   <details className="mt-2 text-sm">
                     <summary className="cursor-pointer font-medium text-blue-700 dark:text-blue-300">See examples of what to ask</summary>
@@ -1592,7 +1555,7 @@ function AssistantWorkspace() {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={keyDown}
-              className="min-h-11 min-w-0 flex-1 rounded-xl"
+              className="max-h-40 min-h-11 min-w-0 flex-1 rounded-xl [field-sizing:content]"
               placeholder={
                 isAdmin && activeMode === 'operator'
                   ? `Give ${ASSISTANT_PRODUCT_NAME} an operator task…`
