@@ -20,7 +20,11 @@ import { activateAdaptiveJourney, consumeAdaptiveJourneyProposal, proposeAdaptiv
 
 export const projectsRouter = Router();
 
-const createProjectInput = projectInput.extend({ proposalId: uuid.optional() });
+const createProjectInput = projectInput.extend({
+  proposalId: uuid.optional(),
+  /** Stable client key guarding against duplicate submissions (refresh, double click, retry). */
+  idempotencyKey: z.string().trim().min(1).max(120).optional()
+});
 const previewLimiter = rateLimit({
   windowMs: 60_000, limit: 12, keyGenerator: req => auth(req).userId,
   standardHeaders: 'draft-8', legacyHeaders: false,
@@ -138,6 +142,7 @@ projectsRouter.get(
         'p.description',
         'p.created_at',
         'p.updated_at',
+        'p.archived_at',
         sql<number>`count(i.id)::int`.as('issue_count')
       ])
       .where('p.workspace_id', '=', workspaceId)
@@ -152,7 +157,8 @@ projectsRouter.get(
       description: row.description,
       issueCount: Number(row.issue_count),
       createdAt: row.created_at.toISOString(),
-      updatedAt: row.updated_at.toISOString()
+      updatedAt: row.updated_at.toISOString(),
+      archived: row.archived_at != null
     }));
     res.json(projects);
   })
@@ -186,21 +192,52 @@ projectsRouter.post(
   route(async (req, res) => {
     const body = parse(createProjectInput, req.body);
     const actor = auth(req);
-    // The project and its journey are created together: every project has a journey.
+    const idempotencyKey = body.idempotencyKey || undefined;
+
+    // A client-supplied, per-submission key makes project creation idempotent:
+    // a duplicate (refresh, double click, retry, browser back) never creates a
+    // second project. We check first, then rely on the UNIQUE index as a
+    // concurrent-write backstop.
     const row = await db.transaction().execute(async (trx) => {
+      if (idempotencyKey) {
+        const duplicate = await trx
+          .selectFrom('projects')
+          .select(['id', 'project_key', 'name', 'description', 'created_at', 'updated_at'])
+          .where('workspace_id', '=', actor.workspaceId)
+          .where('idempotency_key', '=', idempotencyKey)
+          .where('archived_at', 'is', null)
+          .executeTakeFirst();
+        if (duplicate) return duplicate;
+      }
       const plan = body.proposalId ? await consumeAdaptiveJourneyProposal(trx, actor, body.proposalId) : null;
-      const project = await trx
-        .insertInto('projects')
-        .values({
-          workspace_id: actor.workspaceId,
-          project_key: body.key,
-          name: body.name,
-          description: plan?.profile.idea ?? body.description,
-          created_by: actor.userId,
-          updated_at: new Date()
-        })
-        .returning(['id', 'project_key', 'name', 'description', 'created_at', 'updated_at'])
-        .executeTakeFirstOrThrow();
+      let project: { id: string; project_key: string; name: string; description: string; created_at: Date; updated_at: Date };
+      try {
+        project = await trx
+          .insertInto('projects')
+          .values({
+            workspace_id: actor.workspaceId,
+            project_key: body.key,
+            name: body.name,
+            description: plan?.profile.idea ?? body.description,
+            created_by: actor.userId,
+            idempotency_key: idempotencyKey ?? null,
+            updated_at: new Date()
+          })
+          .returning(['id', 'project_key', 'name', 'description', 'created_at', 'updated_at'])
+          .executeTakeFirstOrThrow();
+      } catch (error) {
+        // Concurrent duplicate submission: surface the existing project instead of failing.
+        if (idempotencyKey && (error as { code?: string })?.code === '23505') {
+          const existing = await trx
+            .selectFrom('projects')
+            .select(['id', 'project_key', 'name', 'description', 'created_at', 'updated_at'])
+            .where('workspace_id', '=', actor.workspaceId)
+            .where('idempotency_key', '=', idempotencyKey)
+            .executeTakeFirstOrThrow();
+          return existing;
+        }
+        throw error;
+      }
       if (plan) await activateAdaptiveJourney(trx, project.id, actor.userId, plan);
       else await ensureProjectJourney(trx, project, body.template, actor.userId);
       return project;
@@ -213,8 +250,45 @@ projectsRouter.post(
       description: row.description,
       issueCount: 0,
       createdAt: row.created_at.toISOString(),
-      updatedAt: row.updated_at.toISOString()
+      updatedAt: row.updated_at.toISOString(),
+      archived: false
     } satisfies Project);
+  })
+);
+
+projectsRouter.post(
+  '/:projectId/archive',
+  requireRole('owner', 'admin'),
+  route(async (req, res) => {
+    const actor = auth(req);
+    const id = parse(uuid, param(req, 'projectId'));
+    const project = await db
+      .updateTable('projects')
+      .set({ archived_at: new Date(), updated_at: new Date() })
+      .where('id', '=', id)
+      .where('workspace_id', '=', actor.workspaceId)
+      .returning(['id', 'name', 'archived_at', 'updated_at'])
+      .executeTakeFirst();
+    if (!project) throw notFound('Project');
+    res.json({ id: project.id, name: project.name, archived: project.archived_at != null, updatedAt: project.updated_at.toISOString() });
+  })
+);
+
+projectsRouter.post(
+  '/:projectId/restore',
+  requireRole('owner', 'admin'),
+  route(async (req, res) => {
+    const actor = auth(req);
+    const id = parse(uuid, param(req, 'projectId'));
+    const project = await db
+      .updateTable('projects')
+      .set({ archived_at: null, updated_at: new Date() })
+      .where('id', '=', id)
+      .where('workspace_id', '=', actor.workspaceId)
+      .returning(['id', 'name', 'archived_at', 'updated_at'])
+      .executeTakeFirst();
+    if (!project) throw notFound('Project');
+    res.json({ id: project.id, name: project.name, archived: project.archived_at != null, updatedAt: project.updated_at.toISOString() });
   })
 );
 

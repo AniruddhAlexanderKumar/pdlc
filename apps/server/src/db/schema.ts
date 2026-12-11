@@ -149,6 +149,10 @@ export interface ProjectsTable {
   next_issue_number: Generated<number>;
   workspace_root: Generated<string | null>;
   created_by: string | null;
+  /** Stable client-supplied key guarding against duplicate "Create product" submissions. */
+  idempotency_key: string | null;
+  /** Soft archive timestamp; NULL means the project is active. */
+  archived_at: Timestamp | null;
   created_at: CreatedAt;
   updated_at: Timestamp;
 }

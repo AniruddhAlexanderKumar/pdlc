@@ -1,7 +1,7 @@
 import { StrictMode, Suspense, lazy, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from 'react-router';
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation, useParams } from 'react-router';
 import './index.css';
 import './lib/theme';
 import { ApiError } from './api/client';
@@ -15,6 +15,7 @@ import { AdminDashboard } from './pages/admin/AdminDashboard';
 import { SvIntelligencePage } from './pages/SvIntelligence';
 import { AuthPage, ForgotPasswordPage, JoinPage, ResetPage, VerifyEmailPage } from './pages/auth/Auth';
 const AssistantPage = lazy(() => import('./pages/Assistant').then(m => ({ default: m.AssistantPage })));
+const WorkspacePage = lazy(() => import('./pages/Workspace').then(m => ({ default: m.WorkspacePage })));
 import { AssistantAdminPage } from './pages/admin/AssistantAdmin';
 import { DashboardPage } from './pages/Dashboard';
 import { JourneyPage } from './pages/Journey';
@@ -175,6 +176,12 @@ function RootApp() {
   );
 }
 
+/** Canonical project-scoped routes resolve to the existing project-aware screens. */
+function ProjectScopedRedirect({ to }: { to: (id: string) => string }) {
+  const params = useParams();
+  return <Navigate to={to(params.projectId ?? '')} replace />;
+}
+
 const router = createBrowserRouter([
   {
     element: <RootApp />,
@@ -224,6 +231,13 @@ const router = createBrowserRouter([
             children: [
               // Journey is the product's home screen: the single place project work happens.
               { path: '/', element: <JourneyPage /> },
+              // Personal workspace: the product is the project.
+              { path: '/workspace', element: <Suspense fallback={<Spinner label="Loading workspace" />}><WorkspacePage /></Suspense> },
+              { path: '/projects/new', element: <Navigate to="/workspace" replace /> },
+              // Canonical project-scoped routes keep Journey, Design and Orbit under one project.
+              { path: '/projects/:projectId/journey', element: <ProjectScopedRedirect to={(id) => `/?project=${id}`} /> },
+              { path: '/projects/:projectId/design', element: <ProjectScopedRedirect to={(id) => `/designs?project=${id}`} /> },
+              { path: '/projects/:projectId/orbit', element: <ProjectScopedRedirect to={(id) => `/assistant?project=${id}`} /> },
               { path: '/dashboard', element: <DashboardPage /> },
               { path: '/products', element: <ProductsPage /> },
               { path: '/projects', element: <ProjectsPage /> },

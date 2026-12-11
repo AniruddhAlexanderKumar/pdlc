@@ -50,6 +50,7 @@ import * as m046 from './migrations/046_orbit_project_assistant.js';
 import * as m047 from './migrations/047_sv_ads.js';
 import * as m048 from './migrations/048_sv_intelligence.js';
 import * as m049 from './migrations/049_studio_concepts.js';
+import * as m050 from './migrations/050_project_creation_phase1.js';
 
 /**
  * Migrations are imported statically so they are bundled into the production build.
@@ -105,7 +106,8 @@ const migrations: Record<string, Migration> = {
   '046_orbit_project_assistant': m046,
   '047_sv_ads': m047,
   '048_sv_intelligence': m048,
-  '049_studio_concepts': m049
+  '049_studio_concepts': m049,
+  '050_project_creation_phase1': m050
 };
 
 const provider: MigrationProvider = { getMigrations: async () => migrations };
