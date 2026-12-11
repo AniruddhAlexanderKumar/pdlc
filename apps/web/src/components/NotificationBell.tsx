@@ -100,7 +100,7 @@ export function NotificationBell() {
       </button>
 
       {open && (
-        <div className="animate-rise absolute right-0 top-full z-40 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="animate-rise absolute right-[-4.75rem] top-full z-40 mt-2 w-[min(20rem,calc(100vw-1rem))] lg:right-0 rounded-xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
           <div className="flex items-center justify-between border-b border-zinc-100 px-3 py-2 dark:border-zinc-800">
             <p className="text-xs font-semibold">Notifications</p>
             <div className="flex items-center gap-1">

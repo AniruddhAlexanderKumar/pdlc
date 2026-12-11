@@ -192,25 +192,42 @@ try {
   await page.getByRole('heading', { name: 'Describe your idea' }).waitFor();
   const nav = page.getByRole('navigation', { name: 'Main', exact: true });
   assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Journey','Design Studio','Orbit']);
+  await page.setViewportSize({ width: 320, height: 750 });
+  const browse = page.getByRole('button', { name: 'Browse workspace' });
+  await browse.click();
+  const tools = page.getByRole('navigation', { name: 'Workspace tools' });
+  await tools.getByRole('link', { name: 'Help Centre' }).waitFor();
+  const bounds = await tools.boundingBox();
+  assert(bounds.x >= 0 && bounds.x + bounds.width <= 320, JSON.stringify(bounds));
+  await tools.getByRole('link', { name: 'Help Centre' }).focus();
+  await page.keyboard.press('Escape');
+  await tools.waitFor({ state: 'hidden' });
+  assert.equal(await browse.evaluate(node => node === document.activeElement), true);
+  await page.keyboard.press('Control+k');
+  const workspaceSearch = page.getByRole('dialog', { name: 'Search workspace' });
+  const searchBox = workspaceSearch.getByRole('textbox');
+  await searchBox.fill('DESKLIGHT');
+  await workspaceSearch.getByRole('button', { name: 'DESKLIGHT · Desk light' }).waitFor();
+  await page.keyboard.press('Escape');
+  await workspaceSearch.waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 390, height: 850 });
   await page.getByRole('link', { name: 'Ask Orbit', exact: true }).click();
   await page.getByRole('heading', { name: 'Orbit', exact: true }).waitFor();
-  await page.getByRole('button', { name: /^DESKLIGHT · Desk light ·/ }).waitFor();
-  await page.getByText(/Project workspace active/).waitFor();
+  await page.getByRole('button', { name: 'DESKLIGHT · Desk light', exact: true }).waitFor();
   const [answer] = await Promise.all([
     page.waitForResponse(response => /\/assistant\/conversations\/[^/]+\/runs$/.test(response.url())),
     page.getByRole('button', { name: 'What should I work on next?', exact: true }).click()
   ]);
   assert.equal(answer.status(), 201, await answer.text());
   await page.getByText(/Journey progress:?\s*(?:·\s*)?0%/).first().waitFor();
-  await page.getByRole('button', { name: 'Choose Project', exact: true }).click();
+  await page.getByRole('button', { name: 'DESKLIGHT · Desk light', exact: true }).click();
   const chooseProjectDialog = page.getByRole('dialog', { name: 'Choose Project' });
   await chooseProjectDialog.waitFor();
   await chooseProjectDialog.getByRole('button', { name: /Continue without a project/ }).click();
-  await page.getByText('No project · General mode').waitFor();
-  await page.getByRole('button', { name: 'Choose Project', exact: true }).click();
+  await page.getByRole('button', { name: 'General chat', exact: true }).click();
   await chooseProjectDialog.waitFor();
   await chooseProjectDialog.getByRole('option', { name: /Desk light/ }).click();
-  await page.getByRole('button', { name: /^DESKLIGHT · Desk light ·/ }).waitFor();
+  await page.getByRole('button', { name: 'DESKLIGHT · Desk light', exact: true }).waitFor();
   assert.equal(await page.getByText(/shell_exec|write_reversible|destructive_or_external|Server Operator/).count(), 0);
   await page.getByRole('button', { name: 'Chats', exact: true }).click();
   await page.getByRole('complementary', { name: 'Conversation history' }).getByRole('button', { name: 'What should I work on next?', exact: true }).waitFor();
