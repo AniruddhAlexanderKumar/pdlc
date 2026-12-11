@@ -1,6 +1,19 @@
 import type { Material, Product } from './types.js';
+import type { CurrencyCode } from './stages.js';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export interface JourneyPartQuote {
+  materialId: string;
+  supplierId: string;
+  supplierName: string;
+  unit: string;
+  unitPrice: number;
+  minimumOrder: number | null;
+  currency: CurrencyCode;
+}
+
+export const materialLineCost = (quantity: number, unitPrice: number) => round2(quantity * unitPrice);
 
 export interface CostLine {
   materialId: string;
@@ -28,7 +41,7 @@ export function costSummary(product: Pick<Product, 'materials' | 'costs' | 'targ
   const lines = product.materials.map((item) => {
     const material = materials.get(item.materialId) ?? null;
     const unitPrice = material ? material.unitPrice : 0;
-    const lineCost = round2(item.quantity * unitPrice);
+    const lineCost = materialLineCost(item.quantity, unitPrice);
     materialsCost += lineCost;
     return { ...item, material, unitPrice, lineCost };
   });

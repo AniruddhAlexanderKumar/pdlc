@@ -169,3 +169,29 @@ test('journey template ids are a closed set used by project creation', () => {
   const ids: JourneyTemplateId[] = ['hardware', 'software', 'research', 'general'];
   assert.deepEqual([...JOURNEY_TEMPLATES], ids);
 });
+
+test('legacy launch readiness includes reviews and direct release prerequisites after other milestones finish', () => {
+  const review = activity({ id: 'review', stageId: 'ship', title: 'Review prototype', kind: 'approval', reviewState: 'pending' });
+  const verify = activity({ id: 'verify', stageId: 'ship', title: 'Verify package', kind: 'deliverable' });
+  const release = activity({
+    id: 'release', stageId: 'ship', title: 'Version released', kind: 'milestone',
+    dependencies: [{ id: verify.id, title: verify.title, status: verify.status, required: true }]
+  });
+  const shipped = activity({ id: 'prototype', stageId: 'ship', title: 'Prototype complete', kind: 'milestone', status: 'completed' });
+  const view = (activities: JourneyActivity[]) => deriveJourneyView({
+    journey: { id: 'j1', projectId: 'p1', name: 'Journey', template: 'software' },
+    stages: [{ id: 'ship', name: 'Ship', description: '', position: 0 }],
+    activities,
+    issues: []
+  }).summary.readiness;
+  const pending = view([review, verify, shipped, release]);
+  assert.equal(pending?.state, 'not_ready');
+  assert.deepEqual(pending?.blockers.map(({ activityId }) => activityId), [review.id, verify.id]);
+  assert.equal(pending?.blockers[0]?.reason, 'Waiting for approval.');
+  const ready = view([
+    { ...review, status: 'completed', reviewState: 'approved' },
+    { ...verify, status: 'completed' }, shipped, release
+  ]);
+  assert.equal(ready?.state, 'ready');
+  assert.equal(ready?.checksSatisfied, 2);
+});

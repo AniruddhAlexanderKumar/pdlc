@@ -1,10 +1,10 @@
-import type { JourneyActivity } from '@sv/shared';
+import { JOURNEY_RELEASE_TITLES, type JourneyActivity } from '@sv/shared';
 
 type Tool = 'note' | 'research' | 'file' | 'requirement' | 'budget' | 'design' | 'prototype' | 'part' | 'test' | 'change' | 'decision' | 'release' | 'review';
 type Step = { title: string; description: string; tool: Tool; optional?: boolean };
 
 const steps: Record<string, Step> = {};
-function label(titles: string[], title: string, description: string, tool: Tool) {
+function label(titles: readonly string[], title: string, description: string, tool: Tool) {
   for (const original of titles) steps[original] = { title, description, tool };
 }
 
@@ -19,7 +19,7 @@ label(['Bill of materials', 'Core work complete', 'Incremental builds delivered'
   'List what you need to build it', 'List the parts and materials you need, with quantities and any notes.', 'part');
 label(['Test plan and results', 'Test results and bug triage', 'Raw data and experiment log', 'Status and lessons report'],
   'Test your product', 'Record what you tested, what happened, and any fixes you found.', 'test');
-label(['Production release', 'Version released', 'Project closure', 'Report delivered'],
+label(JOURNEY_RELEASE_TITLES,
   'Save this release', 'Review the versions, parts, and test results used for this release, then save a copy.', 'release');
 label(['Select the preferred concept'], 'Choose a design direction', 'Record which design you chose and why.', 'change');
 label(['Prioritise next improvements', 'Record final decisions'], 'Decide what to improve next', 'Record what should change and why.', 'change');

@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
+import { CURRENCIES, type JourneyPartQuote } from '@sv/shared';
 import { Router, raw } from 'express';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -21,7 +22,7 @@ const details = shortText(4000);
 const recordInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('note'), text: details.min(1) }),
   z.object({ kind: z.literal('requirement'), label, text: details.optional(), state: z.enum(['To do','In progress','Done']) }),
-  z.object({ kind: z.literal('part'), label, quantity: z.number().positive().max(1e9), text: details }),
+  z.object({ kind: z.literal('part'), label, quantity: z.number().positive().max(1e9), text: details, quote: z.object({ materialId: uuid, supplierId: uuid }).nullable().optional() }),
   z.object({ kind: z.literal('test'), label, text: details.min(1), fix: details, fixed: z.boolean(), outcome: z.enum(['passed', 'failed', 'inconclusive']).optional() }),
   z.object({ kind: z.literal('change'), label, text: details.min(1) }),
   z.object({ kind: z.enum(['research', 'budget', 'decision']), label, text: details.min(1) }),
@@ -50,6 +51,19 @@ async function activityForEvidence(trx: Db, actor: AuthContext, projectId: strin
   return activity;
 }
 
+async function quotedPartPrice(trx: Db, workspaceId: string, choice: { materialId: string; supplierId: string }): Promise<JourneyPartQuote> {
+  const quote = await trx.selectFrom('material_quotes as q')
+    .innerJoin('materials as m', 'm.id', 'q.material_id')
+    .innerJoin('suppliers as s', 's.id', 'q.supplier_id')
+    .innerJoin('workspaces as w', 'w.id', 'm.workspace_id')
+    .where('m.workspace_id', '=', workspaceId).where('s.workspace_id', '=', workspaceId)
+    .where('q.material_id', '=', choice.materialId).where('q.supplier_id', '=', choice.supplierId)
+    .select(['s.name as supplierName', 'm.unit', 'q.quoted_price as unitPrice', 'q.moq as minimumOrder', 'w.currency'])
+    .executeTakeFirst();
+  if (!quote) throw badRequest('This supplier quote is no longer available. Choose another quote or keep the saved price.');
+  return { ...choice, ...quote, currency: z.enum(CURRENCIES).parse(quote.currency) };
+}
+
 journeyRecordsRouter.post(base, route(async (req, res) => {
   const actor = auth(req);
   const projectId = parse(uuid, param(req, 'projectId'));
@@ -63,7 +77,7 @@ journeyRecordsRouter.post(base, route(async (req, res) => {
       throw badRequest('Save this work first and follow the completion instructions for the step.');
     }
     let name = 'label' in data ? data.label : 'Step notes';
-    let payload: typeof data | (typeof data & { revision: number }) = data;
+    let payload: Record<string, unknown> = data;
     if ('designId' in data) {
       const design = (await listJourneyDesigns(projectId, actor.workspaceId, trx))
         .find(item => item.id === data.designId && item.kind === data.kind);
@@ -85,6 +99,12 @@ journeyRecordsRouter.post(base, route(async (req, res) => {
     if (complete && activity.status === 'completed') {
       if (!activity.skipped_at && previous && isDeepStrictEqual(previous.data, payload)) return;
       throw conflict('This step was already closed. Reopen it before saving different work and completing it again.');
+    }
+    if (data.kind === 'part') {
+      const { quote, ...part } = data;
+      const savedQuote = quote === undefined ? previous?.data.quote
+        : quote === null ? undefined : await quotedPartPrice(trx, actor.workspaceId, quote);
+      payload = { ...part, ...(savedQuote ? { quote: savedQuote } : {}) };
     }
     if (data.kind === 'requirement' && previous) {
       const savedText = typeof previous.data.text === 'string' ? previous.data.text : undefined;

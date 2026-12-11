@@ -256,7 +256,7 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
             <details>
               <summary className="cursor-pointer font-semibold">Ready to release?
                 <span className="ml-2 font-normal text-zinc-600 dark:text-zinc-400">
-                  {summary.readiness?.state === 'ready' ? 'All required checks passed' : summary.readiness?.state === 'not_ready' ? `${summary.readiness.checksSatisfied} of ${summary.readiness.checksTotal} checks done` : 'More work needed'}
+                  {summary.readiness?.state === 'ready' ? 'All required checks passed' : summary.readiness?.state === 'not_ready' ? `${summary.readiness.blockers.length} open ${summary.readiness.blockers.length === 1 ? 'check' : 'checks'}` : 'More work needed'}
                 </span>
               </summary>
               {summary.readiness?.blockers.length ? <ul className="mt-2 space-y-2">

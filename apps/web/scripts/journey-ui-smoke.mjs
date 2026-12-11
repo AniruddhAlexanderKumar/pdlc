@@ -138,12 +138,15 @@ try {
   await page.locator(`[id="${lockedActivity.id}"]`).getByRole('button', { name: 'Save and finish step' }).waitFor();
 
   await page.getByRole('button', { name: 'Journey updates' }).click();
-  await page.getByLabel('Describe the change').fill('We can borrow the equipment, so we have more budget for materials.');
+  await page.getByLabel('New build budget (optional)').fill('₹2,000');
+  await page.getByLabel('Describe the change').fill('We can borrow the equipment, so we need less money for the first build.');
   await page.getByRole('button', { name: 'Preview impact' }).click();
   await page.getByText('Journey update ready for review.').waitFor();
+  assert.equal((await api(`/journeys/projects/${adaptiveId}`)).journey.adaptiveProfile.budget, '₹3,000');
   await page.getByRole('button', { name: 'Approve update' }).click();
   await page.getByText('Journey update applied.').waitFor();
   assert.equal((await api(`/journeys/projects/${adaptiveId}/adaptations`)).version, 2);
+  assert.equal((await api(`/journeys/projects/${adaptiveId}`)).journey.adaptiveProfile.budget, '₹2,000');
 
   await page.setViewportSize({ width: 1280, height: 850 });
   await page.goto(base + '/projects?create=1');

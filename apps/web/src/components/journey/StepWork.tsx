@@ -2,11 +2,12 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { Sparkles } from 'lucide-react';
-import type { JourneyActivity } from '@sv/shared';
+import { formatMoney, materialLineCost, type JourneyActivity, type JourneyPartQuote } from '@sv/shared';
 import { get, post } from '../../api/client';
 import { recordsKey, recordsPath, uploadJourneyFile, useJourneyRecords, type ReleaseContents, type WorkRecord } from '../../api/journeyRecords';
 import { journeyKeys, useActivityReview, useJourneyMembers, useUpdateActivity } from '../../api/projectJourney';
-import { useSession } from '../../api/hooks';
+import { useSession, useWorkspaceData } from '../../api/hooks';
+import { useMoney } from '../../lib/money';
 import { Button, Input, Select, Textarea } from '../ui';
 import { stepLabel } from './stepLabels';
 
@@ -113,7 +114,7 @@ export function StepWork({ projectId, activity, locked = false, onContinue, defa
       {writtenTools.includes(step.tool) && <div className="space-y-2">
         {records.filter(record => record.kind === step.tool && (step.tool !== 'note' || !canWrite)).map(record => <div key={record.id} className={listStyle}>
           <p className="break-words font-semibold">{record.label}</p>
-          {record.kind === 'part' && <p>Quantity {String(record.data.quantity)}</p>}
+          {record.kind === 'part' && <PartCost record={record} />}
           {typeof record.data.text === 'string' && <p className="whitespace-pre-wrap break-words">{record.data.text}</p>}
           {record.kind === 'requirement' && <Select aria-label={`Status for ${record.label}`} disabled={!canWrite || save.isPending} value={String(record.data.state)} onChange={event => save.mutate({ ...record.data, recordId: record.id, state: event.target.value })}>
             <option>To do</option><option>In progress</option><option>Done</option>
@@ -127,6 +128,7 @@ export function StepWork({ projectId, activity, locked = false, onContinue, defa
           {record.kind === 'test' && policy && canWrite && <Button variant="secondary" size="sm" onClick={() => setEditing(editing === record.id ? null : record.id)}>{editing === record.id ? 'Cancel retest' : 'Record a retest'}</Button>}
           {editing === record.id && canWrite && <RecordForm key={record.id} kind={record.kind} record={record} adaptive={Boolean(policy)} pending={save.isPending} onSave={body => save.mutate(body, { onSuccess: () => setEditing(null) })} />}
         </div>)}
+        {step.tool === 'part' && <QuotedPartsTotal records={data.data.records} />}
         {editing === null && canWrite && <RecordForm kind={step.tool} adaptive={Boolean(policy)} record={records.find(record => record.kind === 'note' && step.tool === 'note')} pending={save.isPending} canComplete={canSaveAndComplete} onSave={(body, done) => save.mutate(body, { onSuccess: done })} />}
       </div>}
       <details open={filesOpen || undefined} className={listStyle}>
@@ -271,6 +273,82 @@ const recordLabels: Record<string, { name?: string; details?: string; action: st
 };
 const testOutcomes: Record<string, string> = { passed: 'Passed', failed: 'Failed', inconclusive: 'Inconclusive' };
 
+function PartCost({ record }: { record: Pick<WorkRecord, 'data'> }) {
+  const quote = record.data.quote as JourneyPartQuote | undefined;
+  const quantity = Number(record.data.quantity);
+  return <>
+    <p>Quantity {quantity}{quote ? ` ${quote.unit}` : ''}</p>
+    {quote && <>
+      <p>{quote.supplierName} · {formatMoney(quote.unitPrice, quote.currency)} per {quote.unit}</p>
+      <p>Estimated part cost <strong>{formatMoney(materialLineCost(quantity, quote.unitPrice), quote.currency)}</strong></p>
+      {quote.minimumOrder !== null && quantity < quote.minimumOrder &&
+        <p>Minimum order {quote.minimumOrder} {quote.unit} · {formatMoney(materialLineCost(quote.minimumOrder, quote.unitPrice), quote.currency)} to order</p>}
+    </>}
+  </>;
+}
+
+function QuotedPartsTotal({ records }: { records: WorkRecord[] }) {
+  const totals = new Map<JourneyPartQuote['currency'], number>();
+  const parts = records.filter(record => record.kind === 'part');
+  let unpriced = 0;
+  for (const part of parts) {
+    const quote = part.data.quote as JourneyPartQuote | undefined;
+    if (quote) totals.set(quote.currency, (totals.get(quote.currency) ?? 0) + materialLineCost(Number(part.data.quantity), quote.unitPrice));
+    else unpriced++;
+  }
+  if (!totals.size) return null;
+  return <p className="rounded-lg bg-zinc-100 p-3 dark:bg-zinc-800">
+    Project quoted parts total <strong>{Array.from(totals, ([currency, total]) => formatMoney(total, currency)).join(' + ')}</strong>
+    {unpriced > 0 && ` · ${unpriced} unpriced ${unpriced === 1 ? 'part' : 'parts'}`}
+  </p>;
+}
+
+function PartQuotePicker({ choice, saved, quantity, onChange, onMaterialSelected }: {
+  choice?: { materialId: string; supplierId: string } | null;
+  saved: JourneyPartQuote | null;
+  quantity: number;
+  onChange: (choice: { materialId: string; supplierId: string } | null | undefined) => void;
+  onMaterialSelected: (name: string) => void;
+}) {
+  const catalog = useWorkspaceData();
+  const { fmt } = useMoney();
+  const [materialId, setMaterialId] = useState(saved?.materialId ?? '');
+  const material = catalog.data?.materials.find(item => item.id === materialId);
+  const suppliers = new Map(catalog.data?.suppliers.map(supplier => [supplier.id, supplier.name]));
+  const quotes = [...(material?.suppliers ?? [])].sort((a, b) => a.quotedPrice - b.quotedPrice);
+  const selected = quotes.find(quote => quote.supplierId === choice?.supplierId);
+  return <details open={saved || choice ? true : undefined} className={listStyle}>
+    <summary className="cursor-pointer font-semibold">Compare supplier quotes</summary>
+    <p className="text-zinc-600 dark:text-zinc-400">Choose a catalog quote to save its price and unit on this project part. <Link className={linkStyle} to="/materials">Open materials library</Link></p>
+    {catalog.isLoading && <p role="status">Loading supplier quotes…</p>}
+    {catalog.isError && <p role="alert">Supplier quotes couldn’t be loaded. <button type="button" className={linkStyle} onClick={() => void catalog.refetch()}>Try again</button></p>}
+    {catalog.isSuccess && <>
+      <label className="block">Catalog material<Select value={materialId} onChange={event => {
+        setMaterialId(event.target.value);
+        onChange(saved ? undefined : null);
+        const next = catalog.data.materials.find(item => item.id === event.target.value);
+        if (next) onMaterialSelected(next.name);
+      }}>
+        <option value="">Select a material</option>
+        {saved && !catalog.data.materials.some(item => item.id === saved.materialId) && <option value={saved.materialId}>Original material unavailable</option>}
+        {catalog.data.materials.map(item => <option key={item.id} value={item.id}>{item.name} ({item.unit})</option>)}
+      </Select></label>
+      <label className="block">Supplier quote<Select value={choice?.supplierId ?? (saved && choice === undefined ? 'saved' : '')} onChange={event => {
+        const supplierId = event.target.value;
+        onChange(supplierId === 'saved' ? undefined : supplierId && material ? { materialId: material.id, supplierId } : null);
+      }}>
+        <option value="">No quote selected</option>
+        {saved && <option value="saved">Keep saved quote from {saved.supplierName}</option>}
+        {quotes.map(quote => <option key={quote.supplierId} value={quote.supplierId}>
+          {suppliers.get(quote.supplierId)} · {fmt(quote.quotedPrice)} per {material?.unit}{quote.moq ? ` · minimum ${quote.moq}` : ''}
+        </option>)}
+      </Select></label>
+      {material && !quotes.length && <p>No supplier quotes for this material.</p>}
+      {selected && material && <p>Estimated part cost {fmt(materialLineCost(quantity, selected.quotedPrice))} for {quantity} {material.unit}</p>}
+    </>}
+  </details>;
+}
+
 export function RecordForm({ kind, record, pending, adaptive, canComplete, onSave }: {
   kind: string; record?: WorkRecord; pending: boolean; adaptive?: boolean; canComplete?: boolean;
   onSave: (body: Record<string, unknown>, done: () => void) => void;
@@ -280,17 +358,20 @@ export function RecordForm({ kind, record, pending, adaptive, canComplete, onSav
   const [quantity, setQuantity] = useState(String(record?.data.quantity ?? 1));
   const [fix, setFix] = useState('');
   const [outcome, setOutcome] = useState('');
+  const [quoteChoice, setQuoteChoice] = useState<{ materialId: string; supplierId: string } | null>();
+  const savedQuote = (record?.data.quote ?? null) as JourneyPartQuote | null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const complete = canComplete && submitter instanceof HTMLButtonElement && submitter.value === 'complete';
-    onSave({ ...(complete ? { complete } : {}), kind, recordId: record?.id, label, text, quantity: Number(quantity), fix, fixed: false, state: 'To do', ...(outcome ? { outcome } : {}) }, () => {
+    onSave({ ...(complete ? { complete } : {}), kind, recordId: record?.id, label, text, quantity: Number(quantity), ...(kind === 'part' ? { quote: quoteChoice } : {}), fix, fixed: false, state: 'To do', ...(outcome ? { outcome } : {}) }, () => {
       if (kind !== 'note' && !record) {
         setLabel('');
         setText('');
         setQuantity('1');
         setFix('');
         setOutcome('');
+        setQuoteChoice(undefined);
       }
     });
   };
@@ -298,6 +379,8 @@ export function RecordForm({ kind, record, pending, adaptive, canComplete, onSav
   return <form onSubmit={submit} className="space-y-2">
     {labels.name && <label className="block">{labels.name}<Input required maxLength={200} value={label} onChange={event => setLabel(event.target.value)} /></label>}
     {kind === 'part' && <label className="block max-w-32">Quantity<Input required type="number" min="0.000001" max={1e9} step="any" value={quantity} onChange={event => setQuantity(event.target.value)} /></label>}
+    {kind === 'part' && <PartQuotePicker choice={quoteChoice} saved={savedQuote} quantity={Number(quantity)}
+      onChange={setQuoteChoice} onMaterialSelected={name => { if (!label.trim()) setLabel(name); }} />}
     {labels.details && <label className="block">{labels.details}<Textarea required={kind !== 'part' && kind !== 'requirement'} maxLength={4000} value={text} onChange={event => setText(event.target.value)} /></label>}
     {kind === 'test' && adaptive && <label className="block">Outcome<Select required value={outcome} onChange={event => setOutcome(event.target.value)}>
       <option value="">Choose the outcome</option>
@@ -405,7 +488,7 @@ function ReleaseList({ projectId, contents }: { projectId: string; contents: Rel
     {contents.designs.map(item => <li key={item.id}>{item.label} · Design version {item.revision}{item.kind === 'model' && <> · <a className={linkStyle} href={`/api/designs/${item.id}/revisions/${item.revision}/stl`}>Download STL</a></>}</li>)}
     {contents.records.map(item => <li key={item.id} className="break-words">{item.version
       ? <a className={linkStyle} href={`/api${recordsPath(projectId)}/files/${item.version.id}`}>{item.version.filename} · Saved file</a>
-      : item.kind === 'part' ? `${item.label} · Quantity ${item.data.quantity}${item.data.text ? ' · ' + item.data.text : ''}`
+      : item.kind === 'part' ? <><strong>{item.label}</strong><PartCost record={item} />{item.data.text ? String(item.data.text) : ''}</>
       : `${item.label} · ${item.data.text}${item.data.fix ? ' · ' + (item.data.fixed ? 'Fixed: ' : 'Open fix: ') + item.data.fix : ''}`}</li>)}
     {!contents.designs.length && !contents.records.length && <li>There are no designs, files, parts, or tests in this release.</li>}
   </ul>;
