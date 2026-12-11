@@ -144,7 +144,7 @@ try {
     await partRow.getByText('Quantity 3 pcs', { exact: true }).waitFor();
     await partRow.getByText(/Project quoted parts total .*33\.75.*1 unpriced part/).waitFor();
     await partRow.getByText(/Minimum order 5 pcs .*56\.25 to order/).waitFor();
-    await partRow.getByRole('button', { name: 'Edit part' }).click();
+    await partRow.getByText('Optical PM sensor', { exact: true }).locator('..').getByRole('button', { name: 'Edit part' }).click();
     await partRow.getByLabel('Quantity', { exact: true }).fill('4');
     await partRow.getByRole('button', { name: 'Save part' }).click();
     await partRow.getByText(/Project quoted parts total .*45/).waitFor();
@@ -275,19 +275,19 @@ try {
     const { run } = await response.json();
     const conversationPath = new URL(response.url()).pathname.replace(/^\/api/, '').replace(/\/runs$/, '');
     let answer = '';
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 240; i++) {
       const saved = await api(owner, conversationPath);
       answer = saved.messages.find(item => item.role === 'assistant' && item.runId === run.id)?.content ?? '';
       if (answer) break;
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
     assert(answer, 'Orbit did not return an answer');
-    await owner.getByRole('log', { name: 'Messages' }).getByText(/37/).first().waitFor();
     const { rows } = await db.query("SELECT provider, status FROM assistant_usage WHERE workspace_id=$1 AND status='success' ORDER BY created_at DESC LIMIT 1", [ownerSession.workspace.id]);
     assert(rows[0]?.provider, 'No successful real provider usage for this workspace');
     assert.match(answer, /37/);
     assert.match(answer, /amber|indicator|threshold/i);
     assert.match(answer, /USB/i);
+    await owner.getByRole('log', { name: 'Messages' }).getByText(/37/).first().waitFor();
     assert(!answer.includes(secret) && !/91\s*ppm/i.test(answer), answer);
     assert.equal((await api(owner, conversationPath)).conversation.project_id, project.id);
     console.log('PASS real Orbit provider', rows[0].provider, JSON.stringify(answer));

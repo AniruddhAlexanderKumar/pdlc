@@ -1074,7 +1074,8 @@ function buildDeterministicReply(input: {
   conv: ConversationRow;
   fullProject: OrbitFullProjectContext | null;
   guides: MatchedHelpGuide[];
-}): string {
+}, providerUnavailable = false): string {
+  const availability = providerUnavailable ? 'The AI provider did not return a reply.' : 'AI generation is disabled on this server.';
   const text = input.content.trim();
   const journey = input.fullProject?.journey ?? null;
 
@@ -1084,7 +1085,7 @@ function buildDeterministicReply(input: {
       `### Saved design · ${design.label}`,
       `This ${design.kind} is saved at version ${design.revision}.`,
       journey.focusedActivity ? `**Journey step:** ${journey.focusedActivity.title}.` : '',
-      'AI model generation is currently disabled, so this summary is built directly from saved workspace records.'
+      `${availability} This summary uses saved workspace records.`
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -1100,7 +1101,7 @@ function buildDeterministicReply(input: {
       ...(step.completion?.instructions.map((line, idx) => `${idx + 1}. ${line}`) ?? []),
       step.completion ? `**To finish:** ${step.completion.criteria}` : '',
       step.missingEvidence.length ? `**Still needed:** ${step.missingEvidence.join(', ')}` : '',
-      '*Automated summary from saved Journey records (AI model generation is not enabled).*'
+      `*Automated summary from saved Journey records. ${availability}*`
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -1131,7 +1132,7 @@ function buildDeterministicReply(input: {
         `**Related Help Centre guides:**\n${input.guides.map((g) => `- [${g.title}](/help/${g.slug})${g.summary ? ` — ${g.summary}` : ''}`).join('\n')}`
       );
     }
-    parts.push('*Automated summary from saved project records (AI model generation is not enabled).*');
+    parts.push(`*Automated summary from saved project records. ${availability}*`);
     return parts.join('\n\n');
   }
 
@@ -1148,7 +1149,7 @@ function buildDeterministicReply(input: {
     `I am **${ASSISTANT_PRODUCT_NAME}**, ${ASSISTANT_TAGLINE.toLowerCase()}.`,
     /\b(project|issue|task|file|code)\b/i.test(text)
       ? 'You are currently in **No Project (General)** mode. Use **Choose Project** at the top of the chat to select or create a project if you want me to inspect project records or files.'
-      : 'AI model generation is not currently enabled on this server, so I can search the Help Centre or summarize any project you select with **Choose Project**.',
+      : `${availability} I can search the Help Centre or summarize a project you select with **Choose Project**.`,
     'Browse the full knowledge base in the [Help Centre](/help).'
   ].join('\n\n');
 }
@@ -1723,7 +1724,7 @@ export function createAssistantRunner(overrides?: Partial<AssistantRunnerDeps>) 
             err.code === 'assistant_ai_unavailable' &&
             runFallbackPayloads.has(runId)
           ) {
-            const fallbackReply = buildDeterministicReply(runFallbackPayloads.get(runId)!);
+            const fallbackReply = buildDeterministicReply(runFallbackPayloads.get(runId)!, true);
             emitEvent({
               type: 'assistant_delta',
               runId,
