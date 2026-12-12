@@ -12,6 +12,7 @@ import { config } from './config.js';
 import { db } from './db/index.js';
 import { HttpError } from './lib/http.js';
 import { logger } from './lib/logger.js';
+import { preLaunchGate } from './pre-launch.js';
 import { authRouter } from './routes/auth.js';
 import { adminRouter } from './routes/admin.js';
 import { adsRouter } from './routes/sv-ads.js';
@@ -66,6 +67,10 @@ export function createApp() {
       strictTransportSecurity: config.secureCookies
     })
   );
+
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const webDist = [path.resolve(here, '../public'), path.resolve(here, '../../web/dist')].find((p) => existsSync(path.join(p, 'index.html')));
+  if (config.PRE_LAUNCH_MODE) app.use(preLaunchGate(webDist));
 
   // The incomplete founder lifecycle is opt-in and local/test only. Unknown
   // paths still fall through to the deny-all boundary below. Only allowlisted
@@ -179,8 +184,6 @@ export function createApp() {
   app.use('/api', api);
 
   // Serve the built web app (apps/web/dist) in production.
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const webDist = [path.resolve(here, '../public'), path.resolve(here, '../../web/dist')].find((p) => existsSync(path.join(p, 'index.html')));
   if (webDist) {
     app.use(
       express.static(webDist, {

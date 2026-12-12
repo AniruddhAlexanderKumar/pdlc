@@ -19,6 +19,10 @@ The upstream `/api/founders-console` prototype returns sample records and simula
 
 The 3D editor runs locally in the browser. CSP limits frames to the application origin. Product exports are generated on the server from a saved model version associated with the same workspace and product. The separate upstream NVIDIA vision service accepts image URLs, falls back from the NVIDIA key to the generic AI key, and logs/returns upstream error text. Its credential routing, data disclosure and error handling require review before production use; the TypeScript fix alone is not security approval.
 
+## Pre-launch access
+
+When enabled, the public launch gate allows only the landing page, its named assets and `GET` or `HEAD /api/health`. Workflow requests are blocked before session loading or API handlers, including requests carrying existing session cookies. The gate has no bypass, and the existing authorization chain still applies when it is switched off. Test the workspace on a separate access-controlled environment. [Launch gate operations](DEPLOYMENT.md#temporary-pre-launch-page)
+
 ## Authentication and authorization
 
 - Passwords use the hashing implementation in `apps/server/src/auth/crypto.ts`; credentials are never stored in plaintext.
