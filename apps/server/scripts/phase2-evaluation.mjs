@@ -77,3 +77,23 @@ await api(root + '/adaptations/' + proposal.id + '/approve', {}, 200);
 const updated = await api(root);
 assert.equal(updated.stages[0].activities.find(a => a.id === first).state, 'completed');
 assert.equal(updated.summary.nextAction.title, proposal.suggestedActivity.title);
+for (const [kind, field, value] of [
+  ['market', 'audience', 'Adult literacy learners'],
+  ['objective', 'objective', 'Practice reading on a shared tablet'],
+  ['budget', 'schedule', 'Within three weeks'],
+  ['budget', 'resources', 'Two shared tablets']
+]) {
+  const before = (await api(root)).journey.adaptiveProfile;
+  const change = { kind, context: { field, value }, description: 'Check new ' + field };
+  if (field === 'schedule') change.proposedBudget = '£200 for materials ' + 'including borrowed equipment and supplies '.repeat(4).trim();
+  const rejected = await api(root + '/adaptations', change);
+  await api(root + '/adaptations/' + rejected.id + '/reject', {}, 200);
+  assert.deepEqual((await api(root)).journey.adaptiveProfile, before);
+  const accepted = await api(root + '/adaptations', change);
+  assert.equal(accepted.contextChange.previous, before[field] ?? null);
+  await api(root + '/adaptations/' + accepted.id + '/approve', {}, 200);
+  const saved = (await api(root)).journey.adaptiveProfile;
+  assert.equal(saved[field], value);
+  assert.equal(saved.provenance[field], 'confirmed');
+  if (change.proposedBudget) assert.equal(saved.budget, change.proposedBudget);
+}

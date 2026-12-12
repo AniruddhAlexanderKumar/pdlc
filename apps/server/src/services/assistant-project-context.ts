@@ -4,7 +4,7 @@ import { sql } from 'kysely';
 import { db, type Db } from '../db/index.js';
 import { HttpError, notFound } from '../lib/http.js';
 import { listJourneyDesigns } from './journey-records.js';
-import { readJourneyView } from './journey-first.js';
+import { readJourneyView, type JourneyViewer } from './journey-first.js';
 import { ensureProjectWorkspaceDir } from './operator/safety.js';
 
 interface SavedRecord {
@@ -19,11 +19,11 @@ interface SavedRecord {
   filename: string | null;
 }
 
-export async function assistantProjectContext(workspaceId: string, projectId: string, activityId?: string, designId?: string) {
+export async function assistantProjectContext(workspaceId: string, projectId: string, activityId?: string, designId?: string, viewer?: JourneyViewer) {
   return db
     .transaction()
     .setIsolationLevel('repeatable read')
-    .execute((trx) => readAssistantProjectContext(trx, workspaceId, projectId, activityId, designId));
+    .execute((trx) => readAssistantProjectContext(trx, workspaceId, projectId, activityId, designId, viewer));
 }
 
 async function readAssistantProjectContext(
@@ -31,9 +31,10 @@ async function readAssistantProjectContext(
   workspaceId: string,
   projectId: string,
   activityId?: string,
-  designId?: string
+  designId?: string,
+  viewer?: JourneyViewer
 ) {
-  const view = await readJourneyView(workspaceId, projectId, executor);
+  const view = await readJourneyView(workspaceId, projectId, executor, viewer);
   const stages = view.stages.map((stage) => ({
     name: stage.name,
     state: stage.state,
@@ -151,7 +152,8 @@ export async function loadOrbitProjectContext(
   workspaceId: string,
   projectId: string,
   activityId?: string,
-  designId?: string
+  designId?: string,
+  viewer?: JourneyViewer
 ): Promise<OrbitFullProjectContext> {
   const projectRow = await db
     .selectFrom('projects')
@@ -167,7 +169,7 @@ export async function loadOrbitProjectContext(
   const workspaceRoot = await ensureProjectWorkspaceDir(workspaceId, projectId, projectRow.workspace_root);
 
   const [journey, issueRows, dirEntries] = await Promise.all([
-    assistantProjectContext(workspaceId, projectId, activityId, designId).catch((error) => {
+    assistantProjectContext(workspaceId, projectId, activityId, designId, viewer).catch((error) => {
       if (activityId || designId || !(error instanceof HttpError) || error.status !== 404) throw error;
       return null;
     }),

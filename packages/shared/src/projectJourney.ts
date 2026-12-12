@@ -501,7 +501,7 @@ export function deriveJourneyView(input: {
     if (isJourneyActivityComplete(activity) || activity.skipped || activity.status === 'blocked'
       || activity.state === 'locked' || activity.waitingOn.length) return false;
     if (!viewer || !input.journey.adaptiveProfile) return true;
-    if (activity.reviewState === 'pending') return viewer.role !== 'member';
+    if (activity.reviewState === 'pending') return viewer.role !== 'member' && (viewer.workspaceMode !== 'team' || Boolean(activity.assigneeId));
     return viewer.workspaceMode !== 'team' || activity.assigneeId === viewer.userId;
   };
   const requiredAvailable = input.journey.adaptiveProfile && input.activities.some(a => eligible(a) && !a.completionPolicy?.optional);

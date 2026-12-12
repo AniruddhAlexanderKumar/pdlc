@@ -176,7 +176,7 @@ async function loadArtifacts(workspaceId: string, projectId: string, executor: D
  * source of truth for Journey progress, the AI Assistant's project context,
  * and every journey API response.
  */
-type JourneyViewer = Pick<import('../auth/session.js').AuthContext, 'userId' | 'workspaceMode' | 'role'>;
+export type JourneyViewer = { userId: string; workspaceMode: string; role: string };
 
 export async function buildJourneyView(workspaceId: string, projectId: string, viewer?: JourneyViewer): Promise<ProjectJourneyView> {
   return db.transaction().setIsolationLevel('repeatable read').execute((trx) => readJourneyView(workspaceId, projectId, trx, viewer));

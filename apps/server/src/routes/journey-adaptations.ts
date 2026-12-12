@@ -17,6 +17,10 @@ const proposalInput = z.object({
   activityId: uuid.optional(),
   recordId: uuid.optional(),
   followUpTitle: shortText(200).min(1).optional(),
+  context: z.object({
+    field: z.enum(['audience', 'objective', 'schedule', 'resources']),
+    value: shortText(120).min(1)
+  }).strict().optional(),
   proposedBudget: shortText(300).min(1).optional()
 }).strict().refine(input => input.proposedBudget === undefined || input.kind === 'budget', 'A proposed budget requires a budget change');
 const requirementInput = z.object({

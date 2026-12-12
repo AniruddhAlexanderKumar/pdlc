@@ -9,7 +9,7 @@ import { journeyKeys } from '../../api/projectJourney';
 import { Button, Card, Input, Select, Spinner, Textarea } from '../ui';
 
 const changeLabels = {
-  budget: 'Budget or available resources',
+  budget: 'Budget, schedule or available resources',
   requirement: 'Product requirement',
   feature: 'New feature',
   technical_problem: 'Technical problem',
@@ -33,6 +33,7 @@ interface Proposal {
   relatedRecords: { id: string; kind: string; title: string; revision: number | null }[];
   suggestedActivity: { title: string; description: string; stageId: string };
   addedActivityId: string | null;
+  contextChange?: { field: string; previous: string | null; value: string };
   budgetChange?: { previous: string | null; proposed: string };
   requirementChange: { previousLabel: string; previousText: string; label: string; text: string } | null;
 }
@@ -65,6 +66,9 @@ function AdaptationPanel({ projectId, adaptive, initialNote, activityId, recordI
   const [open, setOpen] = useState(Boolean(initialNote));
   const [kind, setKind] = useState<ChangeKind>(initialKind ?? (initialNote ? 'feature' : 'budget'));
   const [description, setDescription] = useState(initialNote);
+  const [constraint, setConstraint] = useState('schedule');
+  const [value, setValue] = useState('');
+  const field = kind === 'market' ? 'audience' : kind === 'objective' ? 'objective' : kind === 'budget' ? constraint : null;
   const [proposedBudget, setProposedBudget] = useState('');
   const [followUpTitle, setFollowUpTitle] = useState('');
   const [requirementId, setRequirementId] = useState('');
@@ -97,10 +101,13 @@ function AdaptationPanel({ projectId, adaptive, initialNote, activityId, recordI
   const propose = useMutation({
     mutationFn: () => isRequirementEdit
       ? patch<Proposal>(`${recordsPath(projectId)}/${requirementId}`, { label: label.trim(), text: requirementText.trim(), reason: description.trim() })
-      : post<Proposal>(path, { kind, description: description.trim(), proposedBudget: kind === 'budget' ? proposedBudget.trim() || undefined : undefined, activityId, recordId: kind === initialKind ? recordId : undefined, followUpTitle: followUpTitle.trim() || undefined }),
+      : post<Proposal>(path, { kind, description: description.trim(),
+          context: adaptive && field && value.trim() ? { field, value: value.trim() } : undefined,
+          proposedBudget: kind === 'budget' ? proposedBudget.trim() || undefined : undefined, activityId, recordId: kind === initialKind ? recordId : undefined, followUpTitle: followUpTitle.trim() || undefined }),
     onSuccess: async () => {
       setDescription('');
       setProposedBudget('');
+      setValue('');
       setFollowUpTitle('');
       setNotice('Journey update ready for review.');
       await refresh();
@@ -140,7 +147,7 @@ function AdaptationPanel({ projectId, adaptive, initialNote, activityId, recordI
         </p>}
         <form className="max-w-xl space-y-3" onSubmit={submit}>
           <label className="block text-sm font-semibold">What changed?
-            <Select className="mt-1" value={kind} onChange={event => setKind(event.target.value as ChangeKind)}>
+            <Select className="mt-1" value={kind} onChange={event => { setKind(event.target.value as ChangeKind); setValue(''); }}>
               {Object.entries(changeLabels).map(([value, title]) => <option key={value} value={value}>{title}</option>)}
             </Select>
           </label>
@@ -148,6 +155,16 @@ function AdaptationPanel({ projectId, adaptive, initialNote, activityId, recordI
             {changes.data && <p>Current build budget <strong>{changes.data.currentBudget ?? 'Not set'}</strong></p>}
             <label className="block font-semibold">New build budget (optional)
               <Input className="mt-1" maxLength={300} value={proposedBudget} onChange={event => setProposedBudget(event.target.value)} placeholder="e.g. ₹3,000" />
+            </label>
+          </div>}
+          {adaptive && field && <div className="space-y-2 text-sm">
+            {kind === 'budget' && <label className="block">Other constraint
+              <Select value={constraint} onChange={event => { setConstraint(event.target.value); setValue(''); }}>
+                <option value="schedule">Schedule</option><option value="resources">Available resources</option>
+              </Select>
+            </label>}
+            <label className="block">New {field} (optional)
+              <Input maxLength={120} value={value} onChange={event => setValue(event.target.value)} />
             </label>
           </div>}
           {kind === 'requirement' && <label className="block text-sm font-semibold">Which requirement?
@@ -233,6 +250,7 @@ function ProposalDetails({ projectId, proposal, children }: { projectId: string;
     <p className="whitespace-pre-wrap break-words">{proposal.description}</p>
     <p>{proposal.explanation}</p>
     {proposal.status !== 'rejected' && <p>Adding this step increases the work in the plan, so the percentage may fall. Completed steps and their evidence stay in your history. On adaptive plans, unfinished affected steps wait for the follow-up.</p>}
+    {proposal.contextChange && <p className="break-words">Change to {proposal.contextChange.field} · {proposal.contextChange.previous ?? 'Not set'} → {proposal.contextChange.value}</p>}
     {proposal.budgetChange && <dl className="space-y-1">
       <div><dt className="inline font-semibold">Previous build budget </dt><dd className="inline">{proposal.budgetChange.previous ?? 'Not set'}</dd></div>
       <div><dt className="inline font-semibold">{proposal.status === 'approved' ? 'Approved' : 'Proposed'} build budget </dt><dd className="inline">{proposal.budgetChange.proposed}</dd></div>

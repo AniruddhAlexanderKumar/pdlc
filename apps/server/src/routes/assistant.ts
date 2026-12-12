@@ -731,7 +731,7 @@ assistantRouter.post(
     );
     if ((b.activityId || b.designId) && !c.project_id) throw badRequest('Select a project for this Journey step or design.');
     const activeJourney = c.project_id
-      ? await assistantProjectContext(a.workspaceId, c.project_id, b.activityId, b.designId).catch((error) => {
+      ? await assistantProjectContext(a.workspaceId, c.project_id, b.activityId, b.designId, a).catch((error) => {
           if (b.activityId || b.designId || !(error instanceof HttpError) || error.status !== 404) throw error;
           return null;
         })

@@ -201,7 +201,7 @@ test('team work and pending reviews respect the viewer even when the first step 
     journey: { id: 'j', projectId: 'p', name: 'Plan', template: 'general' as const, adaptiveProfile: { idea: 'A workshop' } },
     stages: [{ id: 's', name: 'Trial', description: '', position: 0 }],
     activities: [
-      activity({ id: 'a', stageId: 's', title: 'Review', reviewState: 'pending' }),
+      activity({ id: 'a', stageId: 's', title: 'Review', reviewState: 'pending', assigneeId: 'other' }),
       activity({ id: 'b', stageId: 's', title: 'Other work', assigneeId: 'other' }),
       activity({ id: 'c', stageId: 's', title: 'My work', assigneeId: 'me' })
     ],

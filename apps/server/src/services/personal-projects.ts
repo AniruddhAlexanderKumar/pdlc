@@ -46,6 +46,17 @@ export async function readPersonalProject(actor: AuthContext, projectId: string)
   return toProject(row);
 }
 
+// Share only identical, simultaneous retries in this worker. PostgreSQL still arbitrates all writes.
+const pendingPlans = new Map<string, ReturnType<typeof prepareAdaptiveJourney>>();
+function planOnce(actor: AuthContext, requestId: string, idea: string) {
+  const key = JSON.stringify([actor.workspaceId, actor.userId, requestId, idea]);
+  const running = pendingPlans.get(key);
+  if (running) return running;
+  const plan = prepareAdaptiveJourney(actor, { idea }).finally(() => pendingPlans.delete(key));
+  pendingPlans.set(key, plan);
+  return plan;
+}
+
 export async function initializePersonalProject(actor: AuthContext, requestId: string, idea: string) {
   const previous = (executor: Db) => projectIndex(executor, actor).where('p.created_by', '=', actor.userId)
     .where('p.initialization_key', '=', requestId).executeTakeFirst();
@@ -57,7 +68,7 @@ export async function initializePersonalProject(actor: AuthContext, requestId: s
   if (existing) return replay(existing);
 
   // The existing generator chooses the safety checkpoints and validates the plan before any write.
-  const draft = await prepareAdaptiveJourney(actor, { idea });
+  const draft = await planOnce(actor, requestId, idea);
   const category = ADAPTIVE_CATEGORY_LABELS[draft.plan.profile.category];
   const plan = adaptivePlanSchema.parse({
     ...draft.plan,

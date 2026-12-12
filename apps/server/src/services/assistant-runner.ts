@@ -1907,7 +1907,8 @@ export function createAssistantRunner(overrides?: Partial<AssistantRunnerDeps>) 
           input.actor.workspaceId,
           conv.project_id,
           input.activityId,
-          input.designId
+          input.designId,
+          { userId: input.actor.userId, role: input.actor.role ?? 'member', workspaceMode: input.actor.workspaceMode ?? 'team' }
         );
       } else {
         const journeyContext = await deps
