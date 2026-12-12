@@ -23,6 +23,7 @@ const provider = createServer(async (req, res) => {
   assert(profile.idea, 'The configured adapter should pass the actual description');
   calls++;
   if (providerMode === 'unavailable') return res.writeHead(503).end();
+  if (providerMode === 'slow') await delay(200);
   if (providerMode === 'limited') return res.writeHead(429).end();
   if (providerMode === 'timeout') return;
   const response = providerMode === 'oversized' ? ' '.repeat(35000) + '{"name":"Too large"}'
@@ -99,6 +100,13 @@ try {
   assert.equal(calls, 8);
   for (let i = 0; i < 3; i++) assert.equal((await api(`/journeys/projects/${personalized.id}`)).status, 200);
   assert.equal(calls, 8, 'Reads must not regenerate the plan');
+
+  providerMode = 'slow';
+  const retry = { idea: 'A shared book index for students.', requestId: randomUUID() };
+  const duplicate = await Promise.all([api('/projects/personal', retry), api('/projects/personal', retry)]);
+  assert.deepEqual(duplicate.map(response => response.status), [201, 201]);
+  assert.equal((await duplicate[0].json()).id, (await duplicate[1].json()).id);
+  assert.equal(calls, 9, 'Overlapping identical retries should share a single provider call');
 
   const createdChat = await api('/assistant/conversations', { projectId: personalized.id });
   assert.equal(createdChat.status, 201);

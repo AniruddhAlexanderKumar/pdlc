@@ -1,5 +1,7 @@
 # Orbit (AI Assistant): implementation and operating limits
 
+Scoped Orbit receives the viewer's eligible Journey recommendation from the same read model as the project screen. It can use the saved profile, focused activity, evidence summaries, blockers and approved changes. Reading a Journey does not invoke generation. Project-wide summaries without a viewer remain project-level information. No new Orbit actions or integrations are introduced here.
+
 ## What is available
 
 **Orbit** (*"Your AI project companion"*, `ASSISTANT_PRODUCT_NAME` / `ASSISTANT_TAGLINE` in `packages/shared/src/assistant-operator.ts`) provides project-specific Orbit views and the authenticated legacy `/assistant` interface. Personal conversations, messages, runs, and proposed actions are stored by user and workspace. **Choose Project** in the legacy interface starts a separate conversation when changing context. Users can search their conversation titles and their own messages, rename, delete or clear conversations. Project deletion cascades to its conversations; completed action audit records remain until their workspace or actor is deleted. Temporary demo users see the navigation entry but cannot use Orbit (`403 demo_restricted`).

@@ -148,24 +148,31 @@ export function inferAdaptiveCategory(idea: string): AdaptiveCategory | undefine
 /** Extract cues users already gave in plain language. Explicit answers take precedence. */
 export function interpretAdaptiveProfile(input: AdaptiveProfile): AdaptiveProfile {
   const { idea } = input;
-  const audience = idea.match(/\bfor ((?:students?|teachers?|parents?|patients?|customers?|workers?|volunteers?|diners?|researchers?|children|kids)\b[^.!?,;]{0,100})/i)?.[1]?.trim();
+  const audience = idea.match(/\bfor ((?:students?|teachers?|learners?|gardeners?|parents?|patients?|customers?|workers?|volunteers?|diners?|researchers?|children|kids)\b[^.!?,;]{0,100})/i)?.[1]?.split(/\s+(?:within|with a budget|on a (?:tight|limited) budget|by \d|in \d+ (?:days|weeks|months))\b/i)[0]?.trim();
   const budget = idea.match(/\b(?:budget (?:of |is )?|can spend |up to )((?:[$€£₹]\s*[\d,.]+|[\d,.]+\s*(?:USD|EUR|CAD|GBP|INR|dollars|rupees)))/i)?.[1]?.trim().replace(/[.,]+$/, '');
   const teamSize = Number(idea.match(/\b(?:team|group) of (\d{1,3})\b/i)?.[1]);
   const experience = /\b(?:first (?:project|time)|non.technical|complete beginner|no (?:coding|technical) experience)\b/i.test(idea)
     ? 'Beginner' : undefined;
   const schedule = idea.match(/\b(?:within|in) (?:\d{1,3}|one|two|three|four|six) (?:days?|weeks?|months?)\b|\bby (?:\d{4}-\d\d-\d\d|(?:\d{1,2} )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?: \d{1,4})?)\b/i)?.[0];
   const supplier = idea.match(/\b(?:already have|have secured) (?:a |an )?(?:clothing |fabric |garment )?supplier\b/i)?.[0];
-  const stage = /\b(?:already launched|already in use|already selling)\b/i.test(idea) ? 'improve'
-    : /\b(?:already (?:built|have|made) (?:a |an |the )?(?:working |early )?(?:prototype|demo)|currently testing)\b/i.test(idea) ? 'test'
-    : /\b(?:already built (?:the |a )?(?:first version|website|app)|existing (?:functional |working )?(?:software|app|website)|have (?:a |an )?(?:working|functional) (?:version|app|prototype)|have built (?:a |the )?first version)\b/i.test(idea) ? 'test'
-    : /\b(?:have designed|already designed)\b/i.test(idea) ? 'prototype'
+  // Do not treat a negated build claim as a working version.
+  const progress = idea.replace(/\b(?:do not|don't|doesn't|does not) have\b/gi, '').replace(/\b(?:not|never|haven't|hasn't|hadn't|yet to)\s+(?:yet\s+)?(?:built|designed|made|launched)\b/gi, '');
+  const hasVersion = [
+    /\bcurrently testing\b/i,
+    /\b(?:already (?:built|have|made)|have built|built|have) (?:a |an |the )?(?:working |functional |early )?(?:prototype|first version|demo)\b/i,
+    /\b(?:already built (?:the |a |an )?|existing (?:functional |working )?|have (?:a |an )?(?:working|functional) )(?:educational |web |mobile )?(?:software|website|app|application|version)\b/i,
+    /\b(?:working|functional) (?:educational |web |mobile )?(?:application|website|app) (?:preparing|ready)\b/i
+  ].some(pattern => pattern.test(progress));
+  const stage = /\b(?:already launched|already in use|already selling)\b/i.test(progress) ? 'improve'
+    : hasVersion ? 'test'
+    : /\b(?:have designed|already designed)\b/i.test(progress) ? 'prototype'
     : supplier ? 'design' : undefined;
   const result: AdaptiveProfile = {
     ...input,
     schedule: input.schedule ?? schedule,
     resources: input.resources ?? supplier,
     audience: input.audience ?? audience,
-    budget: input.budget ?? budget ?? idea.match(/\b(?:limited|tight|zero|no) budget\b/i)?.[0],
+    budget: input.budget ?? (budget && budget.length <= 300 ? budget : undefined) ?? idea.match(/\b(?:limited|tight|zero|no) budget\b/i)?.[0],
     teamSize: input.teamSize ?? (teamSize >= 1 && teamSize <= 500 ? teamSize : undefined),
     stage: input.stage ?? stage,
     experience: input.experience ?? experience

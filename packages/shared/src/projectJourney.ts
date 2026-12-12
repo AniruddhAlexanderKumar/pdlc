@@ -367,6 +367,7 @@ export interface JourneyStageView {
   percent: number;
   totalUnits: number;
   completedUnits: number;
+  milestone?: { required: number; completed: number; evidenceReady: number; reviewsNeeded: number; reviewsApproved: number; achieved: boolean };
   blockers: number;
   activities: JourneyActivity[];
   issues: JourneyIssue[];
@@ -459,6 +460,8 @@ export function deriveJourneyView(input: {
       .sort((a, b) => a.position - b.position);
     const issues = input.issues.filter((i) => i.stageId === stage.id);
     const applicable = activities.filter((activity) => !input.journey.adaptiveProfile || !activity.skipped);
+    const required = applicable.filter(a => a.completionPolicy && !a.completionPolicy.optional);
+    const reviews = required.filter(a => a.completionPolicy?.reviewRequired);
     const stageBlockers = applicable.filter((activity) => activity.status === 'blocked').length;
     const doneActivities = applicable.filter(isJourneyActivityComplete).length;
     const done = doneActivities + issues.filter((i) => i.status === 'Done').length;
@@ -489,6 +492,17 @@ export function deriveJourneyView(input: {
       percent: total === 0 ? 0 : Math.round((done / total) * 100),
       totalUnits: total,
       completedUnits: done,
+      ...(required.length ? { milestone: {
+        required: required.length,
+        completed: required.filter(isJourneyActivityComplete).length,
+        evidenceReady: required.filter(a => a.missingEvidence?.length === 0).length,
+        reviewsNeeded: reviews.length,
+        reviewsApproved: reviews.filter(a => a.reviewState === 'approved').length,
+        achieved: required.every(a => isJourneyActivityComplete(a) && a.missingEvidence?.length === 0)
+          && reviews.every(a => a.reviewState === 'approved')
+          && applicable.every(a => a.completionPolicy?.optional || isJourneyActivityComplete(a))
+          && issues.every(i => i.status === 'Done')
+      } } : {}),
       blockers: stageBlockers,
       activities,
       issues

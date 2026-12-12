@@ -339,6 +339,11 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
                 <h3 id={`stage-title-${stage.id}`} tabIndex={-1} className="min-w-0 break-words text-base font-semibold">{title}</h3>
                 <p className={cx('text-xs', active ? 'font-semibold text-blue-700 dark:text-blue-300' : 'text-zinc-600 dark:text-zinc-400')}>{state}</p>
               </div>
+              {stage.milestone && (active || stage.milestone.achieved) && <p className="px-4 pt-2 text-xs text-zinc-600 dark:text-zinc-300">
+                {stage.milestone.achieved ? 'Milestone reached' : 'Milestone'} · {stage.milestone.completed} of {stage.milestone.required} required steps complete
+                {' · Evidence ready for '}{stage.milestone.evidenceReady}
+                {stage.milestone.reviewsNeeded > 0 && <> · {stage.milestone.reviewsApproved} of {stage.milestone.reviewsNeeded} workspace reviews approved</>}
+              </p>}
               <ol className="divide-y divide-zinc-100 dark:divide-zinc-800">
                 {stage.activities.map(activity => <PathStep
                   key={activity.id}

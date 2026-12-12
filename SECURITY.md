@@ -1,5 +1,7 @@
 # Security Notes
 
+Adaptive Journey recommendations use the authenticated viewer for team assignment and review eligibility. The existing write path independently enforces permissions and evidence requirements. Profile edits accept a fixed list of fields, require a matching proposal kind and use the existing owner or admin approval transaction. Previous values remain in the scoped proposal history. AI output cannot set activity states, approvals, dependencies or confirmed profile edits. Treat natural-language classifier output as preliminary. Specialist routes skip generative guidance and require professional review. Classification cannot guarantee that all regulated cases are detected.
+
 Personal workspace operations derive the tenant from the authenticated session. Project management and resume writes validate project ownership in that tenant. Resume activities must belong to the selected project. The project-scoped Orbit and design references verify the expected project before returning conversation or design data. Project archives preserve all stored records.
 
 SV Intelligence publishes reviewed aggregate cells from a separate schema. The dashboard and review APIs require platform-admin access. External licenses are scoped to an approved commercial dataset version and disabled by default. [SV Intelligence privacy boundaries](SV_INTELLIGENCE.md)

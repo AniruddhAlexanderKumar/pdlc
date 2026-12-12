@@ -1,5 +1,13 @@
 # Project Journey
 
+## Start where you are
+
+Describe what exists, who it helps and any deadline you know. If you already have a working version, attach a record of what exists. Testing and required reviews still need evidence. Open **Product idea and planning assumptions** to check how the planner interpreted your idea.
+
+The top card explains which step you can take and why. **Other work you can start** lists independent options when available. A locked step names the work it needs. Each milestone reports required work, supporting evidence and any workspace approvals. Optional work can remain after a milestone. Your Journey percentage also counts applicable optional steps and linked tasks. A completed milestone records internal progress. A release decision or external certification needs its own review.
+
+Use **Journey updates** to change the audience, goal, schedule, resources or budget. Enter the new value and describe why it matters. Preview the affected work before approval. Rejecting a proposal leaves the plan unchanged. Approving adds a follow-up, so the completion percentage can fall even though earlier work is preserved.
+
 **Journey** opens on the selected project. **AI Assistant** and **Design Studio** use that project and can open from a specific step.
 
 | Destination | Route | What you can do |

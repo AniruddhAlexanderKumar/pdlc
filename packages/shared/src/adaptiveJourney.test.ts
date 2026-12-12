@@ -147,3 +147,11 @@ test('schedule decisions and sourcing have independent prerequisites', () => {
     assert.ok(work(plan).find(a => a.key === 'design-work')?.dependencies.includes(key));
   }
 });
+
+test('unbuilt prototypes stay in scope and reported constraints do not become audience labels', () => {
+  const plan = makeAdaptivePlan({ idea: "I haven't built a prototype for students within two weeks on a limited budget." });
+  assert.equal(plan.profile.audience, 'students');
+  assert.equal(plan.profile.provenance?.stage, 'unknown');
+  assert.ok(work(plan).some(step => step.key === 'prototype-work'));
+  assert.equal(makeAdaptivePlan({ idea: "I don't have a prototype." }).profile.stage, undefined);
+});

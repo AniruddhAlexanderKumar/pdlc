@@ -253,6 +253,7 @@ const appliedTopics = {
 
 function classify(input: AdaptiveProfile) {
   const text = [input.idea, input.audience, input.objective].filter(Boolean).join(' ');
+  const specialist = /\b(?:life.support|surgical|prescription|radiation|explosives?|firearms?|weapons?|pathogens?|toxic chemicals?|mains.powered|industrial pressure vessels?)\b/i.test(text);
   const signals = {
     learning: /\b(education(al)?|learning|tutoring|lessons?)\b/i.test(text) && /\b(applications?|apps?|software|websites?|platforms?)\b/i.test(text),
     packaging: /\b(packaging|reusable cartons?|shipping boxes)\b/i.test(text),
@@ -260,11 +261,11 @@ function classify(input: AdaptiveProfile) {
     clothing: /\b(clothing|fashion|garment|apparel|textiles?)\b/i.test(text),
     nonprofit: /\b(nonprofit|non.profit|charity|community programme|education(al)? program)\b/i.test(text),
     food: /\b(restaurant|food|beverage|cafe|café|menu|bakery|catering)\b/i.test(text),
-    computation: /\b(simulat\w*|computational|numerical study|literature review)\b/i.test(text) && /\b(research|study|analysis|aerospace|thesis)\b/i.test(text),
+    computation: !specialist && /\b(simulat\w*|computational|numerical study|literature review)\b/i.test(text) && /\b(research|study|analysis|aerospace|thesis)\b/i.test(text),
     robotics: /\b(robot\w*|actuators?|autonomous system)\b/i.test(text),
     service: /\b(service|consulting|appointment|workshop|coaching)\b/i.test(text),
-    regulated: /\b(medical|clinical|diagnos\w*|therapeutic|implant\w*|pacemaker|patient\w*|safety.critical|aircraft|aerospace|drone|aviation|rocket\w*|high.voltage|food|beverage|restaurant|bakery|catering|cafe|robot\w*)\b/i.test(text),
-    noBuild: /\b(medical|clinical|diagnos\w*|therapeutic|implant\w*|pacemaker|patient\w*|high.voltage|safety.critical|aircraft|aerospace|drone|aviation|rocket\w*)\b/i.test(text),
+    regulated: specialist || /\b(medical|clinical|diagnos\w*|therapeutic|implant\w*|pacemaker|patient\w*|safety.critical|aircraft|aerospace|drone|aviation|rocket\w*|high.voltage|food|beverage|restaurant|bakery|catering|cafe|robot\w*)\b/i.test(text),
+    noBuild: specialist || /\b(medical|clinical|diagnos\w*|therapeutic|implant\w*|pacemaker|patient\w*|high.voltage|safety.critical|aircraft|aerospace|drone|aviation|rocket\w*)\b/i.test(text),
     complex: /\b(multidisciplinary|integrat\w*|multiple|sensor\w*|partner\w*|hardware and software)\b/i.test(text)
   };
   return signals;
@@ -330,12 +331,12 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
     'Write what is uncertain, who could use the findings and what observations could change your view.',
     'An answerable question helps separate evidence from expectations.'
   ];
-  if (fit.learning && !domain && !research) Object.assign(topics, {
+  if (fit.learning && !domain && !research && !fit.noBuild) Object.assign(topics, {
     discover: ['Learning goal', 'Identify one task learners find difficult', 'note', 'Name the learners, the task and the point where they get stuck. Separate observations from guesses.', 'A concrete difficulty gives you a way to judge whether the lesson helps.'],
     validate: ['Learner observations', 'Observe a learner trying the task', 'research', 'With consent, record where help was needed without collecting identifying details.', 'Observed difficulties help you choose what to teach first.'],
     test: ['Accessible lesson', 'Try the lesson with keyboard navigation and error recovery', 'test', 'Record where focus moves, what happens after an error and whether progress is saved.', 'Learners need to recover from mistakes without losing work.']
   } satisfies Partial<Record<AdaptiveLifecycle, Topic>>);
-  if (fit.packaging && !domain) Object.assign(topics, {
+  if (fit.packaging && !domain && !fit.noBuild) Object.assign(topics, {
     discover: ['Use conditions', 'Describe what the package must protect', 'note', 'Record the contents, handling conditions and intended reuse. Mark unknown conditions for follow-up.', 'A material that works in storage may fail during delivery.'],
     plan: ['Packaging requirements', 'Define acceptable protection and reuse', 'requirement', 'Record a measurable acceptance condition for each handling risk and the limits of any environmental claim.', 'These limits let you compare samples fairly.'],
     test: ['Protection checks', 'Compare the sample with its intended use', 'test', 'Record actual conditions, damage and how the sample compares with each acceptance condition.', 'A material claim alone cannot demonstrate protection.']
@@ -343,6 +344,7 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
   if (pastPrototype && category === 'software') topics.plan = ['Release gaps', 'Identify unresolved needs in the current version', 'requirement', 'Compare the existing flow with user feedback. Write one check for each release blocker.', 'The current version gives you a starting point for deciding what still needs attention.'];
   if (fit.noBuild && !fit.computation) {
     Object.assign(topics, {
+      discover: ['Scope for review', 'Describe the intended purpose for a qualified reviewer', 'note', 'Record who could be affected, the intended outcome and questions for independent review. Keep this at concept level.', 'A qualified reviewer needs this context to assess limits and risks.'],
       validate: ['Existing evidence', 'Collect public background and open questions', 'research', 'Summarise public references and questions to take to a qualified professional.', 'A review starts with a clear account of what you know and what is uncertain.'],
       plan: ['Intended use', 'Document the proposed use and its limits', 'requirement', 'Describe the proposed use, who it affects and questions for qualified review.', 'A clear scope lets reviewers assess what further work is appropriate.'],
       design: ['Concept review', 'Record options for professional review', 'decision', 'Compare proposed concepts at a high level and save questions for a qualified reviewer.', 'Early review can clarify risks and limits before implementation.'],
@@ -362,6 +364,7 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
       if (input.audience) step.completionPolicy.instructions.push(`Check whether this fits the audience you described (“${input.audience.slice(0, 135)}”).`);
       else if (!research) step.completionPolicy.instructions.push('Who would use this first? Record what you know or mark it as an open question.');
     }
+    if (key === 'plan' && !input.objective && !fit.regulated) step.completionPolicy.instructions.push('What result would tell you this worked? Use that result to choose what matters most.');
     if (key === 'plan' && input.objective) step.completionPolicy.instructions.push('Check each requirement against your stated goal.');
     return step;
   }
@@ -399,7 +402,7 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
     'Record fabric availability, minimum order size and sample costs. Label estimates and confirm them before ordering.',
     'A material that fits your design may be unavailable in the quantity you need.'
   ], start));
-  if (fit.packaging && !fit.regulated) planning.push(activity('material-options', [
+  if (fit.packaging && !fit.regulated && !domain) planning.push(activity('material-options', [
     'Material options', 'Compare materials and sourcing limits', 'research',
     'Record supplier sources, sample availability and evidence for reuse or disposal claims. Flag missing information.',
     'Availability and documented properties narrow the options worth sampling.'
@@ -408,7 +411,7 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
     planning.push(activity('plan-budget', budgetTopic, start));
     if (costConstrained) planning.push(activity('plan-tradeoff', tradeoffs, ['plan-work', 'plan-budget']));
   }
-  if (guided) planning.push(activity('plan-practice', beginnerTrial, ['plan-work']));
+  if (guided && !fit.noBuild) planning.push(activity('plan-practice', beginnerTrial, ['plan-work']));
   if (team) planning.push(activity('plan-ownership', coordination, start));
   if (teamSize >= 5) planning.push(activity('plan-handoffs', [
     'Team handoffs', 'Agree how the workstreams will hand work over', 'decision',
@@ -425,8 +428,8 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
     ...(costConstrained ? ['plan-tradeoff'] : resourced ? ['plan-work', 'plan-budget'] : ['plan-work']),
     ...(domain === 'clothing' && !fit.regulated ? ['fabric-supply'] : []),
     ...(input.schedule ? ['schedule-scope'] : []),
-    ...(fit.packaging && !fit.regulated ? ['material-options'] : []),
-    ...(guided ? ['plan-practice'] : []),
+    ...(fit.packaging && !fit.regulated && !domain ? ['material-options'] : []),
+    ...(guided && !fit.noBuild ? ['plan-practice'] : []),
     ...(team ? [teamSize >= 5 ? 'plan-handoffs' : 'plan-ownership'] : []),
     ...(domain === 'nonprofit' ? ['plan-partner'] : [])
   ];

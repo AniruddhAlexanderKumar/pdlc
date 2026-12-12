@@ -1,5 +1,11 @@
 # Solution Velocity Architecture
 
+## Adaptive Journey planning
+
+The shared composer builds the required graph first. Optional AI suggestions can supply bounded explanations and additional checks against known keys. The server validates the composed plan again. Personal project creation shares an in-flight draft only for the same workspace, actor, request ID and exact idea in one process. The database lock and transaction remain authoritative across workers. No migration follows 050 in this phase.
+
+The existing JSON profile accepts an optional schedule and field provenance. The Journey read model derives stage milestones from required steps, missing evidence, approvals and linked tasks. Reads use current records without regeneration. The optional `context` on `POST /api/journeys/projects/:projectId/adaptations` accepts `{field, value}` with 1–120 characters. Use audience with market, objective with objective, and schedule or resources with budget. A proposal snapshot keeps the old and proposed values. Approval checks the version, impact and old value under the project lock, updates the profile and inserts follow-up work in one transaction. Older snapshots without context changes remain valid.
+
 ## Solution Velocity workspace
 
 The deployed React/Vite and Express/Kysely application lives in `apps/`. Its adaptive Journey uses the existing projects, stages, activities, dependencies and evidence records. Onboarding validates a plan before the approved preview is consumed in the project creation transaction. Progression and evidence writes serialize on the project row. Adaptations store impact snapshots and require an owner or admin decision before adding follow-up work. Scoped Assistant context and the downloadable project brief read the same project records under a repeatable-read transaction. Eligible written evidence and completion share one write transaction and the standard progression checks. The native Design Studio supplies scoped design metadata to AI Assistant and versioned evidence to Journey. In team workspaces, owners and admins configure responsibilities, and task completion belongs to the assignee. [Journey architecture and workflows](JOURNEY_FIRST.md)

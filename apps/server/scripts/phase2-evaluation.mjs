@@ -36,6 +36,7 @@ for (const [index, idea] of ideas.entries()) {
   const next = view.summary.nextAction;
   assert.equal(steps.find(a => a.id === next.activityId).state, 'available');
   assert.equal(view.journey.adaptiveProfile.idea, idea);
+  assert.equal(view.stages[0].milestone.achieved, false);
   const seen = new Set();
   for (const a of steps) {
     assert(!seen.has(a.id) && a.state !== 'completed' && a.completionPolicy.criteria);
@@ -69,6 +70,9 @@ for (const {root, view} of samples.slice(0,2).reverse()) {
 const { root, view } = samples[0];
 const first = view.summary.nextAction.activityId;
 await api(root + '/records', { activityId: first, kind: 'note', text: 'Learners lose their place after reconnecting.', complete: true });
+const completed = await api(root);
+assert.equal(completed.stages[0].milestone.achieved, true);
+assert.equal(completed.stages[0].milestone.evidenceReady, 1);
 const t = performance.now();
 const proposal = await api(root + '/adaptations', { kind: 'feature', description: 'Support offline learning on mobile devices.', activityId: first });
 console.error('Proposal ms', Math.round(performance.now()-t));
