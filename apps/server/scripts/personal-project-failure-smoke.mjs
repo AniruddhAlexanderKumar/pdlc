@@ -23,8 +23,12 @@ const provider = createServer(async (req, res) => {
   assert(profile.idea, 'The configured adapter should pass the actual description');
   calls++;
   if (providerMode === 'unavailable') return res.writeHead(503).end();
+  if (providerMode === 'limited') return res.writeHead(429).end();
   if (providerMode === 'timeout') return;
-  const response = providerMode === 'invalid' ? '{broken' : JSON.stringify({
+  const response = providerMode === 'oversized' ? ' '.repeat(35000) + '{"name":"Too large"}'
+    : providerMode === 'missing' ? '{"guidance":[{"key":"discover-work"}]}'
+    : providerMode === 'cycle' ? '{"stages":[{"key":"a","dependencies":["a"]}]}'
+    : providerMode === 'invalid' ? '{broken' : JSON.stringify({
     name: 'Accessible reading hub',
     objective: 'Exchange class reading lists with classmates.',
     statedRequirements: ['It must share course lists', 'invented requirement'],
@@ -77,13 +81,24 @@ try {
   const profile = (await (await api(`/journeys/projects/${personalized.id}`)).json()).journey.adaptiveProfile;
   assert.deepEqual(profile.statedRequirements, ['It must share course lists']);
   assert(profile.assumptions.includes('Students can use a shared link.'));
-  for (const mode of ['invalid', 'unavailable', 'timeout']) {
+  // Exercise the additional upstream errors on a separate account to respect the creation limit.
+  const originalCookie = cookie;
+  const second = await api('/auth/register', {
+    name: 'Provider errors', email: `phase2-${randomUUID()}@example.test`,
+    password: `Test-9${randomUUID()}`, workspaceMode: 'solo', acceptedTerms: true
+  });
+  assert.equal(second.status, 201);
+  cookie = second.headers.get('set-cookie').split(';')[0];
+  for (const mode of ['invalid', 'unavailable', 'timeout', 'limited', 'oversized', 'missing', 'cycle']) {
     providerMode = mode;
     const result = await create(`A classroom reading website. Test ${mode}.`);
     assert.equal(result.status, 201, mode);
     assert.equal((await result.json()).source, 'template', mode);
   }
-  assert.equal(calls, 4);
+  cookie = originalCookie;
+  assert.equal(calls, 8);
+  for (let i = 0; i < 3; i++) assert.equal((await api(`/journeys/projects/${personalized.id}`)).status, 200);
+  assert.equal(calls, 8, 'Reads must not regenerate the plan');
 
   const createdChat = await api('/assistant/conversations', { projectId: personalized.id });
   assert.equal(createdChat.status, 201);

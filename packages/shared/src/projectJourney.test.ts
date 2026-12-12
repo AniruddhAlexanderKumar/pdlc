@@ -195,3 +195,22 @@ test('legacy launch readiness includes reviews and direct release prerequisites 
   assert.equal(ready?.state, 'ready');
   assert.equal(ready?.checksSatisfied, 2);
 });
+
+test('team work and pending reviews respect the viewer even when the first step belongs to someone else', () => {
+  const input = {
+    journey: { id: 'j', projectId: 'p', name: 'Plan', template: 'general' as const, adaptiveProfile: { idea: 'A workshop' } },
+    stages: [{ id: 's', name: 'Trial', description: '', position: 0 }],
+    activities: [
+      activity({ id: 'a', stageId: 's', title: 'Review', reviewState: 'pending' }),
+      activity({ id: 'b', stageId: 's', title: 'Other work', assigneeId: 'other' }),
+      activity({ id: 'c', stageId: 's', title: 'My work', assigneeId: 'me' })
+    ],
+    issues: [],
+    viewer: { role: 'member', workspaceMode: 'team', userId: 'me' }
+  };
+  assert.equal(deriveJourneyView(input).summary.nextAction?.activityId, 'c');
+  input.activities.pop();
+  assert.equal(deriveJourneyView(input).summary.nextAction, null);
+  input.viewer.role = 'admin';
+  assert.equal(deriveJourneyView(input).summary.nextAction?.action, 'review');
+});

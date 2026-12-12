@@ -289,6 +289,9 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
   const fit = classify(input);
   const category = input.category ?? (fit.computation ? 'research' : fit.robotics ? 'mechanical' : inferAdaptiveCategory(input.idea)) ?? 'hybrid';
   const profile = { ...input, category };
+  if (!input.category && !inferAdaptiveCategory(input.idea) && !fit.computation && !fit.robotics) {
+    profile.assumptions = ['The product format is unclear. Check whether a service, a physical item or software fits the idea.', ...(input.assumptions ?? []).slice(0, 5)];
+  }
   const fields = Object.keys(appliedTopics) as Array<keyof typeof appliedTopics>;
   const domain = fields.find(field => fit[field]);
   const research = fit.computation || (category === 'research' && !fit.nonprofit && !domain);
@@ -312,6 +315,21 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
   if (category === 'hybrid' && !complex) Object.assign(topics, appliedTopics.service);
   if (domain) Object.assign(topics, appliedTopics[domain]);
   if (fit.nonprofit) Object.assign(topics, { prototype: appliedTopics.service.prototype });
+  if (domain === 'clothing') topics.discover = [
+    'First collection', 'Choose a wearer and an occasion', 'note',
+    'Describe a garment, who would wear it and what makes existing options uncomfortable or hard to find.',
+    'An occasion gives you a way to judge fit, fabric and price.'
+  ];
+  if (domain === 'marketplace') topics.discover = [
+    'First exchange', 'Describe one request and who could fulfil it', 'note',
+    'Name both sides, where the exchange happens and what each side needs before agreeing.',
+    'A marketplace depends on both sides having a reason to participate.'
+  ];
+  if (research) topics.discover = [
+    'Research question', 'Describe a question your study could answer', 'note',
+    'Write what is uncertain, who could use the findings and what observations could change your view.',
+    'An answerable question helps separate evidence from expectations.'
+  ];
   if (fit.learning && !domain && !research) Object.assign(topics, {
     discover: ['Learning goal', 'Identify one task learners find difficult', 'note', 'Name the learners, the task and the point where they get stuck. Separate observations from guesses.', 'A concrete difficulty gives you a way to judge whether the lesson helps.'],
     validate: ['Learner observations', 'Observe a learner trying the task', 'research', 'With consent, record where help was needed without collecting identifying details.', 'Observed difficulties help you choose what to teach first.'],
@@ -339,7 +357,11 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
   function phase(key: AdaptiveLifecycle, prerequisites: string[]) {
     const step = activity(`${key}-work`, topics[key], prerequisites);
     if (guided) step.completionPolicy.effortMinutes = Math.min(480, step.completionPolicy.effortMinutes + 10);
-    if (key === 'discover' && input.audience) step.completionPolicy.instructions.push('Check the audience you entered against what you learn.');
+    if (key === 'discover' && !fit.regulated) {
+      step.completionPolicy.criteria = 'Save a note in your own words. ' + step.description;
+      if (input.audience) step.completionPolicy.instructions.push(`Check whether this fits the audience you described (“${input.audience.slice(0, 135)}”).`);
+      else if (!research) step.completionPolicy.instructions.push('Who would use this first? Record what you know or mark it as an open question.');
+    }
     if (key === 'plan' && input.objective) step.completionPolicy.instructions.push('Check each requirement against your stated goal.');
     return step;
   }
@@ -372,6 +394,11 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
     `For “${input.schedule}”, list essential work, review time and what can wait. Record any conflict.`,
     'Reducing scope protects time for checks that cannot be skipped.'
   ], start, { criteria: 'Record the time constraint, the scope you chose and what will wait.' }));
+  if (domain === 'clothing' && !fit.regulated) planning.push(activity('fabric-supply', [
+    'Fabric supply', input.resources && /supplier/i.test(input.resources) ? 'Check what your supplier can provide' : 'Compare sources for sample fabric', 'research',
+    'Record fabric availability, minimum order size and sample costs. Label estimates and confirm them before ordering.',
+    'A material that fits your design may be unavailable in the quantity you need.'
+  ], start));
   if (fit.packaging && !fit.regulated) planning.push(activity('material-options', [
     'Material options', 'Compare materials and sourcing limits', 'research',
     'Record supplier sources, sample availability and evidence for reuse or disposal claims. Flag missing information.',
@@ -396,6 +423,7 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
   group('plan', topics.plan[0], ...planning);
   let prior = [
     ...(costConstrained ? ['plan-tradeoff'] : resourced ? ['plan-work', 'plan-budget'] : ['plan-work']),
+    ...(domain === 'clothing' && !fit.regulated ? ['fabric-supply'] : []),
     ...(input.schedule ? ['schedule-scope'] : []),
     ...(fit.packaging && !fit.regulated ? ['material-options'] : []),
     ...(guided ? ['plan-practice'] : []),
@@ -455,7 +483,7 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
   }
 
   const checks = [...new Set(options.focus ?? [])];
-  if (domain === 'clothing' && !checks.includes('supplier')) checks.push('supplier');
+  if (domain === 'clothing' && checks.includes('supplier')) checks.splice(checks.indexOf('supplier'), 1);
   if (domain === 'marketplace' && !checks.includes('privacy')) checks.push('privacy');
   if (checks.length && !fit.regulated) group('extra-checks', 'Extra checks for this project', ...checks.map(focus =>
     activity(`focus-${focus}`, followUpTopics[focus], prior, { optional: true })));

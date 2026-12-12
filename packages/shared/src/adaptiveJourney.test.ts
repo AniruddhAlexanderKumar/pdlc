@@ -115,3 +115,35 @@ test('invalid dependency graphs and optional prerequisites on required work are 
   plan.stages[1].key = plan.stages[0].key;
   assert.equal(adaptivePlanSchema.safeParse(plan).success, false);
 });
+
+test('release intent retains validation and does not require a replacement build', () => {
+  const idea = 'I have already built the first version of an educational website and want to launch it.';
+  const plan = makeAdaptivePlan({ idea }, { requireStudio: true, requireReleaseReview: true });
+  assert.equal(plan.stages[0].key, 'resume');
+  assert.equal(plan.profile.provenance?.stage, 'inferred');
+  assert.ok(work(plan).every(a => !a.completionPolicy.studioRequired && a.key !== 'prototype-work'));
+  assert.deepEqual(work(plan).find(a => a.key === 'deliver-work')?.dependencies, ['pilot-results']);
+  assert.ok(work(plan).some(a => a.completionPolicy.reviewRequired));
+});
+
+test('reported design and supplier leave sample work outstanding', () => {
+  for (const idea of [
+    "I have designed a reusable packaging concept but haven't manufactured a prototype.",
+    'I already have a clothing supplier and want to validate my brand.'
+  ]) {
+    const plan = makeAdaptivePlan({ idea });
+    assert.equal(plan.stages[0].key, 'resume');
+    assert.ok(work(plan).some(a => a.key === 'prototype-work'));
+  }
+});
+
+test('schedule decisions and sourcing have independent prerequisites', () => {
+  const plan = makeAdaptivePlan({ idea: 'Reusable packaging within 2 weeks on a tight budget' });
+  assert.equal(plan.profile.schedule, 'within 2 weeks');
+  assert.equal(plan.profile.provenance?.audience, 'unknown');
+  assert.equal(plan.profile.budget, 'tight budget');
+  assert.deepEqual(work(plan).find(a => a.key === 'material-options')?.dependencies, []);
+  for (const key of ['material-options', 'schedule-scope', 'plan-tradeoff']) {
+    assert.ok(work(plan).find(a => a.key === 'design-work')?.dependencies.includes(key));
+  }
+});

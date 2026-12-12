@@ -77,9 +77,9 @@ export function StepWork({ projectId, activity, locked = false, onContinue, defa
   }
 
   return <div className="min-w-0 space-y-5 p-4 text-sm sm:p-5">
-    {policy && completed && onContinue && <div className="flex flex-wrap items-center justify-between gap-2">
+    {policy && completed && <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="font-medium text-emerald-700 dark:text-emerald-300">{activity.skipped ? 'Step marked not applicable' : 'Step complete'}</p>
-      <Button size="sm" onClick={onContinue}>Go to next step</Button>
+      {onContinue && <Button size="sm" onClick={onContinue}>Go to next step</Button>}
     </div>}
     <StepGuidance activity={activity} defaultGuidance={defaultGuidance} />
     {!me.demo && <Link className="inline-flex min-h-8 items-center gap-1.5 font-medium text-blue-700 underline underline-offset-4 dark:text-blue-300" to={projectHref(`/assistant?project=${projectId}&step=${activity.id}`)}>
