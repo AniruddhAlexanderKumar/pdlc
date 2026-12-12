@@ -5,6 +5,10 @@
 The deployed React/Vite and Express/Kysely application lives in `apps/`. Its adaptive Journey uses the existing projects, stages, activities, dependencies and evidence records. Onboarding validates a plan before the approved preview is consumed in the project creation transaction. Progression and evidence writes serialize on the project row. Adaptations store impact snapshots and require an owner or admin decision before adding follow-up work. Scoped Assistant context and the downloadable project brief read the same project records under a repeatable-read transaction. Eligible written evidence and completion share one write transaction and the standard progression checks. The native Design Studio supplies scoped design metadata to AI Assistant and versioned evidence to Journey. In team workspaces, owners and admins configure responsibilities, and task completion belongs to the assignee. [Journey architecture and workflows](JOURNEY_FIRST.md)
 
 
+## Temporary pre-launch entry
+
+When `PRE_LAUNCH_MODE=true`, Express uses a request gate ahead of the Vite app and API routes. The pre-launch document and its assets ship with the existing Vite build. The countdown presentation is independent of the server flag, so reaching zero cannot enable public access. See the [deployment instructions](DEPLOYMENT.md#temporary-pre-launch-page).
+
 ## Scope and baseline
 
 This document describes the tracked application after the approved first projects/issues slice (2026-10-28). The product remains a product-development-lifecycle workspace, with an additive Jira-inspired project/issue capability. This is a description of the current code, not a claim that every route has been end-to-end tested.

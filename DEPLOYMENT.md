@@ -36,6 +36,14 @@ Reverse proxies fronting `/api/assistant/runs/:runId/stream` should leave respon
 
 Render builds the root Dockerfile and checks `GET /api/health`, which verifies the PostgreSQL connection. The pitch site has a separate GitHub Pages workflow. For automatic pitch publishing, enable GitHub Actions as the Pages source and set the repository variable `DEPLOY_PITCH_TO_PAGES` to `true`. A manual workflow run also requires Pages to be configured.
 
+### Temporary pre-launch page
+
+1. Deploy a build containing the launch page. In the public Render service's **Environment** settings, set `PRE_LAUNCH_MODE=true` and deploy or restart the service to apply it. On the active Docker Compose stack, set the same variable in `.env.production` and run `docker compose --env-file .env.production up -d --build app`.
+2. Verify `/` shows the countdown, `/login` redirects to `/`, `/api/auth/me` returns `503`, and `/api/health` still returns `200` if the database is healthy. Apply the flag to every public instance serving this application, including alternate domains and origins. Purge any proxy cache that serves application HTML or API responses without contacting the origin.
+3. Keep the flag `true` until explicit launch approval. The countdown ends at midnight on December 18 in Asia/Kolkata (`2026-12-17 18:30 UTC`) and switches to a holding message. After approval, set `PRE_LAUNCH_MODE=false` or remove it, then deploy or restart the same build. Verify the regular homepage, sign-in and `/api/health` on the public origin. The default is `false`.
+
+Use a separate, access-controlled staging or local environment with its own database and `PRE_LAUNCH_MODE=false` for development and testing. The public gate has no URL, cookie or account bypass. It adds no migration and does not change stored accounts or project records. The countdown uses the visitor's browser clock.
+
 
 > **Scope warning:** The remainder of this file describes the separate Next/Prisma tree and must not be used as the deployment guide for the root `apps/*` Solution Velocity workspace or the current Dockerfile. That workspace uses Kysely migrations and an Express/Vite build; consult `README.md`, `SERVER_SETUP.md`, and `docs/design-studio.md`. CI tests only disposable PostgreSQL and does not establish deployed migration, backup or secret status. The main Design Studio route uses local editors and the application database. Product CAD uses the same 3D editor and retains previously stored STL versions.
 

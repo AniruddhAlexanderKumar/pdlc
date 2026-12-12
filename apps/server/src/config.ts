@@ -16,6 +16,8 @@ const schema = z.object({
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
   /** Preserve legacy automatic migrations by default. Controlled deployments may disable them. */
   MIGRATIONS_ON_STARTUP: bool.default(true),
+  /** Close public product entry while serving the temporary launch page. */
+  PRE_LAUNCH_MODE: bool.default(false),
   /** Session lifetime in days. Sessions slide forward while in use. */
   SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
   /**

@@ -12,6 +12,8 @@ Design Studio saves editable diagrams and 3D models with revision history and li
 
 ## CI scope and release status
 
+The temporary public countdown is enabled by the server's `PRE_LAUNCH_MODE` flag. See the [release instructions](DEPLOYMENT.md#temporary-pre-launch-page) for both flag settings and staging guidance.
+
 GitHub CI runs the root `apps/*` / `packages/*` Solution Velocity workspace: typechecks, unit tests, production build, Kysely migrations against disposable PostgreSQL 17, Docker image health, and the named API/browser regression smokes. There is currently no root `lint` script. The separate Next/Prisma source tree present on `main` is not built or tested by this workflow; its dependencies and npm scripts are not defined by the current root manifest and require an independent ownership/CI decision. See `docs/design-studio.md` for the built-in editor and Product CAD workflow.
 
 ## Stack
