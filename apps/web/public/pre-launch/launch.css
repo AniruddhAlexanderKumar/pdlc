@@ -1,0 +1,210 @@
+:root {
+  color-scheme: light;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #112f47;
+  background: #f6f8fb;
+  --muted: #485f74;
+  --accent: #236a95;
+  --rule: #d7e1ea;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  min-width: 0;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding-inline: clamp(18px, 5vw, 74px);
+  background: radial-gradient(ellipse at 50% 39%, #fff 0%, #f6f8fb 74%);
+}
+
+.site-header,
+.site-footer {
+  width: min(100%, 1320px);
+  margin-inline: auto;
+}
+
+.site-header {
+  display: flex;
+  align-items: center;
+  min-height: clamp(66px, 9vh, 92px);
+  border-bottom: 1px solid var(--rule);
+}
+
+.brand-mark {
+  width: 70px;
+  height: auto;
+  transform: translateY(-3px);
+  mix-blend-mode: multiply;
+}
+
+main {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, 1320px);
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  margin-inline: auto;
+  padding-block: clamp(43px, 8vh, 100px);
+  text-align: center;
+}
+
+main::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(#b4c9d8 0.8px, transparent 0.8px);
+  background-size: 20px 20px;
+  mask-image: radial-gradient(ellipse at center, transparent 38%, #000 88%);
+  opacity: .32;
+}
+
+p, h1, h2 { margin: 0; }
+
+.intro,
+.launch,
+.closing { animation: enter 480ms ease-out both; }
+.launch { animation-delay: 90ms; }
+.closing { animation-delay: 150ms; }
+
+.eyebrow,
+.unit {
+  color: var(--muted);
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .17em;
+  text-transform: uppercase;
+}
+
+.eyebrow {
+  margin-bottom: clamp(17px, 3vh, 28px);
+  color: var(--accent);
+}
+
+h1 {
+  font-size: clamp(2.2rem, 5.8vw, 4.75rem);
+  font-weight: 650;
+  line-height: 1.04;
+  letter-spacing: -.06em;
+  text-wrap: balance;
+}
+
+h1 span {
+  display: block;
+  margin-top: .08em;
+  color: #355c77;
+}
+
+.description {
+  max-width: 38ch;
+  margin: clamp(17px, 3vh, 27px) auto 0;
+  color: var(--muted);
+  font-size: clamp(1rem, 1.6vw, 1.2rem);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.launch {
+  width: min(100%, 605px);
+  margin-top: clamp(32px, 6vh, 61px);
+  padding: clamp(18px, 3vh, 26px) 0 clamp(18px, 3vh, 25px);
+  border-block: 1px solid var(--rule);
+}
+
+.launch h2 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .28em;
+  font-size: .9375rem;
+  font-weight: 650;
+}
+
+.launch-dot {
+  width: 6px;
+  height: 6px;
+  margin-inline-end: .48em;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.countdown {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr) auto) minmax(0, 1fr);
+  align-items: start;
+  margin-top: clamp(12px, 2.6vh, 21px);
+}
+
+.countdown-unit {
+  display: grid;
+  justify-items: center;
+  gap: .45rem;
+}
+
+.number,
+.separator {
+  font-size: clamp(2rem, 7.2vw, 4.375rem);
+  line-height: .98;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -.055em;
+}
+
+.separator {
+  color: #6b869d;
+  font-size: clamp(1.15rem, 4.6vw, 2.625rem);
+  margin-top: .23em;
+}
+
+.expired {
+  margin-top: clamp(12px, 2.6vh, 21px);
+  padding-inline: 8px;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.expired-title {
+  margin-bottom: .25rem;
+  color: #112f47;
+  font-size: clamp(1.45rem, 4vw, 2rem);
+  font-weight: 650;
+  letter-spacing: -.03em;
+}
+
+.closing {
+  margin-top: clamp(23px, 4vh, 35px);
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -.02em;
+}
+
+.site-footer {
+  padding: 18px 0;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: .8125rem;
+  text-align: center;
+}
+
+@keyframes enter {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+@media (max-width: 480px) {
+  main::before { opacity: .19; }
+  .countdown .unit { font-size: .625rem; letter-spacing: .1em; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro, .launch, .closing { animation: none; }
+}

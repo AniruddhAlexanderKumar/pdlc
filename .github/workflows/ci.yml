@@ -107,12 +107,21 @@ jobs:
           export STUDIO_CHROMIUM_MODULE="$GITHUB_WORKSPACE/apps/web/scripts/ci-chromium.mjs"
           node apps/server/dist/index.js > "$RUNNER_TEMP/sv-api.log" 2>&1 & api=$!
           npm run dev --workspace @sv/web -- --host 127.0.0.1 > "$RUNNER_TEMP/sv-web.log" 2>&1 & web=$!
-          trap 'kill "$api" "$web" ${designer:-} ${embed:-} 2>/dev/null || true' EXIT
+          trap 'kill "$api" "$web" ${designer:-} ${embed:-} ${prelaunch:-} 2>/dev/null || true' EXIT
           for i in $(seq 1 40); do
             if curl -fsS http://localhost:4000/api/health >/dev/null && curl -fsS http://localhost:5173/ >/dev/null; then break; fi
             if [ "$i" -eq 40 ]; then cat "$RUNNER_TEMP/sv-api.log" "$RUNNER_TEMP/sv-web.log"; exit 1; fi
             sleep 1
           done
+          PRE_LAUNCH_MODE=true PORT=4016 node apps/server/dist/index.js > "$RUNNER_TEMP/sv-pre-launch.log" 2>&1 & prelaunch=$!
+          for i in $(seq 1 40); do
+            if curl -fsS http://localhost:4016/api/health >/dev/null; then break; fi
+            if [ "$i" -eq 40 ]; then cat "$RUNNER_TEMP/sv-pre-launch.log"; exit 1; fi
+            sleep 1
+          done
+          node apps/web/scripts/pre-launch-smoke.mjs
+          kill "$prelaunch"; wait "$prelaunch" || true
+          unset prelaunch
           node apps/server/scripts/design-studio-smoke.mjs
           node apps/server/scripts/founders-boundary-smoke.mjs
           node apps/web/scripts/studio-home-integration-smoke.mjs
