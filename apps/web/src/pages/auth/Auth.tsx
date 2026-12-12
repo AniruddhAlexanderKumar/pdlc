@@ -219,7 +219,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
     password: '',
     confirmPassword: '',
     workspaceName: '',
-    workspaceMode: 'team' as 'solo' | 'team',
+    workspaceMode: 'solo' as 'solo' | 'team',
     currency: 'USD' as CurrencyCode
   });
 
@@ -262,7 +262,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
       }
       signedIn(result.me);
       const next = params.get('next');
-      navigate(safeReturnPath(next) ?? (result.me.user.isAdmin ? '/admin' : '/'));
+      navigate(safeReturnPath(next) ?? (result.me.user.isAdmin ? '/admin' : result.me.workspace.mode === 'solo' ? '/workspace' : '/'));
     }
   });
 
@@ -320,7 +320,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
           setVerificationEmail(result.email);
           return;
         }
-        const nextPath = inviteToken ? '/' : safeReturnPath(params.get('next')) ?? '/';
+        const nextPath = inviteToken ? '/' : safeReturnPath(params.get('next')) ?? (form.workspaceMode === 'solo' ? '/workspace' : '/');
         // Re-read the session cookie on the destination. The guest route
         // otherwise redirects as soon as the client cache becomes signed in.
         window.location.replace(nextPath);
@@ -832,7 +832,7 @@ export function ResetPage() {
     if (window.location.hash) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
   }, [token]);
   const info = useQuery({ queryKey: ['reset', token], queryFn: () => post<{ email: string }>('/auth/reset/validate', { token }), retry: false, enabled: !!token });
-  const submit = useMutation({ mutationFn: () => post<Me | undefined>('/auth/reset', { token, newPassword: password }), onSuccess: (m) => { try { sessionStorage.removeItem('sv_reset_token'); } catch { /* Storage can be blocked. */ } if (m) signedIn(m); navigate(m ? '/' : '/login', { replace: true }); } });
+  const submit = useMutation({ mutationFn: () => post<Me | undefined>('/auth/reset', { token, newPassword: password }), onSuccess: (m) => { try { sessionStorage.removeItem('sv_reset_token'); } catch { /* Storage can be blocked. */ } if (m) signedIn(m); navigate(m ? m.workspace.mode === 'solo' ? '/workspace' : '/' : '/login', { replace: true }); } });
 
   if (info.isLoading) {
     return (
@@ -979,7 +979,7 @@ export function VerifyEmailPage() {
           <h1 className="mt-3 text-2xl font-semibold tracking-tight">Email confirmed</h1>
           <p className="mt-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">Your address is verified. Your workspace is ready.</p>
           <div className="mt-6 flex flex-wrap gap-2">
-            <Button onClick={() => navigate('/')}>Go to my workspace</Button>
+            <Button onClick={() => navigate('/workspace-entry')}>Go to my workspace</Button>
             <Link to="/login" className="inline-flex min-h-10 items-center rounded-md px-4 text-sm font-semibold text-blue-700 dark:text-blue-400">Log in</Link>
           </div>
         </>

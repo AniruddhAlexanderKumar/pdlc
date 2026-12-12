@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { makeModelStl } from '@sv/cad-core';
 import type { DesignDetail, DesignRevision, DiagramSource, ModelSource } from '@sv/shared';
 import { get, post } from '../api/client';
+import { useActiveProject, useProjectHref } from '../personal-workspace/context';
 import { useSession } from '../api/hooks';
 import { StlViewer } from '../cad/StlViewer';
 import { Button, Card, Select, Spinner, Textarea } from '../components/ui';
@@ -18,8 +19,9 @@ export function DesignReviewPage() {
   const me = useSession();
   const { id='' } = useParams();
   const [params] = useSearchParams();
-  const key = ['studio-review', me.workspace.id, id];
-  const document = useQuery({queryKey:key,queryFn:() => get<DesignDetail<Source>>(`/designs/${id}`),enabled:!me.demo});
+  const active = useActiveProject();
+  const key = ['studio-review', me.workspace.id, id, active?.id];
+  const document = useQuery({queryKey:key,queryFn:() => get<DesignDetail<Source>>(`/designs/${id}${active ? `?projectId=${active.id}` : ''}`),enabled:!me.demo});
   if (me.demo) return <p className="p-6">Design reviews are available in an account.</p>;
   if (document.isPending) return <Spinner label="Loading design" />;
   if (document.isError) return <p role="alert" className="p-6">{document.error.message}</p>;
@@ -29,6 +31,7 @@ export function DesignReviewPage() {
 
 function RevisionReview({ detail, revision }: {detail:DesignDetail<Source>;revision:string}) {
   const {document} = detail;
+  const projectHref = useProjectHref();
   const base = `/designs/${document.id}`;
   const path = `${base}/revisions/${revision}`;
   const qc = useQueryClient();
@@ -61,10 +64,10 @@ function RevisionReview({ detail, revision }: {detail:DesignDetail<Source>;revis
       <div><h1 className="text-2xl font-semibold">{document.title}</h1><p className="text-sm text-zinc-600 dark:text-zinc-400">Design review · Version {revision}</p></div>
       <div className="flex flex-wrap gap-3">
         <Button variant="secondary" onClick={async () => {
-          try {await navigator.clipboard.writeText(new URL(`${base}/review?version=${revision}`,location.origin).href);setShare('Review link copied.');}
+          try {await navigator.clipboard.writeText(new URL(projectHref(`${base}/review?version=${revision}`),location.origin).href);setShare('Review link copied.');}
           catch {setShare('Copy this review’s URL from the address bar.');}
         }}>Copy review link</Button>
-        <Link className="self-center text-sm text-blue-700 underline dark:text-blue-300" to={base}>Open editor</Link>
+        <Link className="self-center text-sm text-blue-700 underline dark:text-blue-300" to={projectHref(base)}>Open editor</Link>
         {document.productId && <Link className="self-center text-sm text-blue-700 underline dark:text-blue-300"
           to={`/products/${document.productId}/materials`}>Product materials and BOM</Link>}
       </div>

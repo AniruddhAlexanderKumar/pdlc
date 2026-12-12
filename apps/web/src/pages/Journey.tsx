@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { ArrowRight, Check, ChevronDown, Circle, Clock3, Compass, Lock, Minus, Plus, RotateCcw, Sparkles } from 'lucide-react';
 import type { JourneyActivity, JourneyStageView, Project } from '@sv/shared';
 import { get } from '../api/client';
@@ -14,9 +14,46 @@ import { Button, Card, EmptyState, Input, Spinner, cx } from '../components/ui';
 import { StepWork } from '../components/journey/StepWork';
 import { stageTitles, stepLabel } from '../components/journey/stepLabels';
 import { useSelectedProjectId, setSelectedProjectId } from '../lib/projectContext';
+import { useActiveProject, useProjectHref } from '../personal-workspace/context';
 import { WorkspaceWalkthrough, useWalkthrough } from '../components/journey/WorkspaceWalkthrough';
 
 export function JourneyPage() {
+  const project = useActiveProject();
+  if (project) return <PersonalJourney key={project.id} />;
+  return <LegacyJourney />;
+}
+
+function PersonalJourney() {
+  const project = useActiveProject()!;
+  const location = useLocation();
+  const journey = useProjectJourney(project.id);
+  const profile = journey.data?.journey.adaptiveProfile;
+  return <>
+    <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-8">
+      <h1 className="text-2xl font-semibold tracking-tight">Journey</h1>
+      {location.state?.createdProject === project.id && <p role="status" className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">
+        {project.source === 'ai' ? 'Your AI-personalized Journey is ready.' : 'Your Journey is ready. It uses the built-in planning guidance for your idea.'}
+      </p>}
+      <details className="mt-3 text-sm">
+        <summary className="cursor-pointer font-semibold">Product idea and planning assumptions</summary>
+        <div className="mt-2 space-y-3">
+          <p className="whitespace-pre-wrap break-words">{project.originalIdea}</p>
+          {project.source && <p><strong>How it was prepared</strong> · {project.source === 'ai' ? 'AI-personalized guidance' : 'Built-in planning guidance'}</p>}
+          {profile?.objective && <p><strong>Development objective</strong> · {profile.objective}</p>}
+          {Boolean(profile?.statedRequirements?.length) && <div><p className="font-semibold">Requirements you stated</p>
+            <ul className="list-disc pl-5">{profile!.statedRequirements!.map((requirement, index) => <li key={index}>{requirement}</li>)}</ul>
+          </div>}
+          {Boolean(profile?.assumptions?.length) && <div><p className="font-semibold">Assumptions to check</p>
+            <ul className="list-disc pl-5">{profile!.assumptions!.map((value, index) => <li key={index}>{value}</li>)}</ul>
+          </div>}
+        </div>
+      </details>
+    </div>
+    <JourneyBody projectId={project.id} projectKey={project.key} />
+  </>;
+}
+
+function LegacyJourney() {
   const me = useSession();
   const [params, setParams] = useSearchParams();
   const contextProjectId = useSelectedProjectId(me.workspace.id);
@@ -52,6 +89,7 @@ export function JourneyPage() {
   );
 
   useEffect(() => {
+    if (paramProject && projects.isSuccess && !projectList.some(project => project.id === paramProject)) return;
     if (selectedId && selectedId !== contextProjectId) setSelectedProjectId(me.workspace.id, selectedId);
     if (requestedCreate && me.workspace.role !== 'member') setCreating(true);
     if (requestedCreate || (projects.isSuccess && selectedId !== paramProject)) {
@@ -63,7 +101,7 @@ export function JourneyPage() {
         return next;
       }, { replace: true });
     }
-  }, [selectedId, contextProjectId, paramProject, me.workspace.id, me.workspace.role, setParams, projects.isSuccess, requestedCreate]);
+  }, [selectedId, contextProjectId, paramProject, projectList, me.workspace.id, me.workspace.role, setParams, projects.isSuccess, requestedCreate]);
 
   function projectCreated(project: Project) {
     setCreating(false);
@@ -86,6 +124,9 @@ export function JourneyPage() {
     );
   }
 
+  if (paramProject && projects.isSuccess && !projectList.some(item => item.id === paramProject)) {
+    return <p role="alert" className="p-6">This project is unavailable in your workspace.</p>;
+  }
   if (projectList.length === 0) {
     return (
       <div className="mx-auto max-w-3xl space-y-4 px-5 py-6 md:px-8">
@@ -146,7 +187,9 @@ function JourneyHeader({ project, onSelect, onCreate }: { project: Project; onSe
   );
 }
 
-function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: string; projectKey: string; onStepOpened: () => void }) {
+function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: string; projectKey: string; onStepOpened?: () => void }) {
+  const project = useActiveProject();
+  const projectHref = useProjectHref();
   const me = useSession();
   const journey = useProjectJourney(projectId);
   const [params, setParams] = useSearchParams();
@@ -167,9 +210,9 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
   }, [journey.isSuccess]);
 
   function open(id: string) {
-    if (id) onStepOpened();
+    if (id) onStepOpened?.();
     setParams((next) => {
-      next.set('project', projectId);
+      if (!project) next.set('project', projectId);
       next.set('step', id);
       return next;
     }, { replace: true });
@@ -241,7 +284,7 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
           <div className="space-y-2 border-t border-zinc-200 px-5 py-3 text-sm dark:border-zinc-800 sm:px-6">
             {designTask && !me.demo && <p>
               <Link className="font-semibold text-blue-700 underline dark:text-blue-300"
-                to={`/designs?project=${projectId}&step=${designTask.id}`}>Open Design Studio</Link>
+                to={projectHref(`/designs?project=${projectId}&step=${designTask.id}`)}>Open Design Studio</Link>
               {' · Recommended early. Required before prototyping or testing.'}
             </p>}
             {blocked.length > 0 && <details>

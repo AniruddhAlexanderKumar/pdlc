@@ -1,12 +1,12 @@
 # Solution Velocity
 
-Solution Velocity guides students, founders and teams from a product idea to launch and improvement. The workspace opens on **Journey**, with **AI Assistant** and **Design Studio** alongside it.
+Solution Velocity guides students, founders and teams from a product idea to launch. Personal accounts open **My Workspace**, where each project has its own **Journey**, **Design** and **Orbit**.
 
-1. **Start a project.** Describe what you’re building, add any useful context and review the proposed Journey before activating it. Physical products, software, electronics, mechanical projects, research and hybrid ideas get different steps.
-2. **Follow the next step.** Open a milestone to see what to do, why it matters and what to save. Attach work, ask for review and see the difference between Journey completion and readiness checks.
-3. **Review changes as you learn.** Preview the impact of a revised requirement, budget or other change. Approved updates add a follow-up step and keep the earlier work in project history.
+1. **Create a product.** Describe the idea in a few lines. Solution Velocity saves the project and a plan shaped around what you want to build. Teams can still use the guided project setup.
+2. **Continue a project.** Reopen its last destination, review your progress and follow the next step.
+3. **Review changes as you learn.** Preview the impact of a revised requirement or budget. Approved updates add follow-up work and preserve project history.
 
-Design Studio saves editable diagrams and 3D models with revision history and links them to the relevant step. **Orbit** (*"Your AI project companion"*, `/assistant`) lets you bind a conversation to an existing project, create a new project, or work without a project (**Choose Project**), using isolated per-project workspaces (`PROJECT_WORKSPACES_ROOT`), PostgreSQL token-bucket rate limiting (`assistant_rate_buckets`), and human-readable activity traces; system administrators (`users.is_admin`) can also switch conversations to **Autonomous Server Operator** mode (`autonomous`, `supervised`, or `read_only`) with a **Technical details** trace toggle and an admin capacity/operator console at `/admin/assistant`. The product tools also include question decks, a bill of materials, supplier quotes and costing. See the [Journey guide](JOURNEY_FIRST.md) and [Orbit / AI Assistant guide](AI_ASSISTANT.md).
+Design includes the existing editors and revision history. Orbit keeps the project's context and conversations together. Materials, supplier quotes, costing and the configurable dashboard remain available through workspace browsing. [Journey guide](JOURNEY_FIRST.md) · [Orbit guide](AI_ASSISTANT.md)
 
 ---
 
@@ -19,9 +19,9 @@ GitHub CI runs the root `apps/*` / `packages/*` Solution Velocity workspace: typ
 | Layer    | Choice                                                                                |
 | -------- | ------------------------------------------------------------------------------------- |
 | Web      | React 19, Vite, Tailwind CSS 4, TanStack Query, React Router                          |
-| API      | Node.js (≥ 20), Express 5, Zod validation, Pino logs                                  |
+| API      | Node.js (≥ 22.22), Express 5, Zod validation, Pino logs                                  |
 | Database | PostgreSQL (your own server) via Kysely (typed SQL) with versioned migrations          |
-| Auth     | Email + password stored in your DB: scrypt hashes, server-side sessions, httpOnly cookies |
+| Auth     | Email + password stored in your DB: Argon2id hashes, server-side sessions, httpOnly cookies |
 | Shared   | `packages/shared`: stages, question bank, costing, XP rules, insight rules (used by API and web) |
 
 ```

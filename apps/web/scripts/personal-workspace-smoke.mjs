@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { chromium } from 'playwright-core';
+
+const base = new URL(process.env.PERSONAL_SMOKE_ORIGIN ?? 'http://localhost:5173');
+assert(['localhost', '127.0.0.1'].includes(base.hostname), 'Use a disposable local deployment');
+const url = base.origin;
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH || process.env.BROWSER_EXECUTABLE,
+  args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+});
+const identity = { email: `personal-${randomUUID()}@example.test`, password: `Personal-9!${randomUUID()}` };
+const errors = [];
+const createPage = async viewport => {
+  const page = await browser.newPage({ viewport });
+  page.setDefaultTimeout(15000);
+  page.on('pageerror', error => errors.push(error.message));
+  return page;
+};
+const open = async (page, destination) => {
+  await page.goto(url + destination);
+  const cookies = page.getByRole('button', { name: 'Essential only' });
+  if (await cookies.isVisible()) await cookies.click();
+};
+const call = (page, path, options) => page.request.fetch(url + '/api' + path, { headers: { origin: url }, ...options });
+const read = async (page, path) => {
+  const response = await call(page, path);
+  assert(response.ok(), `${path} returned ${response.status()}`);
+  return response.json();
+};
+
+try {
+  const page = await createPage({ width: 1440, height: 1000 });
+  await open(page, '/signup');
+  await page.getByLabel('Your name').fill('Workspace student');
+  await page.getByLabel('Email address', { exact: true }).fill(identity.email);
+  await page.locator('#register-password').fill(identity.password);
+  await page.getByLabel('Confirm password', { exact: true }).fill(identity.password);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('heading', { name: 'Finish signing up' }).waitFor();
+  await page.getByRole('checkbox', { name: /I agree to the Terms of Service/ }).check();
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.waitForURL(url + '/workspace');
+  await page.getByRole('heading', { name: 'What would you like to build?' }).waitFor();
+  assert.equal((await read(page, '/auth/me')).workspace.mode, 'solo');
+  assert.deepEqual(await read(page, '/projects/personal'), []);
+
+  const firstIdea = 'I want to build a reusable smart water bottle. It must remind students to drink and track daily water consumption.';
+  await page.getByRole('main').getByRole('link', { name: 'Create new product', exact: true }).click();
+  const idea = page.getByRole('textbox', { name: 'What do you want to build?' });
+  await idea.fill(firstIdea);
+  let request;
+  await page.route('**/api/projects/personal', async route => {
+    if (route.request().method() !== 'POST' || request) return route.continue();
+    request = route.request().postDataJSON();
+    const response = await route.fetch();
+    assert.equal(response.status(), 201, await response.text());
+    await route.abort('failed');
+  });
+  await page.getByRole('button', { name: 'Create product', exact: true }).click();
+  await page.getByRole('alert').getByText(/Your idea is saved/).waitFor();
+  await page.reload();
+  assert.equal(await idea.inputValue(), firstIdea);
+  await page.getByRole('button', { name: 'Continue creating product' }).click();
+  await page.waitForURL(/\/projects\/[^/]+\/journey$/);
+  await page.getByText(/Your Journey is ready\. It uses the built-in planning guidance/).waitFor();
+  const [first] = await read(page, '/projects/personal');
+  assert.equal(first.originalIdea, firstIdea);
+  assert(first.productId);
+  assert.equal((await read(page, '/workspace/data')).products.length, 1);
+  const init = await read(page, `/journeys/projects/${first.id}`);
+  assert.equal(init.journey.adaptiveProfile.idea, firstIdea);
+  assert.equal(init.journey.adaptiveProfile.category, 'physical');
+  assert.match(init.journey.adaptiveProfile.statedRequirements.join(' '), /must remind students/);
+  const replay = await call(page, '/projects/personal', { method: 'POST', data: request });
+  assert.equal((await replay.json()).id, first.id);
+  const conflict = await call(page, '/projects/personal', { method: 'POST', data: { ...request, idea: 'A different idea' } });
+  assert.equal(conflict.status(), 409);
+
+  const step = init.stages[0].activities[0];
+  const work = page.locator(`[id="${step.id}"]`);
+  await work.getByLabel('Step notes').fill('Students need a reminder they can see during class.');
+  await work.getByRole('button', { name: 'Save and finish step' }).click();
+  await work.locator(':scope > button').getByText('Done', { exact: true }).waitFor();
+  const top = page.getByRole('navigation', { name: 'Project destinations' });
+  assert.deepEqual(await top.getByRole('link').allTextContents(), ['Journey','Design','Orbit']);
+  await top.getByRole('link', { name: 'Design', exact: true }).click();
+  await page.waitForURL(url + `/projects/${first.id}/design`);
+  assert.equal(await page.getByRole('button', { name: 'Select project' }).count(), 0);
+  await page.getByLabel('Design name').fill('Bottle enclosure');
+  await page.getByRole('button', { name: 'Create 3D model' }).click();
+  await page.waitForURL(/\/projects\/[^/]+\/design\/[^/?]+/);
+  await page.getByLabel('Width (mm)').fill('72');
+  await page.getByRole('button', { name: 'Save a version' }).click();
+  await page.getByText('Version 2 · Saved', { exact: true }).waitFor();
+  const design = (await read(page, `/journeys/projects/${first.id}/records`)).designs.find(entry => entry.label === 'Bottle enclosure');
+  assert.equal(design.revision, 2);
+
+  await top.getByRole('link', { name: 'Orbit', exact: true }).click();
+  await page.getByRole('heading', { name: `Orbit [${first.name}]`, exact: true }).waitFor();
+  const composer = page.getByRole('textbox', { name: 'Message Orbit' });
+  await composer.fill('What should I work on next?');
+  await composer.press('Enter');
+  const messages = page.getByRole('log', { name: 'Messages' });
+  await messages.getByText(/Journey progress/).first().waitFor();
+  const chats = await read(page, `/assistant/conversations?projectId=${first.id}`);
+  assert.equal(chats.length, 1);
+  assert.equal(chats[0].project_id, first.id);
+  assert.equal((await read(page, `/projects/personal/${first.id}`)).resume.destination, 'orbit');
+
+  await page.getByRole('navigation', { name: 'My workspace' }).getByRole('link', { name: 'Create new product', exact: true }).click();
+  await idea.fill('Build a web app for students to share course reading lists.');
+  await page.getByRole('button', { name: 'Create product', exact: true }).click();
+  await page.waitForURL(/\/projects\/[^/]+\/journey$/);
+  const projects = await read(page, '/projects/personal');
+  assert.equal(projects.length, 2);
+  const second = projects.find(item => item.id !== first.id);
+  await top.getByRole('link', { name: 'Design', exact: true }).click();
+  await page.getByRole('heading', { name: 'Project designs' }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Bottle enclosure', exact: true }).count(), 0);
+  const wrongDesign = await call(page, `/designs/${design.id}?projectId=${second.id}`);
+  assert.equal(wrongDesign.status(), 404);
+  const wrongChat = await call(page, `/assistant/conversations/${chats[0].id}?projectId=${second.id}`);
+  assert.equal(wrongChat.status(), 404);
+  assert.deepEqual(await read(page, `/assistant/conversations?projectId=${second.id}`), []);
+  await page.goBack();
+  await page.waitForURL(url + `/projects/${second.id}/journey`);
+  await page.goForward();
+  await page.waitForURL(url + `/projects/${second.id}/design`);
+  await page.reload();
+  await page.getByRole('heading', { name: 'Project designs' }).waitFor();
+
+  const freshBrowser = await createPage({ width: 390, height: 850 });
+  await open(freshBrowser, '/login');
+  await freshBrowser.getByLabel('Work email').fill(identity.email);
+  await freshBrowser.getByLabel('Password', { exact: true }).fill(identity.password);
+  await freshBrowser.getByRole('button', { name: 'Log in', exact: true }).click();
+  await freshBrowser.waitForURL(url + '/workspace');
+  await freshBrowser.getByRole('link', { name: `Continue ${first.name}`, exact: true }).click();
+  await freshBrowser.waitForURL(url + `/projects/${first.id}/orbit`);
+  await freshBrowser.getByRole('log', { name: 'Messages' }).getByText(/Journey progress/).first().waitFor();
+  assert.equal(await freshBrowser.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  await open(page, '/workspace');
+  const card = page.locator('main .space-y-8 .grid > div').filter({ has: page.getByRole('heading', { name: first.name, exact: true }) }).first();
+  await card.getByText('Project settings', { exact: true }).click();
+  await card.getByRole('button', { name: 'Edit details' }).click();
+  const edit = page.getByRole('dialog');
+  await edit.getByLabel('Project name').fill('Hydration bottle');
+  await edit.getByLabel('Description').fill('A bottle for use in the classroom.');
+  await edit.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByRole('heading', { name: 'Hydration bottle', exact: true }).waitFor();
+  const changed = await read(page, `/projects/personal/${first.id}`);
+  assert.equal(changed.originalIdea, firstIdea);
+  const postEdit = await read(page, `/journeys/projects/${first.id}`);
+  assert.equal(postEdit.journey.id, init.journey.id);
+  assert.equal(postEdit.stages[0].activities[0].status, 'completed');
+  await page.getByRole('link', { name: 'Continue Hydration bottle', exact: true }).click();
+  await page.getByRole('heading', { name: 'Orbit [Hydration bottle]', exact: true }).waitFor();
+
+  await open(page, '/workspace');
+  const secondCard = page.locator('main .space-y-8 .grid > div').filter({ has: page.getByRole('heading', { name: second.name, exact: true }) }).first();
+  await secondCard.getByText('Project settings', { exact: true }).click();
+  await secondCard.getByRole('button', { name: 'Archive project', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Archive project', exact: true }).click();
+  await page.getByText('Archived projects (1)').click();
+  const archivedCard = page.locator('#archived .grid > div').filter({ has: page.getByRole('heading', { name: second.name, exact: true }) });
+  await archivedCard.getByText('Project settings', { exact: true }).click();
+  await archivedCard.getByRole('button', { name: 'Restore project', exact: true }).click();
+  await page.getByRole('link', { name: `Continue ${second.name}`, exact: true }).waitFor();
+  assert.equal((await read(page, `/projects/personal/${second.id}`)).archivedAt, null);
+
+  const outsider = await createPage({ width: 1280, height: 850 });
+  const registration = await call(outsider, '/auth/register', {
+    method: 'POST', data: { name: 'Another workspace owner', email: `outside-${randomUUID()}@example.test`, password: identity.password, workspaceMode: 'solo', acceptedTerms: true }
+  });
+  assert.equal(registration.status(), 201);
+  const isolated = await call(outsider, `/projects/personal/${first.id}`);
+  assert.equal(isolated.status(), 404);
+  const resumeDenied = await call(outsider, `/projects/personal/${first.id}/resume`, { method: 'PUT', data: { destination: 'journey', stepId: null } });
+  assert.equal(resumeDenied.status(), 404);
+  const sharedRequest = { requestId: randomUUID(), idea: 'Build a classroom book exchange web app.' };
+  const concurrent = await Promise.all(Array.from({ length: 2 }, () =>
+    call(outsider, '/projects/personal', { method: 'POST', data: sharedRequest })));
+  assert(concurrent.every(response => response.status() === 201));
+  const created = await Promise.all(concurrent.map(response => response.json()));
+  assert.equal(created[0].id, created[1].id);
+  assert.equal((await read(outsider, '/projects/personal')).length, 1);
+  assert.deepEqual(errors, []);
+  console.log('PASS personal signup, persisted idempotent creation, scoped Journey and Design, Orbit history, cross-session resume, rename, archive/restore and isolation');
+} finally {
+  await browser.close();
+}

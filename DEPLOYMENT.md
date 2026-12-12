@@ -10,6 +10,10 @@ Migration 048 adds SV Intelligence. Keep commercial collection, external access,
 
 The Express application uses the Kysely migrations under `apps/server/src/db/migrations`. Run `npm run migrate` before starting a new build when `MIGRATIONS_ON_STARTUP=false`. Adaptive Journey migrations 040–042 add onboarding previews, evidence and activity history, and adaptation versions. Migrations `045_assistant_operator` and `046_orbit_project_assistant` add Orbit (`assistant_conversations.mode`/`operator_policy`, `assistant_messages.run_id`, `assistant_runs`, `assistant_tool_calls`, `projects.workspace_root`, `assistant_usage` telemetry columns, and `assistant_rate_buckets`). On startup (`apps/server/src/index.ts`), `recoverStaleAssistantRuns` marks any interrupted `'running'` runs as `'failed'` so concurrency quotas remain accurate across restarts. Existing project rows and evidence are preserved. The application uses built-in Journey templates when the AI provider is unavailable. [Solution Velocity setup](README.md)
 
+### Personal workspace migration
+
+The React/Vite and Express/Kysely app is the Render production entry point. It serves the Vite assets from the Docker image and uses `/api/health` to check PostgreSQL. Apply migration `050_personal_workspaces` with the active application's `npm run migrate` or the existing startup migration mechanism. It adds the project/product foreign key, archive and initialization fields, and per-user resume. Older records remain in place. The Prisma procedures below describe the historical Next.js application.
+
 ### Optional Orbit & Autonomous Server Operator environment variables
 
 Validated at server startup in `apps/server/src/config.ts` (all optional; `operator` mode is gated to `users.is_admin = true` accounts):

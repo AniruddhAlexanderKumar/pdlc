@@ -8,6 +8,10 @@
 | AI Assistant | `/assistant` | Get guidance and draft a task, requirement or document. Open a draft in Journey updates to review and submit it. |
 | Design Studio | `/designs` | Create, revise and link designs, attach files, and return to the same Journey step. |
 
+## Start from My Workspace
+
+Personal accounts enter **My Workspace** after sign-in. **Create new product** accepts a single description and opens the new project's Journey after saving. The server prepares the plan, validates it, and commits the linked project and product together. The first screen identifies whether it used AI personalization or built-in guidance. **Continue project** opens the destination saved to your account, even in another browser. Existing teams and the older bookmarked routes can still use the guided project creation flow.
+
 ## Start a project
 
 Choose **New project**, describe what you’re building and select **Send idea**. The Journey guide reflects what it understood and may ask one question whose answer could change the plan. Reply and select **See my plan**, or use **Skip question** to continue with the original idea. **Add project details** lets you specify the category, budget or development stage. Review the proposed work and edit the name if needed.

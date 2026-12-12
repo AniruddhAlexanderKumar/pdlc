@@ -7,6 +7,8 @@ import './lib/theme';
 import { ApiError } from './api/client';
 import { keys, useMe } from './api/hooks';
 import { CelebrateProvider } from './components/Celebrate';
+import { NewPersonalProjectPage, PersonalWorkspacePage } from './personal-workspace/PersonalWorkspace';
+import { ProjectFrame } from './personal-workspace/ProjectFrame';
 import { Layout } from './components/Layout';
 import { ToastProvider } from './components/Toast';
 import { Button, ConfirmProvider, Spinner } from './components/ui';
@@ -92,6 +94,11 @@ function RequireAuth() {
   return <Outlet />;
 }
 
+function WorkspaceEntry() {
+  const { data } = useMe();
+  return <Navigate to={data?.workspace.mode === 'solo' && !data.demo ? '/workspace' : '/'} replace />;
+}
+
 function RequireAdmin() {
   const { data, isLoading, error, refetch, isFetching } = useMe();
   const location = useLocation();
@@ -139,7 +146,7 @@ function GuestOnly() {
   if (isLoading) return <Spinner />;
   if (data) {
     const next = new URLSearchParams(location.search).get('next');
-    return <Navigate to={safeReturnPath(next) ?? '/'} replace />;
+    return <Navigate to={safeReturnPath(next) ?? (data.workspace.mode === 'solo' && !data.demo ? '/workspace' : '/')} replace />;
   }
   return <Outlet />;
 }
@@ -224,6 +231,22 @@ const router = createBrowserRouter([
             children: [
               // Journey is the product's home screen: the single place project work happens.
               { path: '/', element: <JourneyPage /> },
+              { path: '/workspace-entry', element: <WorkspaceEntry /> },
+              { path: '/workspace', element: <PersonalWorkspacePage /> },
+              { path: '/projects/new', element: <NewPersonalProjectPage /> },
+              {
+                path: '/projects/:projectId',
+                element: <ProjectFrame />,
+                children: [
+                  { path: 'journey', element: <JourneyPage /> },
+                  { path: 'design', element: <Suspense fallback={<Spinner label="Loading Design" />}><DesignStudioHomePage /></Suspense> },
+                  { path: 'design/:id', element: <Suspense fallback={<Spinner label="Loading design" />}><DesignEditorPage /></Suspense> },
+                  { path: 'design/:id/review', element: <Suspense fallback={<Spinner label="Loading design review" />}><DesignReviewPage /></Suspense> },
+                  { path: 'design/cad/:id', element: <CadDocumentPage /> },
+                  { path: 'design/sketches', element: <StudioHomePage /> },
+                  { path: 'orbit', element: <Suspense fallback={<Spinner label="Loading Orbit" />}><AssistantPage /></Suspense> }
+                ]
+              },
               { path: '/dashboard', element: <DashboardPage /> },
               { path: '/products', element: <ProductsPage /> },
               { path: '/projects', element: <ProjectsPage /> },

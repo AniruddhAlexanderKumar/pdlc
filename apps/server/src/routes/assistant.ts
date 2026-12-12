@@ -113,7 +113,7 @@ assistantRouter.get(
   '/conversations',
   route(async (req, res) => {
     const a = auth(req);
-    const q = parse(z.object({ q: shortText(100).optional() }), req.query);
+    const q = parse(z.object({ q: shortText(100).optional(), projectId: uuid.optional() }), req.query);
     const query = `%${(q.q ?? '').replace(/[\\%_]/g, '\\$&')}%`;
     const r = await sql<Conversation>`
       SELECT c.id, c.project_id, c.title, c.mode, c.operator_policy AS "operatorPolicy",
@@ -121,6 +121,12 @@ assistantRouter.get(
       FROM assistant_conversations c
       LEFT JOIN projects p ON p.id = c.project_id AND p.workspace_id = c.workspace_id
       WHERE c.workspace_id = ${a.workspaceId}::uuid AND c.user_id = ${a.userId}::uuid
+        AND (${q.projectId ?? null}::uuid IS NULL OR (
+          c.project_id = ${q.projectId ?? null}::uuid AND NOT EXISTS (
+            SELECT 1 FROM assistant_runs historical
+            WHERE historical.conversation_id = c.id AND historical.project_id IS DISTINCT FROM c.project_id
+          )
+        ))
         AND (c.title ILIKE ${query} OR EXISTS (
           SELECT 1 FROM assistant_messages m WHERE m.conversation_id = c.id AND m.role = 'user' AND m.content ILIKE ${query}
         ))
@@ -159,11 +165,21 @@ assistantRouter.get(
   route(async (req, res) => {
     const a = auth(req);
     const c = await conversation(convId(req), a.userId, a.workspaceId);
+    const { projectId } = parse(z.object({ projectId: uuid.optional() }), req.query);
+    if (projectId) {
+      if (c.project_id !== projectId) throw notFound('Conversation');
+      const incompatible = await db.selectFrom('assistant_runs').select('id')
+        .where('conversation_id', '=', c.id)
+        .where(sql<boolean>`project_id IS DISTINCT FROM ${projectId}::uuid`).executeTakeFirst();
+      if (incompatible) throw notFound('Conversation');
+    }
     const rows = await sql<Msg>`
-      SELECT id, role, content, sources, created_at, run_id AS "runId"
-      FROM assistant_messages
-      WHERE conversation_id = ${c.id}::uuid
-      ORDER BY created_at, id
+      SELECT m.id, m.role, m.content, m.sources, m.created_at, m.run_id AS "runId"
+      FROM assistant_messages m
+      LEFT JOIN assistant_runs r ON r.id=m.run_id AND r.conversation_id=m.conversation_id
+      WHERE m.conversation_id = ${c.id}::uuid
+        AND (r.id IS NULL OR r.project_id IS NOT DISTINCT FROM ${c.project_id}::uuid)
+      ORDER BY m.created_at, m.id
       LIMIT 500
     `.execute(db);
     const allowed = await db
@@ -273,14 +289,8 @@ assistantRouter.patch(
       throw forbidden('Server operator mode requires administrator privileges and ASSISTANT_OPERATOR_ENABLED=true.');
     }
 
-    if (b.projectId !== undefined && b.projectId !== null) {
-      const p = await db
-        .selectFrom('projects')
-        .select('id')
-        .where('id', '=', b.projectId)
-        .where('workspace_id', '=', a.workspaceId)
-        .executeTakeFirst();
-      if (!p) throw notFound('Project');
+    if (b.projectId !== undefined && b.projectId !== existing.project_id) {
+      throw conflict('Start a separate chat when switching projects. Your previous chat stays with its project.');
     }
 
     const nextTitle = b.title ?? existing.title;
@@ -398,6 +408,7 @@ assistantRouter.post(
       z
         .object({
           content: z.string().trim().min(1).max(200_000),
+          expectedProjectId: uuid.optional(),
           activityId: uuid.optional(),
           designId: uuid.optional(),
           mode: z.enum(ASSISTANT_MODES).optional(),
@@ -413,6 +424,7 @@ assistantRouter.post(
       actor: a,
       conversationId: id,
       content: b.content,
+      expectedProjectId: b.expectedProjectId,
       activityId: b.activityId,
       designId: b.designId,
       mode: b.mode,

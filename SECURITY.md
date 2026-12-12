@@ -1,5 +1,7 @@
 # Security Notes
 
+Personal workspace operations derive the tenant from the authenticated session. Project management and resume writes validate project ownership in that tenant. Resume activities must belong to the selected project. The project-scoped Orbit and design references verify the expected project before returning conversation or design data. Project archives preserve all stored records.
+
 SV Intelligence publishes reviewed aggregate cells from a separate schema. The dashboard and review APIs require platform-admin access. External licenses are scoped to an approved commercial dataset version and disabled by default. [SV Intelligence privacy boundaries](SV_INTELLIGENCE.md)
 
 SV Ads uses a separate schema and server-enforced advertiser and platform-admin scopes. It has no live delivery, profiling, billing or tracking endpoint. [SV Ads privacy boundaries](SV_ADS.md)

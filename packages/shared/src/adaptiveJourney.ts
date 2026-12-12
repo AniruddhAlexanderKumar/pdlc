@@ -39,6 +39,8 @@ export const adaptiveProfileSchema = z.object({
   resources: shortAnswer,
   budget: z.string().trim().min(1).max(120).optional(),
   objective: shortAnswer,
+  statedRequirements: z.array(z.string().trim().min(1).max(300)).max(8).optional(),
+  assumptions: z.array(z.string().trim().min(1).max(200)).max(6).optional(),
   experience: shortAnswer,
   teamSize: z.number().int().min(1).max(500).optional(),
   guidance: z.enum(['guided', 'concise']).optional()

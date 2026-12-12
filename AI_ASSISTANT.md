@@ -2,7 +2,7 @@
 
 ## What is available
 
-**Orbit** (*"Your AI project companion"*, `ASSISTANT_PRODUCT_NAME` / `ASSISTANT_TAGLINE` in `packages/shared/src/assistant-operator.ts`) provides the authenticated `/assistant` interface in the main navigation (including mobile and collapsed navigation). Personal conversations, messages, runs, and proposed actions are stored by user and workspace. Conversations can start with a project or without one, and users can switch or unbind a conversation's project at any time via **Choose Project** (**Existing Project**, **New Project** for owners/admins, or **No Project (General mode)** in `ChooseProjectModal.tsx`) backed by `PATCH /api/assistant/conversations/:id` (`projectId`). Users can search their conversation titles and their own messages, rename, delete or clear conversations. Project deletion cascades to its conversations; completed action audit records remain until their workspace or actor is deleted. Temporary demo users see the navigation entry but cannot use Orbit (`403 demo_restricted`).
+**Orbit** (*"Your AI project companion"*, `ASSISTANT_PRODUCT_NAME` / `ASSISTANT_TAGLINE` in `packages/shared/src/assistant-operator.ts`) provides project-specific Orbit views and the authenticated legacy `/assistant` interface. Personal conversations, messages, runs, and proposed actions are stored by user and workspace. **Choose Project** in the legacy interface starts a separate conversation when changing context. Users can search their conversation titles and their own messages, rename, delete or clear conversations. Project deletion cascades to its conversations; completed action audit records remain until their workspace or actor is deleted. Temporary demo users see the navigation entry but cannot use Orbit (`403 demo_restricted`).
 
 **Ask AI** opens a conversation scoped to the selected project. **Help me with this** also supplies the current Journey step and lets you return to it. **Ask about this design** supplies the selected design’s name, kind and saved revision, and links back to the native editor. Quick questions about progress, the next action, blockers and missing readiness checks use saved data and work without an AI provider; when AI providers are unconfigured, runs also return a deterministic project/Help Centre fallback summary.
 
@@ -11,6 +11,8 @@ For AI-backed runs, `loadOrbitProjectContext` (`apps/server/src/services/assista
 Open **Project documents and drafts** to download a Markdown brief. It summarises the selected project's saved work and is available without an AI provider. Where a section is partial, the brief reports the number of records shown.
 
 The Assistant labels model guidance and offers starters to draft a task, requirement or document or explore a change. You can download the draft or bring it into **Journey updates** as editable text. Saving it as a proposal is an explicit step. Applying the proposal requires a workspace owner or admin. The server can still resolve pending action records saved by earlier versions through the existing confirmation routes.
+
+Personal project folders open a dedicated Orbit view at `/projects/:projectId/orbit`. It restores the most recent chat for the selected project and shows that project's chat history. A new project uses the original idea, saved profile, Journey activity and design references as they become available. The older assistant route supports general chat and project switching. Switching starts a separate chat while previous messages stay in their original conversation.
 
 ## Model configuration and token accounting
 
@@ -123,7 +125,7 @@ The product insight, graph interpretation and voice routes use their own separat
 
 Journey previews and optional adaptation explanations use the generic OpenAI-compatible provider and run independently of the Assistant token ledger. Preview guidance uses the idea, onboarding answers and stage/task labels. If `INSIGHTS_PROVIDER=ai`, adaptation explanations use the change type and submitted description. Built-in templates and rules handle unavailable or invalid responses. [Journey configuration](JOURNEY_FIRST.md)
 
-Orbit opens as a message thread with a composer and a **Choose Project** button to bind or switch projects (Existing Project, New Project, or No Project) at any time. **Chats** opens saved conversations. **Chat details** holds usage/RPM details, project draft tools, and the option to clear messages. Links back to a Journey step or design remain available from the chat.
+Orbit opens as a message thread with a composer. In the legacy interface, **Choose Project** switches context while keeping previous chats with their original project. **Chats** opens saved conversations. **Chat details** holds usage/RPM details, project draft tools, and the option to clear messages. Links back to a Journey step or design remain available from the chat.
 
 ## Change workspace data from chat
 

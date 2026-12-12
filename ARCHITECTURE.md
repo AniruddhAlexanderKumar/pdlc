@@ -17,7 +17,7 @@ This document describes the tracked application after the approved first project
 - **Shared domain:** `packages/shared/src` exports TypeScript types, lifecycle stages, discovery questions, dashboard layouts, costing, insights, formatting, and gamification logic for the web and API.
 - **Deployment/support:** Docker Compose and Dockerfile at the root; Caddy, nginx, and systemd examples under `deploy/`.
 
-The root `package.json` defines the `apps/*` and `packages/*` npm workspaces. The tracked application uses Vite; untracked root Next.js-era files and build artifacts are not part of this architecture and were not inspected as application source.
+The root `package.json` defines the `apps/*` and `packages/*` npm workspaces. The Render Dockerfile builds the Vite client and Express server. The tracked Next.js and Prisma source remains a historical application outside that production build.
 
 ## Runtime and dependency flow
 
@@ -59,10 +59,11 @@ The current architecture has useful shared services but does not uniformly enfor
 | `invites`, `password_resets` | Hashed one-time tokens, expiry and redemption state |
 | `email_verifications` | Hashed single-use email-confirmation tokens for new accounts |
 | `workspaces.onboarding` | The two onboarding answers (what is being built, starting point) shared by the workspace |
-| `products` | Workspace-scoped PDLC artifact with lifecycle stage, costs, price and description. The first product may be created during registration onboarding. |
+| `products` | Workspace-scoped PDLC artifact with lifecycle stage, costs, price and description. The personal creation links it to its project by a workspace-scoped foreign key. |
 | `answers` | Product discovery answers keyed by stable question identifier |
 | `tasks` | Product-linked execution checklist; status is `todo`, `in_progress`, or `done` |
-| `projects` | Workspace-scoped work project with a unique key within its workspace and transactional next-issue counter |
+| `projects` | Canonical project identity, workspace ownership, original idea, creation request key, source and archive state |
+| `personal_project_resume` | Last destination and optional activity per authenticated user and project |
 | `issues` | Project-scoped Task/Bug/Story with stable project-number key, status, priority, labels, reporter and workspace-member assignee |
 | `stage_history` | Product lifecycle stage changes |
 | `product_cad_models`, `product_cad_revisions` | Product-linked 3D CAD models and versioned STL binary artifacts |
@@ -77,7 +78,7 @@ Artifacts are generally workspace-scoped. Project keys are unique per workspace;
 
 - **Access policy.** `packages/shared/src/access-policy.ts` is the single description of who may register and what an unpaid account receives. `ACCESS_POLICY` (`beta-open` default, `registered`, `invite-only`) selects it at boot; the legacy `ALLOW_SIGNUP=false` still means `invite-only`. `GET /api/auth/config` reports the policy, whether a payment step is required (never, in the shipping policies), whether email verification is enforced, and whether password recovery is available — the UI never promises a capability the deployment lacks.
 - **Entitlements vs. policy.** No code path requires a paid subscription to use the standard workspace, and no pricing, subscription, billing-history or entitlement table was removed. The pricing engine (`packages/shared/src/pricing.ts`, `apps/server/src/lib/pricing.ts`), education pricing, `access_requests` intake and admin proposals remain intact; only the public pricing surface was withdrawn. When paid plans are reintroduced they can read the same records.
-- **Registration transaction.** Account → workspace → membership (`owner`) → optional invite consumption → workspace profile derived from the onboarding answer → first product at the onboarding starting stage with its `stage_history` row and the ordinary 20 XP `product_created` award. Everything commits together or not at all; the unique email index is the final duplicate guard.
+- **Registration transaction.** The standard personal sign-up stores the account, personal workspace and owner membership. Invite registrations keep the role provided by the team invite. Older onboarding clients can still send their optional profile and starting point. The unique email index guards against duplicate accounts.
 - **Email verification.** Tokens are random, stored only as SHA-256 hashes in `email_verifications`, expire in 24 hours and are single use. A token is issued whenever `RESET_SMTP_*` is configured; verification is *enforced* only when `REQUIRE_EMAIL_VERIFICATION=true`. Sending happens after the registration transaction commits, and a failed delivery downgrades to a session so an account is never stranded unverifiable.
 - **Password recovery.** `POST /api/auth/forgot-password` reuses the existing `password_resets` table and `/reset` flow. It answers `202` with the same body for known and unknown addresses (no enumeration) and never reveals whether SMTP is configured.
 
@@ -92,13 +93,19 @@ Artifacts are generally workspace-scoped. Project keys are unique per workspace;
 
 ## Critical user flows
 
-1. **Register/sign in:** Public landing → **Get Started** → `/signup` (name, email, password + confirmation, Terms/Privacy acceptance, two onboarding questions) → `/api/auth/register` creates the account, workspace, membership, workspace-setup profile and first product in one transaction → optional verification email → session cookie → `/api/auth/me` → the gamified PDLC journey. Authentication policy (open registration vs. invite-only) is described by `ACCESS_POLICY`; see "Access policy and entitlements" below.
+1. **Register or sign in:** Personal accounts enter `/workspace`. From there they can create a product from one description or resume an existing project. Team accounts keep their existing workspace entry.
 2. **Invite a teammate:** Workspace owner/admin creates a one-time invite → recipient registers/accepts → invite consumed transactionally → membership and session created.
 3. **Develop a product:** Create product → answer stage questions → capture BOM/materials and costs → manage tasks and stage → calculate health/insights and XP.
 4. **Manage team/catalog:** Settings or catalog pages → workspace-scoped API routes → Kysely transactions where linked data must remain consistent.
 5. **Request access:** Public page → rate-limited validated POST → PostgreSQL → admin-only list/status/note endpoints → manual provisioning/contact (approval does not create an account).
 6. **Create project issues:** Authenticated workspace member opens Projects → workspace owner/admin creates a project → workspace member creates, searches, paginates, assigns, and updates issue fields/status. This is separate from PDLC products and their checklist tasks.
 7. **Design 3D CAD models:** Authenticated workspace member opens Product → 3D CAD tab → creates or opens an editable model in the built-in 3D Design Studio, adds a saved model version to Product STL history, or uploads an existing STL artifact → inspects 3D mesh in interactive WebGL viewer → estimates prototyping costs and adds filament to Bill of Materials → downloads versioned STL snapshots.
+
+## Personal project workspaces
+
+`POST /api/projects/personal` prepares a validated adaptive plan using the existing provider and fallback. A transactional request key protects creation and retries. One transaction stores the canonical project, linked product, initial product history, and Journey. Design and Orbit use the same project ID and create their first records when the user saves a design or sends a message. Existing project and product records retain their identifiers and relationships. A legacy product with no established project link remains available through Products.
+
+Route parameters identify the current project in Journey, Design and Orbit. Personal project reads, metadata changes and resume writes check the session workspace. Orbit conversation lists and scoped asset reads additionally validate the project. Resume stores the destination and, when present, an activity from that project. Project settings change metadata and archive state independently of saved Journey work.
 
 ## Jira expansion constraint
 
@@ -119,7 +126,7 @@ The Assistant translates explicit chat instructions into bounded actions using t
 Migrations `045_assistant_operator` and `046_orbit_project_assistant` (alongside `020`–`022` and `044`) back **Orbit** (*"Your AI project companion"*):
 
 - `projects.workspace_root`: optional custom workspace directory for per-project development tools (defaulting under `PROJECT_WORKSPACES_ROOT/<workspaceId>/<projectId>`).
-- `assistant_conversations`: adds `mode` (`workspace` | `operator`) and `operator_policy` (`autonomous` | `supervised` | `read_only`), with live project switching via `PATCH /api/assistant/conversations/:id` (`projectId`).
+- `assistant_conversations`: adds `mode` (`workspace` | `operator`) and `operator_policy` (`autonomous` | `supervised` | `read_only`), with an immutable project assignment. Switching projects opens a separate chat.
 - `assistant_runs`: persists each multi-step run (`project_id`, `mode`, `policy`, `status`, `step_count`, `max_steps`, `tokens_used`, `max_tokens_budget`, `model_calls_used`, `max_model_calls`, `sources_json`, `context_hash`, `model_messages_json`, `pending_approval_json`, `environment_snapshot_json`, `summary`, `error`).
 - `assistant_tool_calls`: records every tool invocation (`step_index`, `tool_call_id`, `tool_name`, `category`, `risk_level`, redacted `arguments_json`, `status`, redacted `result_json`, `error_text`, `backup_path`, `duration_ms`).
 - `assistant_usage` & `assistant_rate_buckets`: tracks provider telemetry (`run_id`, `step_index`, `request_kind`, `http_status`, `retry_count`, `latency_ms`, `prompt_tokens`, `completion_tokens`) and distributed PostgreSQL token-bucket RPM limits (`global:provider_rpm`, `user:<userId>:rpm`).

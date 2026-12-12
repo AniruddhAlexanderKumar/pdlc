@@ -54,10 +54,13 @@ export function CadDocumentsPage() {
   </div></>;
 }
 
+import { useActiveProject } from '../personal-workspace/context';
+
 export function CadDocumentPage() {
   const me=useSession(),{id=''}=useParams();
   const [params]=useSearchParams();
-  const detail=useQuery({queryKey:['cad-detail',me.workspace.id,id],queryFn:()=>get<CadDetail>(`/cad-documents/${encodeURIComponent(id)}`),enabled:!me.demo&&!!id,retry:false,gcTime:0,refetchOnWindowFocus:false});
+  const active = useActiveProject();
+  const detail=useQuery({queryKey:['cad-detail',me.workspace.id,id,active?.id],queryFn:()=>get<CadDetail>(`/cad-documents/${encodeURIComponent(id)}${active ? `?projectId=${active.id}` : ''}`),enabled:!me.demo&&!!id,retry:false,gcTime:0,refetchOnWindowFocus:false});
   if(me.demo)return <div className="p-6">Experimental CAD documents are unavailable in the temporary demo.</div>;
   if(detail.isLoading)return <Spinner label="Loading sketch"/>;
   if(detail.isError||!detail.data)return <div className="space-y-3 p-6"><Link to="/designs/cad" className="text-sm text-blue-700 underline dark:text-blue-300">CAD documents</Link><p role="alert">{detail.error?.message??'Could not load sketch.'}</p><Button variant="secondary" onClick={()=>void detail.refetch()}>Try again</Button></div>;

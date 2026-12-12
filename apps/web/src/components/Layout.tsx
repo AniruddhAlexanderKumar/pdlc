@@ -1,9 +1,10 @@
 import { createContext, useContext, useId, useRef, useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { BookOpen, ChevronDown, Compass, PenTool, Cookie, FolderKanban, LayoutGrid, Layers, LogOut, Mic, Moon, Network, Package, Plus, Route, Settings, Shield, Sparkles, Sun, Trophy, Truck } from 'lucide-react';
+import { BookOpen, ChevronDown, Compass, PenTool, Cookie, FolderKanban, LayoutGrid, Layers, LogOut, Menu, Mic, Moon, Network, Package, Plus, Route, Settings, Shield, Sparkles, Sun, Trophy, Truck } from 'lucide-react';
 import { DEFAULT_APP_LAYOUT, type Me } from '@sv/shared';
 import { post } from '../api/client';
+import { PersonalSidebar } from '../personal-workspace/ProjectFrame';
 import { useAppLayout, useResetSession, useSession } from '../api/hooks';
 import { openCookiePreferences } from '../lib/cookieConsent';
 import { useTheme } from '../lib/theme';
@@ -98,7 +99,7 @@ function WorkspaceMenu() {
     onError: () => window.dispatchEvent(new Event('sv:session-change-failed')),
     onSuccess: (m) => {
       resetSession(m);
-      navigate('/');
+      navigate(m.workspace.mode === 'solo' && !m.demo ? '/workspace' : '/');
       toast.success(`Switched to ${m.workspace.name}`);
     }
   });
@@ -145,20 +146,24 @@ function WorkspaceMenu() {
   );
 }
 
-function WorkspaceHeader({ onNewProject, onNewProduct, onVoice }: { onNewProject: () => void; onNewProduct: () => void; onVoice: () => void }) {
+function WorkspaceHeader({ onNewProject, onNewProduct, onVoice, onToggleSidebar, sidebarOpen }: {
+  onNewProject: () => void; onNewProduct: () => void; onVoice: () => void; onToggleSidebar: () => void; sidebarOpen: boolean
+}) {
   const me = useSession();
   const location = useLocation();
+  const personal = me.workspace.mode === 'solo' && !me.demo;
   const navigation = me.demo ? NAV.slice(0, 1) : NAV;
   return (
     <header className="relative z-40 shrink-0 border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
       <div className="mx-auto grid max-w-[1600px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 px-2 sm:gap-x-3 sm:px-5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-        <div className="flex min-h-14 min-w-0 items-center gap-3 lg:min-h-16">
-          <Link to="/" aria-label="Solution Velocity home" className="shrink-0 rounded focus-visible:outline-2 focus-visible:outline-blue-500">
+        <div className="flex min-h-14 min-w-0 items-center gap-1 sm:gap-3 lg:min-h-16">
+          {personal && <IconButton label="Toggle project navigation" aria-expanded={sidebarOpen} aria-controls="personal-sidebar" className="md:hidden" onClick={onToggleSidebar}><Menu className="size-5" aria-hidden="true" /></IconButton>}
+          <Link to={personal ? '/workspace' : '/'} aria-label="Solution Velocity home" className="shrink-0 rounded focus-visible:outline-2 focus-visible:outline-blue-500">
             <Logo className="max-[380px]:[&>span:last-child]:sr-only max-[380px]:[&>span:first-child]:w-10" />
           </Link>
           <span className="hidden min-w-0 truncate border-l border-zinc-200 pl-3 text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400 2xl:block">{me.workspace.name}</span>
         </div>
-        <nav aria-label="Main" className="col-span-2 row-start-2 mb-2 flex w-full gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800/70 lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:mb-0 lg:w-auto">
+        {!personal && <nav aria-label="Main" className="col-span-2 row-start-2 mb-2 flex w-full gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800/70 lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:mb-0 lg:w-auto">
           {navigation.map(({ to, label, icon: Icon, end }) => (
             <NavLink key={to} to={to} end={end} className={({ isActive }) => cx(
               'flex min-h-10 min-w-0 flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 text-center text-xs font-semibold leading-tight outline-offset-2 focus-visible:outline-2 focus-visible:outline-blue-500 sm:px-4 sm:text-sm lg:flex-none',
@@ -168,9 +173,9 @@ function WorkspaceHeader({ onNewProject, onNewProduct, onVoice }: { onNewProject
               <span>{label}</span>
             </NavLink>
           ))}
-        </nav>
+        </nav>}
         <div className="col-start-2 row-start-1 flex items-center justify-end sm:gap-1 lg:col-start-3">
-          {me.workspace.role !== 'member' && (
+          {!personal && me.workspace.role !== 'member' && (
             <Button size="sm" aria-label="New project" icon={<Plus aria-hidden="true" className="size-4" />} onClick={onNewProject} className="min-h-9 px-2.5">
               <span className="hidden lg:inline">New project</span>
             </Button>
@@ -197,6 +202,8 @@ export function Layout() {
   const [newOpen, setNewOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const personal = me.workspace.mode === 'solo' && !me.demo;
   const { data: appLayout } = useAppLayout();
   const layout = appLayout ?? DEFAULT_APP_LAYOUT;
 
@@ -205,11 +212,17 @@ export function Layout() {
       <VoiceDictationCtx.Provider value={() => setVoiceOpen(true)}>
         <div className="flex h-full min-w-0 flex-col">
           <a href="#workspace-content" className="sr-only z-50 rounded bg-white px-4 py-2 text-blue-900 focus:not-sr-only focus:absolute focus:left-2 focus:top-2">Skip to content</a>
-          <WorkspaceHeader onNewProject={() => setNewProjectOpen(true)} onNewProduct={() => setNewOpen(true)} onVoice={() => setVoiceOpen(true)} />
+          <WorkspaceHeader onNewProject={() => setNewProjectOpen(true)} onNewProduct={() => setNewOpen(true)} onVoice={() => setVoiceOpen(true)}
+            onToggleSidebar={() => setSidebarOpen(open => !open)} sidebarOpen={sidebarOpen} />
+          <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+          {personal && <aside id="personal-sidebar" className={cx('max-h-[45dvh] shrink-0 overflow-y-auto border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 md:block md:max-h-none md:w-60 md:border-r', sidebarOpen ? 'block border-b' : 'hidden')}>
+            <PersonalSidebar onNavigate={() => setSidebarOpen(false)} />
+          </aside>}
           <main id="workspace-content" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-[#f6f8fa] dark:bg-zinc-950">
             {me.demo && <DemoNotice expiresAt={me.demo.expiresAt} />}
             <div className={cx('h-full min-h-full', layout.contentWidth === 'constrained' && 'mx-auto w-full max-w-7xl')}><Outlet /></div>
           </main>
+          </div>
         </div>
         {newOpen && <NewProductModal onClose={() => setNewOpen(false)} />}
         {newProjectOpen && <NewProjectModal onClose={() => setNewProjectOpen(false)} />}

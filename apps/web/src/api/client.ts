@@ -8,16 +8,18 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function api<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
       method,
+      signal,
       credentials: 'same-origin',
       headers: body !== undefined ? { 'content-type': 'application/json' } : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined
     });
   } catch {
+    if (signal?.aborted) throw new ApiError(0, 'The request timed out. Try again to check whether it finished.');
     throw new ApiError(0, 'Cannot reach the server. Check your connection and try again.');
   }
   if (res.status === 204) return undefined as T;

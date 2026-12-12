@@ -140,6 +140,7 @@ export interface UserMessageRecord {
 }
 
 export interface StartAssistantRunInput {
+  expectedProjectId?: string;
   actor: AssistantActor;
   conversationId: string;
   content: string;
@@ -381,10 +382,13 @@ function createPgRunnerStore(executor: Db = db): RunnerStore {
 
     async listRecentMessages(conversationId, limit) {
       const res = await sql<{ id: string; role: 'user' | 'assistant'; content: string; created_at: Date | string }>`
-        SELECT id, role, content, created_at
-        FROM assistant_messages
-        WHERE conversation_id = ${conversationId}::uuid
-        ORDER BY created_at DESC, id DESC
+        SELECT m.id, m.role, m.content, m.created_at
+        FROM assistant_messages m
+        JOIN assistant_conversations c ON c.id=m.conversation_id
+        LEFT JOIN assistant_runs r ON r.id=m.run_id AND r.conversation_id=m.conversation_id
+        WHERE m.conversation_id = ${conversationId}::uuid
+          AND (r.id IS NULL OR r.project_id IS NOT DISTINCT FROM c.project_id)
+        ORDER BY m.created_at DESC, m.id DESC
         LIMIT ${limit}
       `.execute(executor);
       return res.rows.reverse();
@@ -1872,7 +1876,7 @@ export function createAssistantRunner(overrides?: Partial<AssistantRunnerDeps>) 
     input: StartAssistantRunInput
   ): Promise<{ userMessage: UserMessageRecord; run: AssistantRunRecord }> {
     const conv = await deps.store.getConversation(input.conversationId, input.actor);
-    if (!conv) throw notFound('Conversation');
+    if (!conv || (input.expectedProjectId && conv.project_id !== input.expectedProjectId)) throw notFound('Conversation');
 
     const mode: AssistantMode = input.mode ?? conv.mode ?? DEFAULT_ASSISTANT_MODE;
     const policy: OperatorPolicy = input.policy ?? conv.operator_policy ?? DEFAULT_OPERATOR_POLICY;

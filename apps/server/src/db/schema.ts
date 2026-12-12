@@ -140,7 +140,20 @@ export interface WorkspaceProfilesTable {
   updated_at: Timestamp;
 }
 
+export interface PersonalProjectResumeTable {
+  workspace_id: string;
+  project_id: string;
+  user_id: string;
+  destination: 'journey' | 'design' | 'orbit';
+  step_id: string | null;
+  accessed_at: CreatedAt;
+}
+
 export interface ProjectsTable {
+  original_idea: Generated<string | null>;
+  initialization_key: Generated<string | null>;
+  journey_source: Generated<'ai' | 'template' | null>;
+  archived_at: Generated<Date | null>;
   id: Generated<string>;
   workspace_id: string;
   project_key: string;
@@ -318,6 +331,7 @@ export interface MaterialQuotesTable {
 }
 
 export interface ProductsTable {
+  project_id: Generated<string | null>;
   id: Generated<string>;
   workspace_id: string;
   name: string;
@@ -650,6 +664,7 @@ export interface Database {
   voice_import_receipts: VoiceImportReceiptsTable;
   voice_import_work_items: VoiceImportWorkItemsTable;
   projects: ProjectsTable;
+  personal_project_resume: PersonalProjectResumeTable;
   issues: IssuesTable;
   project_journeys: ProjectJourneysTable;
   journey_onboarding_proposals: JourneyOnboardingProposalsTable;

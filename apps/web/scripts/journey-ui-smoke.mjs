@@ -28,7 +28,7 @@ try {
     externalEditorRequests.push(route.request().url());
     return route.abort();
   });
-  await page.goto(base + '/signup');
+  await page.goto(base + '/signup?next=%2F');
   const consent = page.getByRole('button', { name: 'Essential only' });
   if (await consent.isVisible()) await consent.click();
   const password = `Synthetic-${randomBytes(18).toString('base64url')}`;
@@ -193,8 +193,9 @@ try {
   await page.setViewportSize({ width: 390, height: 850 });
   await page.goto(base + `/?project=${projectId}`);
   await page.getByRole('heading', { name: 'Describe your idea' }).waitFor();
-  const nav = page.getByRole('navigation', { name: 'Main', exact: true });
-  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Journey','Design Studio','Orbit']);
+  await page.getByRole('button', { name: 'Toggle project navigation' }).click();
+  await page.getByRole('navigation', { name: 'My workspace', exact: true }).getByRole('link', { name: 'My Workspace', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Toggle project navigation' }).click();
   await page.setViewportSize({ width: 320, height: 750 });
   const browse = page.getByRole('button', { name: 'Browse workspace' });
   await browse.click();
@@ -235,9 +236,7 @@ try {
   await page.getByRole('button', { name: 'Chats', exact: true }).click();
   await page.getByRole('complementary', { name: 'Conversation history' }).getByRole('button', { name: 'What should I work on next?', exact: true }).waitFor();
   await page.setViewportSize({ width: 1280, height: 850 });
-  assert.equal(await nav.getByRole('link', { name: 'Orbit' }).getAttribute('aria-current'), 'page');
-  assert.equal(await nav.getByRole('link', { name: 'Journey' }).isVisible(), true);
-  await nav.getByRole('link', { name: 'Journey' }).click();
+  await page.goto(base + `/?project=${projectId}`);
   await page.getByRole('heading', { name: 'Describe your idea', exact: true }).waitFor();
   await page.setViewportSize({ width: 390, height: 850 });
   let layout = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
@@ -458,7 +457,7 @@ try {
     }
   });
   assert.equal(foreignDesign.status(), 404);
-  await nav.getByRole('link', { name: 'Design Studio' }).click();
+  await page.goto(base + '/designs');
   await page.getByRole('heading', { name: 'Project designs' }).waitFor();
   assert.equal(await page.getByRole('link', { name: 'Lamp assembly' }).count(), 0);
   assert.deepEqual((await api(`/journeys/projects/${second.id}/records`)).records, []);

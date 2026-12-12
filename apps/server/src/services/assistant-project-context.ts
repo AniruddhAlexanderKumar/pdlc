@@ -138,6 +138,7 @@ export interface OrbitFullProjectContext {
     projectKey: string;
     name: string;
     description: string;
+    originalIdea?: string;
     workspaceRoot: string;
   };
   workspaceFiles: string[];
@@ -154,7 +155,7 @@ export async function loadOrbitProjectContext(
 ): Promise<OrbitFullProjectContext> {
   const projectRow = await db
     .selectFrom('projects')
-    .select(['id', 'project_key', 'name', 'description', 'workspace_root'])
+    .select(['id', 'project_key', 'name', 'description', 'original_idea', 'workspace_root'])
     .where('id', '=', projectId)
     .where('workspace_id', '=', workspaceId)
     .executeTakeFirst();
@@ -210,6 +211,7 @@ export async function loadOrbitProjectContext(
       projectKey: projectRow.project_key,
       name: projectRow.name,
       description: projectRow.description,
+      originalIdea: projectRow.original_idea ?? undefined,
       workspaceRoot
     },
     workspaceFiles,

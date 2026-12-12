@@ -7,6 +7,7 @@ import { get, post } from '../../api/client';
 import { recordsKey, recordsPath, uploadJourneyFile, useJourneyRecords, type ReleaseContents, type WorkRecord } from '../../api/journeyRecords';
 import { journeyKeys, useActivityReview, useJourneyMembers, useUpdateActivity } from '../../api/projectJourney';
 import { useSession, useWorkspaceData } from '../../api/hooks';
+import { useProjectHref } from '../../personal-workspace/context';
 import { useMoney } from '../../lib/money';
 import { Button, Input, Select, Textarea } from '../ui';
 import { stepLabel } from './stepLabels';
@@ -24,6 +25,7 @@ const reviewStatusText = {
 
 export function StepWork({ projectId, activity, locked = false, onContinue, defaultGuidance }: { projectId: string; activity: JourneyActivity; defaultGuidance?: 'guided' | 'concise'; locked?: boolean; onContinue?: () => void }) {
   const me = useSession();
+  const projectHref = useProjectHref();
   const step = stepLabel(activity);
   const policy = activity.completionPolicy;
   const data = useJourneyRecords(projectId);
@@ -80,11 +82,11 @@ export function StepWork({ projectId, activity, locked = false, onContinue, defa
       <Button size="sm" onClick={onContinue}>Go to next step</Button>
     </div>}
     <StepGuidance activity={activity} defaultGuidance={defaultGuidance} />
-    {!me.demo && <Link className="inline-flex min-h-8 items-center gap-1.5 font-medium text-blue-700 underline underline-offset-4 dark:text-blue-300" to={`/assistant?project=${projectId}&step=${activity.id}`}>
+    {!me.demo && <Link className="inline-flex min-h-8 items-center gap-1.5 font-medium text-blue-700 underline underline-offset-4 dark:text-blue-300" to={projectHref(`/assistant?project=${projectId}&step=${activity.id}`)}>
       <Sparkles className="size-4" aria-hidden="true" /> Help me with this
     </Link>}
     {changeDraft && <Link className="ml-2 inline-flex min-h-8 items-center font-medium text-blue-700 underline dark:text-blue-300"
-      to={`/?project=${projectId}&step=${activity.id}`}
+      to={projectHref(`/?project=${projectId}&step=${activity.id}`)}
       state={{ journeyDraft: { projectId, activityId: activity.id, ...changeDraft } }}>
       See how this affects the plan
     </Link>}
@@ -105,7 +107,7 @@ export function StepWork({ projectId, activity, locked = false, onContinue, defa
       : 'A workspace owner or admin must assign this step before work can be submitted.'}</p>}
     {activity.skipped && activity.skipReason && <p className="break-words"><strong>Marked not applicable</strong> · {activity.skipReason}</p>}
     {policy && activity.state === 'available' && canWrite && <Button size="sm" variant="secondary" loading={status.isPending} onClick={() => status.mutate({ activityId: activity.id, status: 'in_progress' })}>Start work</Button>}
-    {needDesign && canWrite && !me.demo && <Link className="inline-flex min-h-10 items-center rounded-md bg-[#16598d] px-4 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500" to={`/designs?project=${projectId}&step=${activity.id}`}>Open Design Studio</Link>}
+    {needDesign && canWrite && !me.demo && <Link className="inline-flex min-h-10 items-center rounded-md bg-[#16598d] px-4 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500" to={projectHref(`/designs?project=${projectId}&step=${activity.id}`)}>Open Design Studio</Link>}
     {data.isError ? <div role="alert">
       <p>{data.error.message}</p>
       <Button className="mt-2" variant="secondary" size="sm" onClick={() => void data.refetch()}>Retry loading work</Button>
@@ -395,6 +397,7 @@ export function RecordForm({ kind, record, pending, adaptive, canComplete, onSav
 }
 
 export function StepFiles({ projectId, activity, disabled }: { projectId: string; activity: JourneyActivity; disabled?: boolean }) {
+  const projectHref = useProjectHref();
   const qc = useQueryClient();
   const query = useJourneyRecords(projectId);
   const records = query.data?.records.filter(record => record.activityId === activity.id) ?? [];
@@ -426,8 +429,8 @@ export function StepFiles({ projectId, activity, disabled }: { projectId: string
     }} />
   </label>;
   return <div className="min-w-0 space-y-3 break-words">
-    {linked.map(design => <p key={design.id}><Link className={linkStyle} to={designUrl(design.kind, design.id, projectId, activity.id)}>{design.label}</Link> · Version {design.revision}</p>)}
-    {activity.artifacts.filter(item => !linked.some(design => design.id === item.id)).map(item => <p key={item.id}><Link className={linkStyle} to={designUrl(item.type, item.id, projectId, activity.id)}>{item.title}</Link></p>)}
+    {linked.map(design => <p key={design.id}><Link className={linkStyle} to={projectHref(designUrl(design.kind, design.id, projectId, activity.id))}>{design.label}</Link> · Version {design.revision}</p>)}
+    {activity.artifacts.filter(item => !linked.some(design => design.id === item.id)).map(item => <p key={item.id}><Link className={linkStyle} to={projectHref(designUrl(item.type, item.id, projectId, activity.id))}>{item.title}</Link></p>)}
     {records.filter(record => record.kind === 'file').map(record => <div key={record.id} className={listStyle}>
       <a className={linkStyle} href={`/api${recordsPath(projectId)}/files/${record.versions[0]?.id}`}>{record.label}</a>
       <details><summary className="cursor-pointer">File versions ({record.versions.length})</summary>

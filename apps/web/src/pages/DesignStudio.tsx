@@ -32,20 +32,25 @@ export function DesignStudioPage() {
  </div></>;
 }
 
+import { useActiveProject, useProjectHref } from '../personal-workspace/context';
+
 export function DesignEditorPage(){
  const {id=''}=useParams(); const [params]=useSearchParams(); const me=useSession(),navigate=useNavigate(),qc=useQueryClient();
- const detail=useQuery({queryKey:['design',me.workspace.id,id],queryFn:()=>get<DesignDetail<DiagramSource | ModelSource>>(`/designs/${id}`),enabled:!me.demo,gcTime:0,refetchOnWindowFocus:false});
+ const active = useActiveProject();
+ const projectHref = useProjectHref();
+ const detailKey = ['design', me.workspace.id, id, active?.id];
+ const detail=useQuery({queryKey:detailKey,queryFn:()=>get<DesignDetail<DiagramSource | ModelSource>>(`/designs/${id}${active ? `?projectId=${active.id}` : ''}`),enabled:!me.demo,gcTime:0,refetchOnWindowFocus:false});
  if(me.demo)return <div className="p-6">Design Studio is not available in the temporary demo.</div>;
  if(detail.isLoading)return <Spinner label="Loading design"/>;
  if(detail.isError||!detail.data)return <p role="alert" className="p-6">{detail.error?.message??'Could not load design.'}</p>;
  const projectId = detail.data.document.projectId;
  const step = params.get('step') ?? detail.data.document.journeyActivityId;
- const review = <div className="px-4 pt-2 md:px-6"><Link className="text-sm font-semibold text-blue-700 underline dark:text-blue-300" to={`/designs/${id}/review`}>Review saved versions</Link></div>;
+ const review = <div className="px-4 pt-2 md:px-6"><Link className="text-sm font-semibold text-blue-700 underline dark:text-blue-300" to={projectHref(`/designs/${id}/review`)}>Review saved versions</Link></div>;
  if ('profile' in detail.data.source) return <><DesignProjectBar projectId={projectId} stepId={step} designId={id} />{review}
    <ModelEditor key={id} initial={{ document: detail.data.document, source: detail.data.source }} workspaceId={me.workspace.id} />
  </>;
- return <><DesignProjectBar projectId={projectId} stepId={step} designId={id} />{review}<DiagramEditor key={`${me.workspace.id}:${id}`} initial={{ document: detail.data.document, source: detail.data.source }} onExit={()=>navigate(projectId ? `/designs?project=${projectId}${step ? `&step=${step}` : ''}` : '/designs/diagrams')} onSaved={saved=>{
-   qc.setQueryData(['design',me.workspace.id,id], saved);
+ return <><DesignProjectBar projectId={projectId} stepId={step} designId={id} />{review}<DiagramEditor key={`${me.workspace.id}:${id}`} initial={{ document: detail.data.document, source: detail.data.source }} onExit={()=>navigate(projectHref(projectId ? `/designs?project=${projectId}${step ? `&step=${step}` : ''}` : '/designs/diagrams'))} onSaved={saved=>{
+   qc.setQueryData(detailKey, saved);
    void qc.invalidateQueries({queryKey:['designs',me.workspace.id]});
    void qc.invalidateQueries({queryKey:['design-revisions',me.workspace.id,id]});
    if (projectId) {

@@ -16,27 +16,34 @@ import { WorkspaceWalkthrough, useWalkthrough } from '../components/journey/Work
 import { ProjectContextBar } from '../components/journey/ProjectContextBar';
 import { StudioJourneyPlan, StudioTask } from '../components/journey/StudioTask';
 
+import { useActiveProject, useProjectHref } from '../personal-workspace/context';
 import { ConceptBoard } from '../design-studio/ConceptBoard';
 const InspectStl = lazy(() => import('../design-studio/InspectStl').then(module => ({ default:module.InspectStl })));
 
 export function DesignStudioHomePage() {
   const me = useSession();
+  const project = useActiveProject();
   return me.demo ? (
     <div className="p-6">
       Design Studio is not available in the temporary demo.
     </div>
   ) : (
-    <DesignStudioHome key={`${me.user.id}:${me.workspace.id}`} />
+    <DesignStudioHome key={`${me.user.id}:${me.workspace.id}:${project?.id ?? 'legacy'}`} />
   );
 }
 
 function DesignStudioHome() {
   const guide = useWalkthrough();
+  const active = useActiveProject();
+  const projectHref = useProjectHref();
   const me = useSession();
   const [selected, select] = useProjectParam(me.workspace.id);
   const [params, setParams] = useSearchParams();
   const projects = useQuery({ queryKey: ['projects'], queryFn: () => get<Project[]>('/projects') });
-  const projectId = projects.data?.find(project => project.id === selected)?.id ?? projects.data?.[0]?.id ?? null;
+  const requestedProject = active?.id ?? params.get('project');
+  const unavailableProject = !active && !!requestedProject && projects.isSuccess && !projects.data.some(project => project.id === requestedProject);
+  const projectId = unavailableProject ? null
+    : active?.id ?? projects.data?.find(project => project.id === selected)?.id ?? projects.data?.[0]?.id ?? null;
   const journey = useProjectJourney(projectId);
   const activities = journey.data?.stages.flatMap(stage => stage.activities) ?? [];
   const requestedStep = params.get('step');
@@ -72,7 +79,7 @@ function DesignStudioHome() {
         qc.invalidateQueries({ queryKey: journeyKeys.project(variables.projectId) })
       ]);
       setTitle('');
-      const target = designUrl(variables.kind, result.document.id, variables.projectId, variables.activityId);
+      const target = projectHref(designUrl(variables.kind, result.document.id, variables.projectId, variables.activityId));
       createdPath.current = target.split('?')[0];
       navigate(target);
     }
@@ -94,19 +101,20 @@ function DesignStudioHome() {
     <div className="min-h-full bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
       <header className="border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-5 sm:px-8">
-          <h1 className="text-2xl font-semibold tracking-tight">Design Studio</h1>
-          {projectId && <ProjectContextBar />}
+          <h1 className="text-2xl font-semibold tracking-tight">{active ? 'Design' : 'Design Studio'}</h1>
+          {projectId && !active && <ProjectContextBar />}
         </div>
       </header>
       <div className="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-8">
-        <WorkspaceWalkthrough guide={guide} surface="design" projectId={projectId ?? undefined} />
-        {projects.isLoading && <Spinner label="Loading projects" />}
-        {projects.isError && <Button variant="secondary" onClick={() => void projects.refetch()}>Retry loading projects</Button>}
-        {projects.isSuccess && !projectId && <p className="text-sm">Start a project in <Link to="/?create=1" className="underline">Journey</Link> to save its designs here.</p>}
+        {!active && <WorkspaceWalkthrough guide={guide} surface="design" projectId={projectId ?? undefined} />}
+        {!active && projects.isLoading && <Spinner label="Loading projects" />}
+        {!active && projects.isError && <Button variant="secondary" onClick={() => void projects.refetch()}>Retry loading projects</Button>}
+        {unavailableProject && <p role="alert" className="text-sm">This project is unavailable in your workspace.</p>}
+        {projects.isSuccess && !unavailableProject && !projectId && <p className="text-sm">Start a project in <Link to="/?create=1" className="underline">Journey</Link> to save its designs here.</p>}
         {projectId && params.get('start') === '1' && designTask && <section className="space-y-2 rounded-xl bg-blue-50 p-4 text-sm text-blue-950 dark:bg-blue-950/60 dark:text-blue-100">
           <h2 className="font-semibold">Start with your design</h2>
           <p>We recommend making a first design and adding any materials you already know you’ll use. You can also start with the first step in Journey.</p>
-          <Link className="font-semibold underline" to={`/?project=${projectId}`}>Start with Journey</Link>
+          <Link className="font-semibold underline" to={projectHref(`/?project=${projectId}`)}>Start with Journey</Link>
         </section>}
         {projectId && <div className="flex flex-wrap items-center justify-between gap-2">
           <nav className="flex max-w-full flex-wrap gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-900" aria-label="Studio views">
@@ -132,7 +140,7 @@ function DesignStudioHome() {
               {activities.length > 0 && <label className="block max-w-md text-sm">Link new work to
                 <Select className="mt-1" value={step?.id ?? ''} onChange={event => setParams(current => {
                   const next = new URLSearchParams(current);
-                  next.set('project', projectId);
+                  if (!active) next.set('project', projectId);
                   next.set('step', event.target.value);
                   return next;
                 }, { replace: true })}>
@@ -141,8 +149,8 @@ function DesignStudioHome() {
                 </Select>
               </label>}
               {step && <div className="flex flex-wrap gap-3 text-sm font-semibold text-blue-700 dark:text-blue-300">
-                <Link className="underline" to={`/?project=${projectId}&step=${step.id}`}>Back to Journey step</Link>
-                <Link className="underline" to={`/assistant?project=${projectId}&step=${step.id}`}>Get help with this design</Link>
+                <Link className="underline" to={projectHref(`/?project=${projectId}&step=${step.id}`)}>Back to Journey step</Link>
+                <Link className="underline" to={projectHref(`/assistant?project=${projectId}&step=${step.id}`)}>Get help with this design</Link>
               </div>}
               {!canLink && <p className="text-sm">Only the person assigned to this step can attach work. Choose Project only to save a design without adding it to this step.</p>}
               <form className="space-y-3" onSubmit={event => {
@@ -190,7 +198,7 @@ function DesignStudioHome() {
         </section>}
         {projectId && journey.data && <StudioJourneyPlan projectId={projectId} stages={journey.data.stages} />}
         <div className="flex flex-wrap gap-4 text-sm">
-          {sketches.isSuccess && <Link to={projectId && step ? `/designs/sketches?project=${projectId}&step=${step.id}` : '/designs/sketches'} className="font-medium text-blue-700 hover:underline dark:text-blue-300">XY sketches</Link>}
+          {sketches.isSuccess && <Link to={projectHref(projectId && step ? `/designs/sketches?project=${projectId}&step=${step.id}` : '/designs/sketches')} className="font-medium text-blue-700 hover:underline dark:text-blue-300">XY sketches</Link>}
           <Link to="/designs/diagrams" className="font-medium text-blue-700 hover:underline dark:text-blue-300">Workspace diagrams</Link>
         </div>
       </div>
@@ -199,6 +207,7 @@ function DesignStudioHome() {
 }
 
 function DesignListItem({ item, projectId, returnStep }: { item: ProjectDesign; projectId: string; returnStep?: string }) {
+  const projectHref = useProjectHref();
   const kind = item.kind === 'model' ? '3D model' : item.kind === 'sketch' ? 'Sketch' : 'Diagram';
   const Icon = item.kind === 'model' ? Box : item.kind === 'sketch' ? PencilRuler : Network;
   return <article className="min-w-0 overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-700">
@@ -207,8 +216,8 @@ function DesignListItem({ item, projectId, returnStep }: { item: ProjectDesign; 
     </div>
     <div className="space-y-1 p-3">
       <p className="text-xs text-zinc-600 dark:text-zinc-300">{kind} · Version {item.revision}{returnStep ? ' · Linked to this step' : ''}</p>
-      <Link className="block break-words font-semibold text-blue-700 underline dark:text-blue-300" to={designUrl(item.kind, item.id, projectId, returnStep ?? item.activityId ?? undefined)}>{item.label}</Link>
-      {item.kind !== 'sketch' && <Link className="inline-block text-sm text-blue-700 underline dark:text-blue-300" to={`/designs/${item.id}/review?version=${item.revision}`}>Review version</Link>}
+      <Link className="block break-words font-semibold text-blue-700 underline dark:text-blue-300" to={projectHref(designUrl(item.kind, item.id, projectId, returnStep ?? item.activityId ?? undefined))}>{item.label}</Link>
+      {item.kind !== 'sketch' && <Link className="inline-block text-sm text-blue-700 underline dark:text-blue-300" to={projectHref(`/designs/${item.id}/review?version=${item.revision}`)}>Review version</Link>}
     </div>
   </article>;
 }

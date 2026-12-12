@@ -84,7 +84,13 @@ designsRouter.post('/',route(async(req,res)=>{
   return detail(trx,a,await getDocument(trx,a,id));
  });res.status(201).json(result);
 }));
-designsRouter.get('/:id',route(async(req,res)=>{const a=auth(req),id=parse(uuid,param(req,'id'));res.set('Cache-Control','no-store').json(await detail(db,a,await getDocument(db,a,id)));}));
+designsRouter.get('/:id', route(async (req, res) => {
+  const actor = auth(req);
+  const { projectId } = parse(z.object({ projectId: uuid.optional() }), req.query);
+  const row = await getDocument(db, actor, parse(uuid, param(req, 'id')));
+  if (projectId && projectId !== row.project_id) throw notFound('Design');
+  res.set('Cache-Control', 'no-store').json(await detail(db, actor, row));
+}));
 designsRouter.get('/:id/revisions',route(async(req,res)=>{
  const a=auth(req),id=parse(uuid,param(req,'id'));await getDocument(db,a,id);
  const r=await sql<{revision:number;summary:string;author_name:string|null;created_at:Date}>`SELECT r.revision,r.summary,u.name AS author_name,r.created_at FROM design_revisions r LEFT JOIN users u ON u.id=r.author_id WHERE r.document_id=${id}::uuid ORDER BY r.revision DESC LIMIT 200`.execute(db);

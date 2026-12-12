@@ -28,6 +28,7 @@ import { journeysRouter } from './routes/journeys.js';
 import { journeyRecordsRouter } from './routes/journey-records.js';
 import { journeyAdaptationsRouter } from './routes/journey-adaptations.js';
 import { projectsRouter } from './routes/projects.js';
+import { personalProjectsRouter } from './routes/personal-projects.js';
 import { teamworkGraphRouter } from './routes/teamwork-graph.js';
 import { graphIntelligenceRouter } from './routes/graph-intelligence.js';
 import { voiceRouter } from './routes/voice.js';
@@ -165,6 +166,7 @@ export function createApp() {
   api.use('/products', requireAuth, collaborationRouter);
   api.use('/products', requireAuth, journeyRouter);
   api.use('/notifications', requireAuth, notificationsRouter);
+  api.use('/projects/personal', requireAuth, personalProjectsRouter);
   api.use('/projects', requireAuth, projectsRouter);
   api.use('/journeys', requireAuth, journeysRouter, journeyRecordsRouter, journeyAdaptationsRouter);
   api.use('/teamwork-graph', requireAuth, graphIntelligenceRouter, teamworkGraphRouter);

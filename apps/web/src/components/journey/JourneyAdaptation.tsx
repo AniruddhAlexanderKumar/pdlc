@@ -1,3 +1,4 @@
+import { useProjectHref } from '../../personal-workspace/context';
 import { useState, type FormEvent } from 'react';
 import { useLocation, Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -222,6 +223,7 @@ function AdaptationPanel({ projectId, adaptive, initialNote, activityId, recordI
 }
 
 function ProposalDetails({ projectId, proposal, children }: { projectId: string; proposal: Proposal; children?: React.ReactNode }) {
+  const projectHref = useProjectHref();
   const status = proposal.status === 'approved' ? `Version ${proposal.appliedVersion}` : proposal.status === 'rejected' ? 'Dismissed' : 'Awaiting approval';
   return <article className="space-y-3 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
     <header>
@@ -244,7 +246,7 @@ function ProposalDetails({ projectId, proposal, children }: { projectId: string;
       <summary className="cursor-pointer font-medium">Affected steps ({proposal.affectedActivities.length})</summary>
       <ul className="mt-2 list-inside list-disc space-y-1">
         {proposal.affectedActivities.map(activity => <li key={activity.id}>
-          <Link className="text-blue-700 underline dark:text-blue-300" to={`/?project=${projectId}&step=${activity.id}`}>{activity.title}</Link>
+          <Link className="text-blue-700 underline dark:text-blue-300" to={projectHref(`/?project=${projectId}&step=${activity.id}`)}>{activity.title}</Link>
           {activity.requiresReview && ' · review earlier work'}
         </li>)}
       </ul>
@@ -260,7 +262,7 @@ function ProposalDetails({ projectId, proposal, children }: { projectId: string;
     <div>
       <p className="font-medium">{proposal.addedActivityId ? 'Added step' : 'Suggested follow-up'}</p>
       {proposal.addedActivityId ? <Link className="text-blue-700 underline dark:text-blue-300"
-        to={`/?project=${projectId}&step=${proposal.addedActivityId}`}>{proposal.suggestedActivity.title}</Link>
+        to={projectHref(`/?project=${projectId}&step=${proposal.addedActivityId}`)}>{proposal.suggestedActivity.title}</Link>
         : <p>{proposal.suggestedActivity.title}</p>}
       <p className="text-zinc-600 dark:text-zinc-300">{proposal.suggestedActivity.description}</p>
     </div>
