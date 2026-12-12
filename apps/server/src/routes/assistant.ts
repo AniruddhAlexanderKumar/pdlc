@@ -125,6 +125,9 @@ assistantRouter.get(
           c.project_id = ${q.projectId ?? null}::uuid AND NOT EXISTS (
             SELECT 1 FROM assistant_runs historical
             WHERE historical.conversation_id = c.id AND historical.project_id IS DISTINCT FROM c.project_id
+          ) AND NOT EXISTS (
+            SELECT 1 FROM assistant_messages historical
+            WHERE historical.conversation_id = c.id AND historical.run_id IS NULL
           )
         ))
         AND (c.title ILIKE ${query} OR EXISTS (
@@ -168,8 +171,11 @@ assistantRouter.get(
     const { projectId } = parse(z.object({ projectId: uuid.optional() }), req.query);
     if (projectId) {
       if (c.project_id !== projectId) throw notFound('Conversation');
-      const incompatible = await sql<{ id: string }>`SELECT id FROM assistant_runs
-        WHERE conversation_id = ${c.id}::uuid AND project_id IS DISTINCT FROM ${projectId}::uuid LIMIT 1`.execute(db);
+      const incompatible = await sql<{ id: string }>`
+        SELECT id FROM assistant_runs WHERE conversation_id = ${c.id}::uuid AND project_id IS DISTINCT FROM ${projectId}::uuid
+        UNION ALL
+        SELECT id FROM assistant_messages WHERE conversation_id = ${c.id}::uuid AND run_id IS NULL
+        LIMIT 1`.execute(db);
       if (incompatible.rows.length) throw notFound('Conversation');
     }
     const rows = await sql<Msg>`

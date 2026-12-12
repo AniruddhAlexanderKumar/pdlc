@@ -85,6 +85,16 @@ try {
   }
   assert.equal(calls, 4);
 
+  const createdChat = await api('/assistant/conversations', { projectId: personalized.id });
+  assert.equal(createdChat.status, 201);
+  const chat = await createdChat.json();
+  await db.query("UPDATE assistant_conversations SET title = 'Unverified legacy title' WHERE id = $1", [chat.id]);
+  await db.query("INSERT INTO assistant_messages (conversation_id, role, content) VALUES ($1, 'user', 'Legacy message without project evidence')", [chat.id]);
+  assert.deepEqual(await (await api(`/assistant/conversations?projectId=${personalized.id}`)).json(), []);
+  assert.equal((await api(`/assistant/conversations/${chat.id}?projectId=${personalized.id}`)).status, 404);
+  const legacyChat = await (await api(`/assistant/conversations/${chat.id}`)).json();
+  assert(legacyChat.messages.some(message => message.content === 'Legacy message without project evidence'));
+
   // Reject the last linked row after the project and Journey have already been built.
   await db.query(`
     CREATE FUNCTION phase1_smoke_reject_product() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -122,7 +132,7 @@ try {
   assert.deepEqual(results.map(response => response.status).sort(), [201, 409]);
   const rows = await db.query('SELECT id FROM projects WHERE initialization_key = $1', [race.requestId]);
   assert.equal(rows.rowCount, 1);
-  console.log('PASS controlled provider personalization, invalid output, provider outage, timeout, transaction rollback, retry and conflicting concurrent requests');
+  console.log('PASS controlled provider personalization, invalid output, provider outage, timeout, scoped legacy chat isolation, transaction rollback, retry and conflicting concurrent requests');
 } finally {
   if (installedFault) await db.query('DROP TRIGGER phase1_smoke_reject_product ON products; DROP FUNCTION phase1_smoke_reject_product()');
   child.kill();
