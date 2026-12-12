@@ -37,6 +37,9 @@ export const adaptiveProfileSchema = z.object({
   audience: shortAnswer,
   stage: z.enum(ADAPTIVE_LIFECYCLE).optional(),
   resources: shortAnswer,
+  schedule: z.string().trim().min(1).max(120).optional(),
+  provenance: z.record(z.enum(['category','stage','audience','resources','budget','objective','schedule','teamSize','experience']),
+    z.enum(['explicit','inferred','confirmed','unknown'])).optional(),
   budget: z.string().trim().min(1).max(120).optional(),
   objective: shortAnswer,
   statedRequirements: z.array(z.string().trim().min(1).max(300)).max(8).optional(),
@@ -130,10 +133,10 @@ export interface AdaptiveJourneyProposal {
 
 const categorySignals: ReadonlyArray<[Exclude<AdaptiveCategory, 'hybrid'>, RegExp]> = [
   ['electronics', /\b(iot|microcontroller|arduino|raspberry pi|pcb|smart sensor|embedded|electronics|battery-powered)\b/i],
-  ['software', /\b(apps?|software|websites?|web\s?app|platform|saas|dashboard|digital tool|video game|online service)\b/i],
+  ['software', /\b(apps?|applications?|software|websites?|web\s?app|platform|saas|dashboard|digital tool|video game|online service)\b/i],
   ['mechanical', /\b(mechanical|mechanism|gearbox|hinges?|robotics|fixture|machine|assembly|actuator)\b/i],
   ['research', /\b(research|science fair|thesis|experiment|lesson plan|classroom kit|curriculum)\b/i],
-  ['physical', /\b(bottles?|furniture|chairs?|desks?|consumer product|wearables?|packaging|toys?|backpacks?|lamps?|reading lights?|holders?|physical product|containers?|pens?)\b/i]
+  ['physical', /\b(clothing|apparel|bottles?|furniture|chairs?|desks?|consumer product|wearables?|packaging|toys?|backpacks?|lamps?|reading lights?|holders?|physical product|containers?|pens?)\b/i]
 ];
 
 export function inferAdaptiveCategory(idea: string): AdaptiveCategory | undefined {
@@ -150,15 +153,25 @@ export function interpretAdaptiveProfile(input: AdaptiveProfile): AdaptiveProfil
   const teamSize = Number(idea.match(/\b(?:team|group) of (\d{1,3})\b/i)?.[1]);
   const experience = /\b(?:first (?:project|time)|non.technical|complete beginner|no (?:coding|technical) experience)\b/i.test(idea)
     ? 'Beginner' : undefined;
+  const schedule = idea.match(/\b(?:within|in) (?:\d{1,3}|one|two|three|four|six) (?:days?|weeks?|months?)\b|\bby (?:\d{4}-\d\d-\d\d|(?:\d{1,2} )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?: \d{1,4})?)\b/i)?.[0];
+  const supplier = idea.match(/\b(?:already have|have secured) (?:a |an )?(?:clothing |fabric |garment )?supplier\b/i)?.[0];
   const stage = /\b(?:already launched|already in use|already selling)\b/i.test(idea) ? 'improve'
     : /\b(?:already (?:built|have|made) (?:a |an |the )?(?:working |early )?(?:prototype|demo)|currently testing)\b/i.test(idea) ? 'test'
-    : undefined;
-  return {
+    : /\b(?:already built (?:the |a )?(?:first version|website|app)|existing (?:functional |working )?(?:software|app|website)|have (?:a |an )?(?:working|functional) (?:version|app|prototype)|have built (?:a |the )?first version)\b/i.test(idea) ? 'test'
+    : /\b(?:have designed|already designed)\b/i.test(idea) ? 'prototype'
+    : supplier ? 'design' : undefined;
+  const result: AdaptiveProfile = {
     ...input,
+    schedule: input.schedule ?? schedule,
+    resources: input.resources ?? supplier,
     audience: input.audience ?? audience,
-    budget: input.budget ?? budget,
+    budget: input.budget ?? budget ?? idea.match(/\b(?:limited|tight|zero|no) budget\b/i)?.[0],
     teamSize: input.teamSize ?? (teamSize >= 1 && teamSize <= 500 ? teamSize : undefined),
     stage: input.stage ?? stage,
     experience: input.experience ?? experience
   };
+  const fields = ['category','stage','audience','resources','budget','objective','schedule','teamSize','experience'] as const;
+  result.provenance = Object.fromEntries(fields.map(key => [key, input[key] !== undefined ? 'explicit'
+    : key === 'category' || result[key] !== undefined ? 'inferred' : 'unknown'])) as AdaptiveProfile['provenance'];
+  return result;
 }

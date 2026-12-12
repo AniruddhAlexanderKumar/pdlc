@@ -254,6 +254,8 @@ const appliedTopics = {
 function classify(input: AdaptiveProfile) {
   const text = [input.idea, input.audience, input.objective].filter(Boolean).join(' ');
   const signals = {
+    learning: /\b(education(al)?|learning|tutoring|lessons?)\b/i.test(text) && /\b(applications?|apps?|software|websites?|platforms?)\b/i.test(text),
+    packaging: /\b(packaging|reusable cartons?|shipping boxes)\b/i.test(text),
     marketplace: /\b(marketplace|staffing|two.sided|match.*(?:hirers|workers|buyers|sellers))\b/i.test(text),
     clothing: /\b(clothing|fashion|garment|apparel|textiles?)\b/i.test(text),
     nonprofit: /\b(nonprofit|non.profit|charity|community programme|education(al)? program)\b/i.test(text),
@@ -310,6 +312,17 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
   if (category === 'hybrid' && !complex) Object.assign(topics, appliedTopics.service);
   if (domain) Object.assign(topics, appliedTopics[domain]);
   if (fit.nonprofit) Object.assign(topics, { prototype: appliedTopics.service.prototype });
+  if (fit.learning && !domain && !research) Object.assign(topics, {
+    discover: ['Learning goal', 'Identify one task learners find difficult', 'note', 'Name the learners, the task and the point where they get stuck. Separate observations from guesses.', 'A concrete difficulty gives you a way to judge whether the lesson helps.'],
+    validate: ['Learner observations', 'Observe a learner trying the task', 'research', 'With consent, record where help was needed without collecting identifying details.', 'Observed difficulties help you choose what to teach first.'],
+    test: ['Accessible lesson', 'Try the lesson with keyboard navigation and error recovery', 'test', 'Record where focus moves, what happens after an error and whether progress is saved.', 'Learners need to recover from mistakes without losing work.']
+  } satisfies Partial<Record<AdaptiveLifecycle, Topic>>);
+  if (fit.packaging && !domain) Object.assign(topics, {
+    discover: ['Use conditions', 'Describe what the package must protect', 'note', 'Record the contents, handling conditions and intended reuse. Mark unknown conditions for follow-up.', 'A material that works in storage may fail during delivery.'],
+    plan: ['Packaging requirements', 'Define acceptable protection and reuse', 'requirement', 'Record a measurable acceptance condition for each handling risk and the limits of any environmental claim.', 'These limits let you compare samples fairly.'],
+    test: ['Protection checks', 'Compare the sample with its intended use', 'test', 'Record actual conditions, damage and how the sample compares with each acceptance condition.', 'A material claim alone cannot demonstrate protection.']
+  } satisfies Partial<Record<AdaptiveLifecycle, Topic>>);
+  if (pastPrototype && category === 'software') topics.plan = ['Release gaps', 'Identify unresolved needs in the current version', 'requirement', 'Compare the existing flow with user feedback. Write one check for each release blocker.', 'The current version gives you a starting point for deciding what still needs attention.'];
   if (fit.noBuild && !fit.computation) {
     Object.assign(topics, {
       validate: ['Existing evidence', 'Collect public background and open questions', 'research', 'Summarise public references and questions to take to a qualified professional.', 'A review starts with a clear account of what you know and what is uncertain.'],
@@ -354,6 +367,16 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
   }
   const plan = phase('plan', start);
   const planning = [plan];
+  if (input.schedule) planning.push(activity('schedule-scope', [
+    'Time available', 'Choose what fits the stated schedule', 'decision',
+    `For “${input.schedule}”, list essential work, review time and what can wait. Record any conflict.`,
+    'Reducing scope protects time for checks that cannot be skipped.'
+  ], start, { criteria: 'Record the time constraint, the scope you chose and what will wait.' }));
+  if (fit.packaging && !fit.regulated) planning.push(activity('material-options', [
+    'Material options', 'Compare materials and sourcing limits', 'research',
+    'Record supplier sources, sample availability and evidence for reuse or disposal claims. Flag missing information.',
+    'Availability and documented properties narrow the options worth sampling.'
+  ], [], { criteria: 'Save material alternatives with sources and unresolved limitations.' }));
   if (resourced) {
     planning.push(activity('plan-budget', budgetTopic, start));
     if (costConstrained) planning.push(activity('plan-tradeoff', tradeoffs, ['plan-work', 'plan-budget']));
@@ -373,6 +396,8 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
   group('plan', topics.plan[0], ...planning);
   let prior = [
     ...(costConstrained ? ['plan-tradeoff'] : resourced ? ['plan-work', 'plan-budget'] : ['plan-work']),
+    ...(input.schedule ? ['schedule-scope'] : []),
+    ...(fit.packaging && !fit.regulated ? ['material-options'] : []),
     ...(guided ? ['plan-practice'] : []),
     ...(team ? [teamSize >= 5 ? 'plan-handoffs' : 'plan-ownership'] : []),
     ...(domain === 'nonprofit' ? ['plan-partner'] : [])
@@ -384,7 +409,8 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
     return adaptivePlanSchema.parse({ name: localName(profile.idea), profile, stages });
   }
 
-  const studioRequired = options.requireStudio && !fit.regulated;
+  const studioRequired = options.requireStudio && !fit.regulated && !research
+    && !(pastPrototype && category === 'software') && !(fit.service && !fit.marketplace && category === 'hybrid');
   function studioDesign(step: AdaptiveActivity) {
     step.completionPolicy.studioRequired = true;
     step.completionPolicy.instructions = [
@@ -434,7 +460,23 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
   if (checks.length && !fit.regulated) group('extra-checks', 'Extra checks for this project', ...checks.map(focus =>
     activity(`focus-${focus}`, followUpTopics[focus], prior, { optional: true })));
   group('test', topics.test[0], phase('test', prior));
-  const delivery = phase('deliver', ['test-work']);
+  let deliveryGate = 'test-work';
+  if (fit.learning && !fit.regulated && !domain && !research) {
+    group('pilot', 'Learning pilot', activity('pilot-results', [
+      'Learning pilot', 'Check whether learners can complete the task', 'test',
+      'Invite a small consenting group to try the lesson. Compare attempts before and after, noting where help was needed.',
+      'A working interface alone cannot show whether the lesson helped.'
+    ], ['test-work'], { criteria: 'Record anonymised observations, limitations and one improvement based on the pilot.' }));
+    deliveryGate = 'pilot-results';
+  } else if (fit.packaging && !fit.regulated && !domain) {
+    group('sourcing', 'Pilot feasibility', activity('sourcing-decision', [
+      'Pilot feasibility', 'Decide whether to order a pilot batch', 'decision',
+      'Compare sample results, supplier limits and applicable compliance questions. Refer unresolved claims to a qualified reviewer.',
+      'A successful sample may still be hard to source consistently.'
+    ], ['test-work', 'material-options']));
+    deliveryGate = 'sourcing-decision';
+  }
+  const delivery = phase('deliver', [deliveryGate]);
   const finalSteps = [delivery];
   const needsReview = options.requireReleaseReview || fit.regulated;
   if (needsReview) finalSteps.push(activity('deliver-review', reviewTopic, ['deliver-work'], {
