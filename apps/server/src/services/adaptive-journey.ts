@@ -104,6 +104,7 @@ export async function draftAdaptiveJourney(
         }))
       }) }
     ]);
+    if (result.length > 32_768) throw new Error('Oversized Journey response');
     const json = result.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1');
     const suggestion = guidanceSchema.parse(JSON.parse(json));
     const descriptions = new Map(suggestion.stageDescriptions.map(item => [item.key, item.description]));
@@ -130,7 +131,10 @@ export async function draftAdaptiveJourney(
         name: suggestion.name ?? plan.name,
         profile: {
           ...withFocus.profile,
-          ...(suggestion.objective && !withFocus.profile.objective ? { objective: suggestion.objective } : {}),
+          ...(suggestion.objective && !withFocus.profile.objective ? {
+            objective: suggestion.objective,
+            provenance: { ...withFocus.profile.provenance!, objective: 'inferred' }
+          } : {}),
           ...(statedRequirements.length ? { statedRequirements } : {}),
           ...(suggestion.assumptions.length ? { assumptions: suggestion.assumptions } : {})
         },

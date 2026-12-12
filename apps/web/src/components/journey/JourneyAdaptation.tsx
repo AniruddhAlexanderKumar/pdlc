@@ -232,6 +232,7 @@ function ProposalDetails({ projectId, proposal, children }: { projectId: string;
     </header>
     <p className="whitespace-pre-wrap break-words">{proposal.description}</p>
     <p>{proposal.explanation}</p>
+    {proposal.status !== 'rejected' && <p>Adding this step increases the work in the plan, so the percentage may fall. Completed steps and their evidence stay in your history. On adaptive plans, unfinished affected steps wait for the follow-up.</p>}
     {proposal.budgetChange && <dl className="space-y-1">
       <div><dt className="inline font-semibold">Previous build budget </dt><dd className="inline">{proposal.budgetChange.previous ?? 'Not set'}</dd></div>
       <div><dt className="inline font-semibold">{proposal.status === 'approved' ? 'Approved' : 'Proposed'} build budget </dt><dd className="inline">{proposal.budgetChange.proposed}</dd></div>

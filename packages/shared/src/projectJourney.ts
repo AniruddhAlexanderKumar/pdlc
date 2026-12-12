@@ -440,6 +440,7 @@ export function deriveJourneyView(input: {
   stages: JourneyStageInput[];
   activities: JourneyActivity[];
   issues: JourneyIssue[];
+  viewer?: { userId: string; workspaceMode: string; role: string };
   openRequirements?: JourneyReadiness['blockers'];
 }): ProjectJourneyView {
   const template = journeyTemplate(input.journey.template);
@@ -495,18 +496,30 @@ export function deriveJourneyView(input: {
   });
 
   let nextAction: JourneyNextAction | null = null;
+  const viewer = input.viewer;
+  const eligible = (activity: JourneyActivity) => {
+    if (isJourneyActivityComplete(activity) || activity.skipped || activity.status === 'blocked'
+      || activity.state === 'locked' || activity.waitingOn.length) return false;
+    if (!viewer || !input.journey.adaptiveProfile) return true;
+    if (activity.reviewState === 'pending') return viewer.role !== 'member';
+    return viewer.workspaceMode !== 'team' || activity.assigneeId === viewer.userId;
+  };
+  const requiredAvailable = input.journey.adaptiveProfile && input.activities.some(a => eligible(a) && !a.completionPolicy?.optional);
   for (const stage of stages) {
     const available = stage.activities.filter((activity) =>
-      !isJourneyActivityComplete(activity) && !activity.skipped && activity.status !== 'blocked' && !activity.waitingOn.length
+      eligible(activity) && !(requiredAvailable && activity.completionPolicy?.optional)
     );
     if (input.journey.adaptiveProfile) available.sort(compareJourneyActions);
     const activity = available[0];
     if (activity) {
       const action = activity.reviewState === 'pending' ? 'review'
         : activity.state === 'needs_revision' || activity.reviewState === 'changes_requested' ? 'revise' : 'work';
+      const dependent = input.activities.find(a => !a.skipped && !isJourneyActivityComplete(a)
+        && a.waitingOn.some(d => d.id === activity.id && d.required !== false));
       const reason = action === 'review' ? 'The work is ready for a workspace owner or admin to review.'
         : action === 'revise' ? activity.reviewNote || activity.missingEvidence?.[0] || 'Update this work to address the requested changes.'
-        : activity.missingEvidence?.[0] ?? 'This step is available and advances your current work.';
+        : [activity.completionPolicy?.why, activity.missingEvidence?.[0],
+            dependent && `“${dependent.title}” needs this step.`].filter(Boolean).join(' ') || activity.description;
       nextAction = { activityId: activity.id, stageId: stage.id, stageName: stage.name, title: activity.title, kind: activity.kind, action, reason };
     }
     if (nextAction) break;

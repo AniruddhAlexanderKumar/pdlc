@@ -39,7 +39,10 @@ function PersonalJourney() {
         <div className="mt-2 space-y-3">
           <p className="whitespace-pre-wrap break-words">{project.originalIdea}</p>
           {project.source && <p><strong>How it was prepared</strong> · {project.source === 'ai' ? 'AI-personalized guidance' : 'Built-in planning guidance'}</p>}
-          {profile?.objective && <p><strong>Development objective</strong> · {profile.objective}</p>}
+          {profile?.objective && <p><strong>{profile.provenance?.objective === 'inferred' ? 'Suggested starting goal' : 'Development objective'}</strong> · {profile.objective}</p>}
+          {profile?.provenance && <ul>{(['audience', 'stage', 'schedule', 'budget', 'resources'] as const).map(key =>
+            profile[key] && <li key={key} className="break-words"><strong className="capitalize">{key}</strong> · {profile[key]} ({profile.provenance?.[key] === 'inferred' ? 'suggested from your idea' : profile.provenance?.[key]})</li>
+          )}</ul>}
           {Boolean(profile?.statedRequirements?.length) && <div><p className="font-semibold">Requirements you stated</p>
             <ul className="list-disc pl-5">{profile!.statedRequirements!.map((requirement, index) => <li key={index}>{requirement}</li>)}</ul>
           </div>}
@@ -249,6 +252,10 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
   const reviewNext = nextAction?.action === 'review';
   const team = me.workspace.mode === 'team';
   const canReview = (!adaptive && !team) || me.workspace.role !== 'member';
+  const alternatives = activities.filter(a => adaptive && a.id !== next?.id && !a.skipped
+    && ['available', 'in_progress', 'needs_revision'].includes(a.state ?? '') && !a.waitingOn.length
+    && (!team || a.assigneeId === me.user.id));
+  const waiting = activities.find(a => a.reviewState === 'pending' && !a.skipped);
   const complete = summary.percent === 100 && !current;
   return <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-8 sm:py-7">
     <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_13rem]">
@@ -260,7 +267,7 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
                 <p className="text-sm font-semibold text-blue-700 dark:text-blue-300">
                   {complete ? 'Status' : current ? `Next step · ${stageTitle(current)}` : 'Next step'}
                 </p>
-                <h2 className="mt-1 break-words text-xl font-semibold sm:text-2xl">{nextLabel?.title ?? (complete ? 'Journey complete' : current ? 'Finish the work in this stage' : 'Add work to your Journey')}</h2>
+                <h2 className="mt-1 break-words text-xl font-semibold sm:text-2xl">{nextLabel?.title ?? (complete ? 'Journey complete' : current ? adaptive && waiting ? `Waiting for review · ${waiting.title}` : adaptive && team ? 'Check assignments and blockers' : 'Finish the work in this stage' : 'Add work to your Journey')}</h2>
                 {nextLabel && <p className="mt-1 break-words text-sm text-zinc-600 dark:text-zinc-300">{nextAction?.reason || nextLabel.description}</p>}
               </div>
               {team && next && <p className="text-sm text-zinc-600 dark:text-zinc-300">
@@ -282,7 +289,11 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
             </div>
           </div>
           <div className="space-y-2 border-t border-zinc-200 px-5 py-3 text-sm dark:border-zinc-800 sm:px-6">
-            {designTask && !me.demo && <p>
+            {alternatives.length > 0 && <details>
+              <summary className="cursor-pointer font-semibold">Other work you can start ({alternatives.length})</summary>
+              {alternatives.map(a => <button type="button" key={a.id} className="block py-1 text-left text-blue-700 underline dark:text-blue-300" onClick={() => goTo(a.id, true)}>{stepLabel(a).title}</button>)}
+            </details>}
+            {designTask && !designTask.waitingOn.length && designTask.status !== 'blocked' && (!team || designTask.assigneeId === me.user.id) && !me.demo && <p>
               <Link className="font-semibold text-blue-700 underline dark:text-blue-300"
                 to={projectHref(`/designs?project=${projectId}&step=${designTask.id}`)}>Open Design Studio</Link>
               {' · Recommended early. Required before prototyping or testing.'}
@@ -308,7 +319,7 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
                   <span className="text-zinc-600 dark:text-zinc-400"> · {blocker.reason}</span>
                 </li>)}
               </ul> : <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-                {summary.readiness?.state === 'ready' ? 'Your project has met the checks in its plan.' : 'Save the plans, test results and files asked for in your Journey to complete these checks.'}
+                {summary.readiness?.state === 'ready' ? 'Your project has met the checks in its plan. External certification and release decisions are separate.' : 'Save the plans, test results and files asked for in your Journey to complete these checks.'}
               </p>}
             </details>
           </div>
@@ -435,6 +446,9 @@ function PathStep({ projectId, activity, guidance, selected, recommended, locked
           <ChevronDown aria-hidden="true" className={cx('mt-0.5 size-4 shrink-0 text-zinc-500 motion-safe:transition-transform', selected && 'rotate-180')} />
         </span>
         <span className="mt-0.5 block text-xs text-zinc-600 dark:text-zinc-400">{label}{optional && !activity.skipped && ' · Optional'}</span>
+        {state === 'locked' && <span className="block text-xs">{activity.waitingOn.length
+          ? 'Finish first · ' + activity.waitingOn.map(item => item.title).join(', ')
+          : activity.blockedReason || (locked ? 'Finish the current stage first.' : 'Resolve the recorded block before continuing.')}</span>}
       </span>
     </button>
     {selected && <div id={`work-${activity.id}`} className="mx-3 mb-3 rounded-lg border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950">

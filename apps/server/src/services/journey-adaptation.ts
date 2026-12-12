@@ -295,6 +295,19 @@ async function readProjectBudget(executor: Db, projectId: string) {
   return rows[0]?.budget ?? null;
 }
 
+function contextualFollowUp(impact: Impact, description: string) {
+  const base = impact.suggestedActivity;
+  if (/\boffline\b|without (?:internet|connectivity)/i.test(description)) {
+    return { ...base, title: 'Define what works without a connection',
+      description: 'List actions available offline, what must be saved locally and what happens on reconnection. Identify screens and accessibility checks to revisit. Record a test for interrupted work and conflicting updates.' };
+  }
+  if (/\b(?:leaks?|tears?|breaks?|cracks?|damaged)\b/i.test(description)) {
+    return { ...base, title: 'Trace the reported failure to a requirement',
+      description: 'Compare the reported conditions with the acceptance criteria. Link the affected design revision and record what needs to be checked again before relying on the earlier result.' };
+  }
+  return base;
+}
+
 export async function proposeJourneyAdaptation(actor: Actor, projectId: string, input: AdaptationInput) {
   const project = await requireProject(actor.workspaceId, projectId);
   const explanation = await explainChange(input);
@@ -309,7 +322,8 @@ export async function proposeJourneyAdaptation(actor: Actor, projectId: string, 
     const impact = await findImpact(trx, actor.workspaceId, projectId, input.kind, activityId, recordId, Boolean(budgetChange));
     const suggestedActivity = input.followUpTitle
       ? { ...impact.suggestedActivity, title: input.followUpTitle, description: input.description }
-      : impact.suggestedActivity;
+      : ['feature', 'requirement', 'customer_feedback', 'test_failure'].includes(input.kind)
+        ? contextualFollowUp(impact, input.description) : impact.suggestedActivity;
     return saveProposal(trx, actor, projectId, input, { ...impact, suggestedActivity, ...explanation, activityId, recordId, requirementChange: null, budgetChange });
   });
 }
@@ -324,7 +338,8 @@ export async function proposeRequirementEdit(actor: Actor, projectId: string, re
     const input: AdaptationInput = { kind: 'requirement', description: edit.reason || `Update the requirement “${requirement.label}”.` };
     const impact = await findImpact(trx, actor.workspaceId, projectId, input.kind, requirement.activity_id, recordId);
     return saveProposal(trx, actor, projectId, input, {
-      ...impact, explanation: changeGuidance.requirement.explanation, source: 'rules',
+      ...impact, suggestedActivity: contextualFollowUp(impact, [edit.label, text, edit.reason].join(' ')),
+      explanation: changeGuidance.requirement.explanation, source: 'rules',
       activityId: requirement.activity_id, recordId, requirementChange
     });
   });
@@ -363,7 +378,7 @@ async function addSuggestedActivity(executor: Db, actor: Actor, projectId: strin
   const policy: AdaptiveCompletionPolicy = {
     evidence: 'note', optional: false, reviewRequired: false, readinessRequired: reviewCompleted || Boolean(proposal.snapshot.budgetChange), effortMinutes: 30,
     why: changeGuidance[proposal.kind].explanation,
-    instructions: ['Review the project change and the work it affects.', 'Record what still applies and what needs to change.'],
+    instructions: ['Compare the change with the affected work and any saved evidence.', 'Record what still applies, what needs to change and which checks to repeat.'],
     example: 'The original test still covers the size limit. Repeat the load test using the revised target.',
     criteria: 'Save written notes describing the checks you made, what changed, and any work that remains.'
   };
@@ -423,6 +438,9 @@ export async function resolveJourneyAdaptation(actor: Actor, projectId: string, 
         }
         await sql`UPDATE project_journeys
           SET adaptive_profile=jsonb_set(adaptive_profile, '{budget}', to_jsonb(${snapshot.budgetChange.proposed}::text))
+            || CASE WHEN adaptive_profile ? 'provenance'
+              THEN jsonb_build_object('provenance', (adaptive_profile->'provenance') || '{"budget":"confirmed"}'::jsonb)
+              ELSE '{}'::jsonb END
           WHERE project_id=${projectId}::uuid AND adaptive_profile IS NOT NULL`.execute(trx);
       }
       activityId = await addSuggestedActivity(trx, actor, projectId, proposal);

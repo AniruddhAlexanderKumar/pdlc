@@ -176,11 +176,13 @@ async function loadArtifacts(workspaceId: string, projectId: string, executor: D
  * source of truth for Journey progress, the AI Assistant's project context,
  * and every journey API response.
  */
-export async function buildJourneyView(workspaceId: string, projectId: string): Promise<ProjectJourneyView> {
-  return db.transaction().setIsolationLevel('repeatable read').execute((trx) => readJourneyView(workspaceId, projectId, trx));
+type JourneyViewer = Pick<import('../auth/session.js').AuthContext, 'userId' | 'workspaceMode' | 'role'>;
+
+export async function buildJourneyView(workspaceId: string, projectId: string, viewer?: JourneyViewer): Promise<ProjectJourneyView> {
+  return db.transaction().setIsolationLevel('repeatable read').execute((trx) => readJourneyView(workspaceId, projectId, trx, viewer));
 }
 
-export async function readJourneyView(workspaceId: string, projectId: string, executor: Db): Promise<ProjectJourneyView> {
+export async function readJourneyView(workspaceId: string, projectId: string, executor: Db, viewer?: JourneyViewer): Promise<ProjectJourneyView> {
   const project = await requireProject(workspaceId, projectId, executor);
   const journeyRow = await executor
     .selectFrom('project_journeys')
@@ -304,6 +306,7 @@ export async function readJourneyView(workspaceId: string, projectId: string, ex
   }));
 
   return deriveJourneyView({
+    viewer,
     journey: { id: journeyRow.id, projectId: project.id, name: journeyRow.name, template: journeyRow.template as JourneyTemplateId, adaptiveProfile },
     stages: stageRows.map((s) => ({ id: s.id, name: s.name, description: s.description, position: s.position })),
     activities,

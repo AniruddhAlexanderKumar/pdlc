@@ -63,7 +63,8 @@ export async function initializePersonalProject(actor: AuthContext, requestId: s
     ...draft.plan,
     profile: {
       ...draft.plan.profile,
-      objective: draft.plan.profile.objective ?? `Develop and test the first usable version of ${draft.plan.name}.`,
+      objective: draft.plan.profile.objective ?? draft.plan.stages[0]?.activities[0]?.description.slice(0, 240),
+      provenance: { ...draft.plan.profile.provenance!, objective: draft.plan.profile.provenance?.objective === 'explicit' ? 'explicit' : 'inferred' },
       statedRequirements: draft.plan.profile.statedRequirements?.length ? draft.plan.profile.statedRequirements
         : idea.split(/[.!?;\n]+(?=\s|$)/).map(text => text.trim())
           .filter(text => text.length <= 300 && /\b(?:must|needs?|should|requires?|under|within|tracks?|reminds?|at least|up to)\b/i.test(text)).slice(0, 8),
