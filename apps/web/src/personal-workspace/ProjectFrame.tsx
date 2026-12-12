@@ -61,7 +61,7 @@ export function PersonalSidebar({ onNavigate }: { onNavigate: () => void }) {
 
 export function ProjectFrame() {
   const { projectId = '' } = useParams();
-  const { workspace, demo } = useSession();
+  const { workspace, demo, user } = useSession();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const destination = pathname.split('/')[3];
@@ -69,7 +69,7 @@ export function ProjectFrame() {
   const cache = useQueryClient();
   const personal = workspace.mode === 'solo' && !demo;
   const query = useQuery({
-    queryKey: personalProjectKey(workspace.id, projectId),
+    queryKey: personalProjectKey(workspace.id, user.id, projectId),
     queryFn: () => get<PersonalProject>(`${personalProjectsPath}/${encodeURIComponent(projectId)}`),
     enabled: personal && /^[0-9a-f-]{36}$/i.test(projectId),
     retry: false
@@ -80,12 +80,12 @@ export function ProjectFrame() {
     const area = destination as ProjectResume['destination'];
     const remember = async (step: string | null) => {
       await put(`${personalProjectsPath}/${projectId}/resume`, { destination: area, stepId: step });
-      void cache.invalidateQueries({ queryKey: personalProjectsKey(workspace.id) });
+      void cache.invalidateQueries({ queryKey: personalProjectsKey(workspace.id, user.id) });
     };
     void remember(stepId).catch(error => {
       if (stepId && error?.status === 400) void remember(null).catch(() => {});
     });
-  }, [project?.id, project?.archivedAt, projectId, destination, stepId, workspace.id, cache]);
+  }, [project?.id, project?.archivedAt, projectId, destination, stepId, workspace.id, user.id, cache]);
 
   if (!personal) return <Navigate to="/" replace />;
   if (query.isLoading) return <Spinner label="Opening project" />;

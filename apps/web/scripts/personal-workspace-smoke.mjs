@@ -107,6 +107,20 @@ try {
   assert.equal(chats.length, 1);
   assert.equal(chats[0].project_id, first.id);
   assert.equal((await read(page, `/projects/personal/${first.id}`)).resume.destination, 'orbit');
+  await open(page, '/settings');
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await page.waitForURL(/\/login/);
+  await open(page, '/login');
+  await page.getByLabel('Work email').fill(identity.email);
+  await page.getByLabel('Password', { exact: true }).fill(identity.password);
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+  await page.waitForURL(url + '/workspace');
+  await page.getByRole('link', { name: `Continue ${first.name}`, exact: true }).click();
+  await page.waitForURL(url + `/projects/${first.id}/orbit`);
+  await messages.getByText(/Journey progress/).first().waitFor();
+  const resumed = await read(page, `/journeys/projects/${first.id}`);
+  assert.equal(resumed.journey.id, init.journey.id);
+  assert.equal(resumed.stages[0].activities[0].status, 'completed');
 
   await page.getByRole('navigation', { name: 'My workspace' }).getByRole('link', { name: 'Create new product', exact: true }).click();
   await idea.fill('Build a web app for students to share course reading lists.');
@@ -140,6 +154,32 @@ try {
   await freshBrowser.waitForURL(url + `/projects/${first.id}/orbit`);
   await freshBrowser.getByRole('log', { name: 'Messages' }).getByText(/Journey progress/).first().waitFor();
   assert.equal(await freshBrowser.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await freshBrowser.getByRole('button', { name: 'Toggle project navigation' }).click();
+  const mobileNav = freshBrowser.getByRole('navigation', { name: 'My workspace' });
+  await mobileNav.getByRole('link', { name: 'Create new product', exact: true }).click();
+  const thirdIdea = 'Start a clothing brand with repairable jackets. Seams must be easy to mend.';
+  await freshBrowser.getByRole('textbox', { name: 'What do you want to build?' }).fill(thirdIdea);
+  await freshBrowser.getByRole('button', { name: 'Create product', exact: true }).click();
+  await freshBrowser.waitForURL(/\/projects\/[^/]+\/journey$/);
+  const allProjects = await read(freshBrowser, '/projects/personal');
+  assert.equal(allProjects.length, 3);
+  const third = allProjects.find(item => item.originalIdea === thirdIdea);
+  const [secondJourney, thirdJourney] = await Promise.all([second, third].map(project => read(freshBrowser, `/journeys/projects/${project.id}`)));
+  assert.equal(secondJourney.journey.adaptiveProfile.category, 'software');
+  assert.equal(thirdJourney.journey.adaptiveProfile.idea, thirdIdea);
+  assert.equal(new Set([init.journey.id, secondJourney.journey.id, thirdJourney.journey.id]).size, 3);
+  assert(!thirdJourney.stages.flatMap(stage => stage.activities).some(activity => activity.id === step.id));
+  const mobileTabs = freshBrowser.getByRole('navigation', { name: 'Project destinations' });
+  await mobileTabs.getByRole('link', { name: 'Design', exact: true }).click();
+  await freshBrowser.getByRole('heading', { name: 'Project designs' }).waitFor();
+  assert.equal(await freshBrowser.getByRole('link', { name: 'Bottle enclosure', exact: true }).count(), 0);
+  await mobileTabs.getByRole('link', { name: 'Orbit', exact: true }).click();
+  await freshBrowser.getByRole('heading', { name: `Orbit [${third.name}]`, exact: true }).waitFor();
+  assert.deepEqual(await read(freshBrowser, `/assistant/conversations?projectId=${third.id}`), []);
+  await open(freshBrowser, `/?project=${first.id}&step=${step.id}`);
+  await freshBrowser.locator(`[id="${step.id}"]`).locator(':scope > button').getByText('Done', { exact: true }).waitFor();
+  await open(freshBrowser, `/designs?project=${first.id}`);
+  await freshBrowser.getByRole('link', { name: 'Bottle enclosure', exact: true }).waitFor();
 
   await open(page, '/workspace');
   const card = page.locator('main .space-y-8 .grid > div').filter({ has: page.getByRole('heading', { name: first.name, exact: true }) }).first();
@@ -179,6 +219,13 @@ try {
   assert.equal(isolated.status(), 404);
   const resumeDenied = await call(outsider, `/projects/personal/${first.id}/resume`, { method: 'PUT', data: { destination: 'journey', stepId: null } });
   assert.equal(resumeDenied.status(), 404);
+  const foreign = await Promise.all([
+    call(outsider, `/journeys/projects/${first.id}/records`),
+    call(outsider, `/journeys/activities/${step.id}`, { method: 'PATCH', data: { status: 'completed' } }),
+    call(outsider, `/designs/${design.id}/revisions`),
+    call(outsider, `/assistant/conversations/${chats[0].id}?projectId=${first.id}`)
+  ]);
+  assert.deepEqual(foreign.map(result => result.status()), [404, 404, 404, 404]);
   const sharedRequest = { requestId: randomUUID(), idea: 'Build a classroom book exchange web app.' };
   const concurrent = await Promise.all(Array.from({ length: 2 }, () =>
     call(outsider, '/projects/personal', { method: 'POST', data: sharedRequest })));
@@ -186,6 +233,40 @@ try {
   const created = await Promise.all(concurrent.map(response => response.json()));
   assert.equal(created[0].id, created[1].id);
   assert.equal((await read(outsider, '/projects/personal')).length, 1);
+  const independentReplay = await call(outsider, '/projects/personal', { method: 'POST', data: request });
+  assert.equal(independentReplay.status(), 201);
+  assert.notEqual((await independentReplay.json()).id, first.id);
+  const legacy = await call(outsider, '/projects', { method: 'POST', data: { key: 'OLD', name: 'Existing reading lamp', description: 'Older project', template: 'hardware' } });
+  assert.equal(legacy.status(), 201);
+  const old = await legacy.json();
+  const oldView = await read(outsider, `/journeys/projects/${old.id}`);
+  const oldJourney = oldView.journey.id;
+  const upload = await call(outsider, `/journeys/projects/${old.id}/records/files/${oldView.stages[0].activities[0].id}?filename=fixture.txt`, {
+    method: 'POST', headers: { origin: url, 'Content-Type': 'application/octet-stream' }, data: Buffer.from('isolation fixture')
+  });
+  assert.equal(upload.status(), 201);
+  const evidence = (await read(outsider, `/journeys/projects/${old.id}/records`)).records.find(record => record.kind === 'file');
+  for (const projectId of [old.id, first.id]) {
+    assert.equal((await call(page, `/journeys/projects/${projectId}/records/files/${evidence.versions[0].id}`)).status(), 404);
+  }
+  await open(outsider, '/workspace');
+  await outsider.getByRole('link', { name: 'Continue Existing reading lamp', exact: true }).click();
+  await outsider.waitForURL(`${url}/projects/${old.id}/journey`);
+  assert.equal((await read(outsider, `/journeys/projects/${old.id}`)).journey.id, oldJourney);
+  assert.equal((await read(outsider, `/projects/personal/${old.id}`)).productId, null);
+
+  const personalWorkspaceId = (await read(outsider, '/auth/me')).workspace.id;
+  const teamSetup = await call(outsider, '/workspace/workspaces', { method: 'POST', data: { name: 'Team fixture', mode: 'team' } });
+  assert.equal(teamSetup.status(), 201);
+  assert.equal((await call(outsider, '/projects/personal')).status(), 403);
+  assert.equal((await call(outsider, `/journeys/projects/${old.id}`)).status(), 404);
+  await open(outsider, '/workspace-entry');
+  await outsider.waitForURL(url + '/');
+  const switchedBack = await call(outsider, '/auth/switch-workspace', { method: 'POST', data: { workspaceId: personalWorkspaceId } });
+  assert.equal(switchedBack.status(), 200);
+  await open(outsider, '/workspace-entry');
+  await outsider.waitForURL(url + '/workspace');
+  await outsider.getByRole('link', { name: 'Continue Existing reading lamp', exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS personal signup, persisted idempotent creation, scoped Journey and Design, Orbit history, cross-session resume, rename, archive/restore and isolation');
 } finally {

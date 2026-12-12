@@ -168,17 +168,16 @@ assistantRouter.get(
     const { projectId } = parse(z.object({ projectId: uuid.optional() }), req.query);
     if (projectId) {
       if (c.project_id !== projectId) throw notFound('Conversation');
-      const incompatible = await db.selectFrom('assistant_runs').select('id')
-        .where('conversation_id', '=', c.id)
-        .where(sql<boolean>`project_id IS DISTINCT FROM ${projectId}::uuid`).executeTakeFirst();
-      if (incompatible) throw notFound('Conversation');
+      const incompatible = await sql<{ id: string }>`SELECT id FROM assistant_runs
+        WHERE conversation_id = ${c.id}::uuid AND project_id IS DISTINCT FROM ${projectId}::uuid LIMIT 1`.execute(db);
+      if (incompatible.rows.length) throw notFound('Conversation');
     }
     const rows = await sql<Msg>`
       SELECT m.id, m.role, m.content, m.sources, m.created_at, m.run_id AS "runId"
       FROM assistant_messages m
       LEFT JOIN assistant_runs r ON r.id=m.run_id AND r.conversation_id=m.conversation_id
       WHERE m.conversation_id = ${c.id}::uuid
-        AND (r.id IS NULL OR r.project_id IS NOT DISTINCT FROM ${c.project_id}::uuid)
+        AND (${projectId ?? null}::uuid IS NULL OR (r.id IS NOT NULL AND r.project_id = ${c.project_id}::uuid))
       ORDER BY m.created_at, m.id
       LIMIT 500
     `.execute(db);
@@ -732,7 +731,11 @@ assistantRouter.post(
         })
       : null;
     const previous = await sql<{ content: string }>`
-      SELECT content FROM assistant_messages WHERE conversation_id=${c.id}::uuid AND role='user' ORDER BY created_at DESC LIMIT 4
+      SELECT m.content FROM assistant_messages m
+      LEFT JOIN assistant_runs r ON r.id = m.run_id AND r.conversation_id = m.conversation_id
+      WHERE m.conversation_id = ${c.id}::uuid AND m.role = 'user'
+        AND (${c.project_id}::uuid IS NULL OR r.project_id = ${c.project_id}::uuid)
+      ORDER BY m.created_at DESC LIMIT 4
     `.execute(db);
     await sql`INSERT INTO assistant_messages(conversation_id,role,content) VALUES(${c.id}::uuid,'user',${b.content})`.execute(db);
     await sql`UPDATE assistant_conversations SET title=CASE WHEN title='New conversation' THEN ${b.content.slice(0, 80)} ELSE title END,updated_at=now() WHERE id=${c.id}::uuid`.execute(

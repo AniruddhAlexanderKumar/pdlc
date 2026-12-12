@@ -57,7 +57,7 @@ export function PersonalWorkspacePage() {
 }
 
 function ProjectCard({ project }: { project: PersonalProject }) {
-  const { workspace } = useSession();
+  const { workspace, user } = useSession();
   const journey = useProjectJourney(project.archivedAt ? null : project.id);
   const [editing, setEditing] = useState(false);
   const cache = useQueryClient();
@@ -67,8 +67,8 @@ function ProjectCard({ project }: { project: PersonalProject }) {
       patch<PersonalProject>(`${personalProjectsPath}/${project.id}`, data),
     onSuccess: async updated => {
       setEditing(false);
-      cache.setQueryData(personalProjectKey(workspace.id, updated.id), updated);
-      await Promise.all([cache.invalidateQueries({ queryKey: personalProjectsKey(workspace.id) }),
+      cache.setQueryData(personalProjectKey(workspace.id, user.id, updated.id), updated);
+      await Promise.all([cache.invalidateQueries({ queryKey: personalProjectsKey(workspace.id, user.id) }),
         cache.invalidateQueries({ queryKey: ['projects'] }), cache.invalidateQueries({ queryKey: ['workspace-data'] }),
         cache.invalidateQueries({ queryKey: ['assistant-conversations', workspace.id] })]);
     }
@@ -150,7 +150,7 @@ function NewPersonalProject({ storageKey }: { storageKey: string }) {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  const { workspace } = useSession();
+  const { workspace, user } = useSession();
   const cache = useQueryClient();
   const navigate = useNavigate();
   function remember(next: Draft) {
@@ -161,8 +161,8 @@ function NewPersonalProject({ storageKey }: { storageKey: string }) {
     mutationFn: (next: Draft) => api<PersonalProject>('POST', personalProjectsPath, next, AbortSignal.timeout(45_000)),
     onSuccess: project => {
       try { localStorage.removeItem(storageKey); } catch { /* Storage may be blocked. */ }
-      cache.setQueryData(personalProjectKey(workspace.id, project.id), project);
-      void cache.invalidateQueries({ queryKey: personalProjectsKey(workspace.id) });
+      cache.setQueryData(personalProjectKey(workspace.id, user.id, project.id), project);
+      void cache.invalidateQueries({ queryKey: personalProjectsKey(workspace.id, user.id) });
       void cache.invalidateQueries({ queryKey: ['projects'] });
       if (mounted.current) navigate(projectPath(project.id, 'journey'), { replace: true, state: { createdProject: project.id } });
     },

@@ -387,7 +387,7 @@ function createPgRunnerStore(executor: Db = db): RunnerStore {
         JOIN assistant_conversations c ON c.id=m.conversation_id
         LEFT JOIN assistant_runs r ON r.id=m.run_id AND r.conversation_id=m.conversation_id
         WHERE m.conversation_id = ${conversationId}::uuid
-          AND (r.id IS NULL OR r.project_id IS NOT DISTINCT FROM c.project_id)
+          AND (c.project_id IS NULL OR (r.id IS NOT NULL AND r.project_id = c.project_id))
         ORDER BY m.created_at DESC, m.id DESC
         LIMIT ${limit}
       `.execute(executor);

@@ -5,13 +5,13 @@ import { get } from '../api/client';
 import { useSession } from '../api/hooks';
 
 export const personalProjectsPath = '/projects/personal';
-export const personalProjectsKey = (workspaceId: string) => ['personal-projects', workspaceId];
-export const personalProjectKey = (workspaceId: string, id: string) => ['personal-project', workspaceId, id];
+export const personalProjectsKey = (workspaceId: string, userId: string) => ['personal-projects', workspaceId, userId];
+export const personalProjectKey = (workspaceId: string, userId: string, id: string) => ['personal-project', workspaceId, userId, id];
 
 export function usePersonalProjects() {
-  const { workspace, demo } = useSession();
+  const { workspace, demo, user } = useSession();
   return useQuery({
-    queryKey: personalProjectsKey(workspace.id),
+    queryKey: personalProjectsKey(workspace.id, user.id),
     queryFn: () => get<PersonalProject[]>(personalProjectsPath),
     enabled: workspace.mode === 'solo' && !demo
   });

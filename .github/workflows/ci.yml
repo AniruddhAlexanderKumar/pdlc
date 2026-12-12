@@ -131,6 +131,7 @@ jobs:
           node --import tsx apps/server/scripts/assistant-workspace-smoke.mjs
           node apps/web/scripts/journey-ui-smoke.mjs
           node apps/web/scripts/amy-product-smoke.mjs
+          node apps/server/scripts/personal-project-failure-smoke.mjs
           node apps/web/scripts/personal-workspace-smoke.mjs
           # The product designer is a separate HTML entry with its own frame policy.
           node --import tsx --input-type=module -e 'import {createApp} from "./apps/server/src/app.ts"; createApp().listen(4173,"127.0.0.1");' > "$RUNNER_TEMP/sv-designer.log" 2>&1 & designer=$!

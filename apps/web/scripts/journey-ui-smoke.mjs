@@ -299,6 +299,9 @@ try {
   const design = await open('Concept sketches and architecture');
   await design.getByRole('link', { name: 'Open Design Studio' }).click();
   const studio = page.getByRole('region', { name: 'Project designs' });
+  await studio.waitFor().catch(async error => {
+    throw new Error(`Design Studio did not open at ${page.url()}: ${await page.locator('body').innerText({ timeout: 2000 })}`, { cause: error });
+  });
   await studio.getByLabel('Design name').fill('Lamp assembly');
   await studio.getByRole('button', { name: 'Create diagram' }).click();
   await page.getByRole('heading', { name: 'Lamp assembly' }).waitFor();

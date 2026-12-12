@@ -9,6 +9,8 @@ The deployed React/Vite and Express/Kysely application lives in `apps/`. Its ada
 
 When `PRE_LAUNCH_MODE=true`, Express uses a request gate ahead of the Vite app and API routes. The pre-launch document and its assets ship with the existing Vite build. The countdown presentation is independent of the server flag, so reaching zero cannot enable public access. See the [deployment instructions](DEPLOYMENT.md#temporary-pre-launch-page).
 
+See the [Phase 1 recovery handover](PHASE1_RECOVERY.md) for the selected baseline, project workspace verification and reproduction commands.
+
 ## Scope and baseline
 
 This document describes the tracked application after the approved first projects/issues slice (2026-10-28). The product remains a product-development-lifecycle workspace, with an additive Jira-inspired project/issue capability. This is a description of the current code, not a claim that every route has been end-to-end tested.
