@@ -1,3 +1,4 @@
+import {studioAdvice} from '@sv/shared';
 import type { assistantProjectContext } from './assistant-project-context.js';
 
 type Context = Awaited<ReturnType<typeof assistantProjectContext>>;
@@ -22,7 +23,7 @@ function possibleConflict(requirement: string, decision: string) {
 
 export function projectReview(context: Context, question: string) {
   const review = /product type|subsystems?|integration issues?|project review|review my project|progress summary/i.test(question);
-  const designs = /requirements?|decisions?|contradict|design (?:reflect|match|change)|revisit|traceability/i.test(question);
+  const designs = /designs?|revisions?|external tool|studio tool|screens?|wireframes?|requirements?|decisions?|contradict|design (?:reflect|match|change)|revisit|traceability/i.test(question);
   const change = /audience|budget|resources?|adaptation|pending changes|affected work/i.test(question);
   const evidence = /missing evidence|evidence.*missing|preventing|blocking|blockers|unresolved/i.test(question);
   if (!review && !designs && !change && !evidence) return null;
@@ -30,12 +31,14 @@ export function projectReview(context: Context, question: string) {
   if (context.profile?.category) {
     const p = context.profile;
     lines.push('Product type (' + (p.provenance?.category ?? 'recorded') + ') · ' + p.category);
+    if (designs && p.category) lines.push('Suggested approach · ' + studioAdvice[p.category]);
     if (p.subsystems?.length) lines.push('Planned interfaces · ' + p.subsystems.join(', ') +
       '. Check handoffs and recovery against recorded integration results before assuming compatibility.');
   }
   const refs = new Map<string, string>();
   const next = context.nextAction;
   if (next) refs.set(next.activityId, next.title);
+  if (/external/i.test(question)) lines.push('In Design Studio choose Use an external design tool, enter a name and add a revision with the tool, version, description and supporting file. A link alone is a reference.');
   if (review || designs) {
     const requirements = context.savedRecords.filter(r => r.kind === 'requirement');
     const decisions = context.savedRecords.filter(r => r.kind === 'decision');
@@ -48,7 +51,11 @@ export function projectReview(context: Context, question: string) {
     }
     for (const d of context.designs.filter(d => !context.focusedDesign || d.id === context.focusedDesign.id).slice(0,5)) {
       const recent = context.designHistory.find(h => h.id === d.id);
-      lines.push('Design · ' + quote(d.label) + ' · version ' + d.revision + (recent ? ' · ' + quote(recent.summary) : ''));
+      lines.push('Design · ' + quote(d.label) + ' · ' + (d.format ?? d.kind) + ' · version ' + d.revision + (recent ? ' · ' + quote(recent.summary) : ''));
+      if (/changed|revision|compare/i.test(question)) {
+        const previous=context.designHistory.find(h=>h.id===d.id && h.revision===d.revision-1);
+        if(previous) lines.push('Previous version '+previous.revision+' · '+quote(previous.summary));
+      }
       if (d.activityId) refs.set(d.activityId,d.label);
     }
     for (const l of context.requirementLinks.slice(0,8)) {

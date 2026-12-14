@@ -1,3 +1,7 @@
+import {raw} from 'express';
+import {rateLimit} from 'express-rate-limit';
+import {randomUUID} from 'node:crypto';
+import {frameSchema,metadataSchema,identify} from '../services/studio-artifacts.js';
 import { Router } from 'express';
 import { sql, type SqlBool } from 'kysely';
 import { z } from 'zod';
@@ -36,7 +40,7 @@ async function detail(executor:Db, a:AuthContext, row:Row):Promise<DesignDetail<
   return {document:toDocument(row,a),source:revision.rows[0].source};
 }
 function assertEdit(row:Row,a:AuthContext) { if (!toDocument(row,a).canEdit) throw forbidden('You do not have permission to edit this design for its current assignment'); }
-const createInput=z.object({title:shortText(120).min(1),kind:z.enum(['diagram','model']).default('diagram'),projectId:uuid.nullable(),productId:uuid.nullable(),journeyActivityId:uuid.nullable().optional()}).strict();
+const createInput=z.object({title:shortText(120).min(1),format:z.enum(['external','wireframe']).optional(),kind:z.enum(['diagram','model']).default('diagram'),projectId:uuid.nullable(),productId:uuid.nullable(),journeyActivityId:uuid.nullable().optional()}).strict();
 const saveInput=z.object({expectedRevision:z.number().int().positive(),summary:shortText(200).default(''),source:z.unknown()}).strict();
 const readSource = (kind: DesignKind, source: unknown) => kind === 'model' ? parse(modelSourceSchema, source) : parse(diagramSourceSchema, source);
 
@@ -60,6 +64,7 @@ designsRouter.get('/', route(async(req,res)=>{
 }));
 designsRouter.post('/',route(async(req,res)=>{
  const a=auth(req), b=parse(createInput,req.body);
+ if (b.format && (!b.projectId || b.kind!=='diagram')) throw badRequest('Choose a project for this artifact.');
  const result=await db.transaction().execute(async trx=>{
   if(b.projectId){const r=await sql<{exists:SqlBool}>`SELECT EXISTS(SELECT 1 FROM projects WHERE id=${b.projectId}::uuid AND workspace_id=${a.workspaceId}::uuid) AS exists`.execute(trx);if(!r.rows[0].exists)throw badRequest('Project must belong to this workspace');}
   if(b.productId){const r=await sql<{exists:SqlBool}>`SELECT EXISTS(SELECT 1 FROM products WHERE id=${b.productId}::uuid AND workspace_id=${a.workspaceId}::uuid) AS exists`.execute(trx);if(!r.rows[0].exists)throw badRequest('Product must belong to this workspace');}
@@ -79,7 +84,9 @@ designsRouter.post('/',route(async(req,res)=>{
   const id=inserted.rows[0].id;
   const initial = b.kind === 'model'
     ? { schemaVersion: 1, profile: 'rectangle', width: 40, depth: 25, height: 12 }
-    : { schemaVersion: 1, nodes: [], edges: [] };
+    : { schemaVersion: 1, nodes: [], edges: [],
+      ...(b.format==='external'?{external:{tool:'',version:'',url:'',subsystem:'',description:'',issues:''}}:
+        b.format==='wireframe'?{screens:[{id:randomUUID(),name:'Home',size:'mobile',elements:[]}]}:{}) };
   await sql`INSERT INTO design_revisions(document_id,revision,source,author_id,summary) VALUES(${id}::uuid,1,${JSON.stringify(initial)}::jsonb,${a.userId}::uuid,'Created')`.execute(trx);
   return detail(trx,a,await getDocument(trx,a,id));
  });res.status(201).json(result);
@@ -100,8 +107,11 @@ designsRouter.put('/:id',route(async(req,res)=>{
  const a=auth(req),id=parse(uuid,param(req,'id')),b=parse(saveInput,req.body);
  const out=await db.transaction().execute(async trx=>{
   const row=await lockDocument(trx,a,id);assertEdit(row,a);if(row.head_revision!==b.expectedRevision)throw conflict('This design changed in another session. Your unsaved changes are still in this tab; copy them before reloading.');
+  const current=(await detail(trx,a,row)).source;
+  if ('external' in current) throw badRequest('Use Add new revision for an external design.');
+  const checked='screens' in current ? parse(frameSchema,b.source) : readSource(row.kind,b.source);
   const next=row.head_revision+1;
-  await sql`INSERT INTO design_revisions(document_id,revision,source,author_id,summary) VALUES(${id}::uuid,${next},${JSON.stringify(readSource(row.kind,b.source))}::jsonb,${a.userId}::uuid,${b.summary})`.execute(trx);
+  await sql`INSERT INTO design_revisions(document_id,revision,source,author_id,summary) VALUES(${id}::uuid,${next},${JSON.stringify(checked)}::jsonb,${a.userId}::uuid,${b.summary})`.execute(trx);
   await sql`UPDATE design_documents SET head_revision=${next},updated_at=now() WHERE id=${id}::uuid`.execute(trx);
   if (row.project_id && row.journey_activity_id) await invalidateJourneyReview(trx, row.journey_activity_id, row.project_id, a.userId);
   return detail(trx,a,await getDocument(trx,a,id));
@@ -113,8 +123,10 @@ designsRouter.post('/:id/revisions/:revision/restore',route(async(req,res)=>{
  const out=await db.transaction().execute(async trx=>{
   const row=await lockDocument(trx,a,id);assertEdit(row,a);if(row.head_revision!==b.expectedRevision)throw conflict('This design changed in another session. Reload before restoring.');
   const old=await sql<{source:unknown}>`SELECT source FROM design_revisions WHERE document_id=${id}::uuid AND revision=${revision}`.execute(trx);if(!old.rows[0])throw notFound('Revision');
-  const source=readSource(row.kind,old.rows[0].source),next=row.head_revision+1;
-  await sql`INSERT INTO design_revisions(document_id,revision,source,author_id,summary) VALUES(${id}::uuid,${next},${JSON.stringify(source)}::jsonb,${a.userId}::uuid,${`Restored revision ${revision}`})`.execute(trx);
+  const next=row.head_revision+1;
+  await sql`INSERT INTO design_revisions(document_id,revision,source,original_file,author_id,summary)
+    SELECT document_id,${next},source,original_file,${a.userId}::uuid,${`Restored revision ${revision}`}
+    FROM design_revisions WHERE document_id=${id}::uuid AND revision=${revision}`.execute(trx);
   await sql`UPDATE design_documents SET head_revision=${next},updated_at=now() WHERE id=${id}::uuid`.execute(trx);
   if (row.project_id && row.journey_activity_id) await invalidateJourneyReview(trx, row.journey_activity_id, row.project_id, a.userId);
   return detail(trx,a,await getDocument(trx,a,id));
@@ -174,4 +186,77 @@ designsRouter.post('/:id/revisions/:revision/notes', route(async(req,res) => {
     VALUES (${id}::uuid,${revision},${actor.userId}::uuid,${data.body},${data.pin?.x ?? null},${data.pin?.y ?? null}) RETURNING id
   `.execute(db);
   res.status(201).json(note);
+}));
+
+// Raw bytes are never copied into Journey snapshots, provider prompts or JSON responses.
+designsRouter.post('/:id/external',rateLimit({windowMs:60000,limit:20,keyGenerator:req=>auth(req).userId}),
+  raw({type:'application/octet-stream',limit:'10mb',inflate:false}),route(async(req,res)=>{
+    const actor=auth(req), id=parse(uuid,param(req,'id'));
+    let input:unknown;
+    try {input=JSON.parse(decodeURIComponent(req.get('X-Design-Metadata')??''));}
+    catch {throw badRequest('Invalid revision metadata');}
+    const {expectedRevision,summary,name,...meta}=parse(metadataSchema,input);
+    if (!req.is('application/octet-stream') && name) throw badRequest('Upload the original file.');
+    const bytes=Buffer.isBuffer(req.body)?req.body:Buffer.alloc(0);
+    if (!name && (bytes.length || !meta.url)) throw badRequest('Supply a file or an HTTPS reference.');
+    const file=name?identify(name,bytes):undefined;
+    const result=await db.transaction().execute(async trx=>{
+      const row=await lockDocument(trx,actor,id);
+      assertEdit(row,actor);
+      if(row.head_revision!==expectedRevision) throw conflict('Revision changed. Keep this draft and review the latest version.');
+      const current=(await detail(trx,actor,row)).source;
+      if(!row.project_id || !('external' in current)) throw badRequest('Choose an external design.');
+      if(file){
+        const duplicate=await sql`SELECT revision FROM design_revisions WHERE document_id=${id} AND source#>>'{external,file,sha256}'=${file.sha256} LIMIT 1`.execute(trx);
+        if(duplicate.rows.length) throw conflict('Duplicate file. Review or restore the saved revision.');
+      }
+      const next=expectedRevision+1;
+      const source={...current,external:{...meta,file}};
+      await sql`INSERT INTO design_revisions(document_id,revision,source,original_file,author_id,summary)
+        VALUES(${id},${next},${JSON.stringify(source)}::jsonb,${file?bytes:null},${actor.userId},${summary})`.execute(trx);
+      await sql`UPDATE design_documents SET head_revision=${next},updated_at=now() WHERE id=${id}`.execute(trx);
+      if(row.journey_activity_id) await invalidateJourneyReview(trx,row.journey_activity_id,row.project_id,actor.userId);
+      return detail(trx,actor,await getDocument(trx,actor,id));
+    });
+    res.status(201).json(result);
+  }));
+
+designsRouter.get('/:id/revisions/:revision/original',route(async(req,res)=>{
+  const id=parse(uuid,param(req,'id')),revision=parse(versionNumber,param(req,'revision'));
+  await getDocument(db,auth(req),id);
+  const {rows:[file]}=await sql<{name:string;bytes:Buffer}>`SELECT original_file AS bytes,source#>>'{external,file,name}' AS name
+    FROM design_revisions WHERE document_id=${id} AND revision=${revision} AND original_file IS NOT NULL`.execute(db);
+  if(!file)throw notFound('Original');
+  res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"})
+    .attachment(file.name).type('application/octet-stream').send(file.bytes);
+}));
+
+const reviewPath='/:id/revisions/:revision/events';
+designsRouter.get(reviewPath,route(async(req,res)=>{
+  const id=parse(uuid,param(req,'id')),revision=parse(versionNumber,param(req,'revision'));
+  await checkedRevision(auth(req),id,revision);
+  const result=await sql`SELECT action,reason,created_at AS "createdAt",actor_id AS actor
+    FROM design_review_events WHERE document_id=${id} AND revision=${revision} ORDER BY id DESC LIMIT 100`.execute(db);
+  res.set('Cache-Control','no-store').json(result.rows);
+}));
+designsRouter.post(reviewPath,route(async(req,res)=>{
+  const id=parse(uuid,param(req,'id')),revision=parse(versionNumber,param(req,'revision')),actor=auth(req);
+  const {action,reason}=parse(z.object({action:z.enum(['submit','approve','changes','resolve']),reason:shortText(500).min(3)}).strict(),req.body);
+  await db.transaction().execute(async trx=>{
+    const row=await lockDocument(trx,actor,id);
+    if(row.head_revision!==revision) throw conflict('Review the latest revision.');
+    const {rows:[last]}=await sql<{action:string;actor_id:string}>`SELECT action,actor_id FROM design_review_events
+      WHERE document_id=${id} AND revision=${revision} ORDER BY id DESC LIMIT 1`.execute(trx);
+    if(action==='submit'||action==='resolve'){
+      assertEdit(row,actor);
+      if(action==='resolve'?last?.action!=='changes':!!last && last.action!=='resolve') throw conflict('Review state changed.');
+    }else{
+      const {rows:[author]}=await sql<{author_id:string}>`SELECT author_id FROM design_revisions WHERE document_id=${id} AND revision=${revision}`.execute(trx);
+      if(actor.role==='member'||actor.userId===author.author_id||actor.userId===last?.actor_id)throw forbidden('An independent workspace administrator must review.');
+      if(last?.action!=='submit')throw conflict('No pending review.');
+    }
+    await sql`INSERT INTO design_review_events(document_id,revision,actor_id,action,reason)
+      VALUES(${id},${revision},${actor.userId},${action},${reason})`.execute(trx);
+  });
+  res.status(201).json({action});
 }));

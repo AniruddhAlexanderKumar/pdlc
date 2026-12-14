@@ -51,6 +51,7 @@ import * as m047 from './migrations/047_sv_ads.js';
 import * as m048 from './migrations/048_sv_intelligence.js';
 import * as m049 from './migrations/049_studio_concepts.js';
 import * as m050 from './migrations/050_personal_workspaces.js';
+import * as m051 from './migrations/051_design_artifacts.js';
 
 /**
  * Migrations are imported statically so they are bundled into the production build.
@@ -107,7 +108,8 @@ const migrations: Record<string, Migration> = {
   '047_sv_ads': m047,
   '048_sv_intelligence': m048,
   '049_studio_concepts': m049,
-  '050_personal_workspaces': m050
+  '050_personal_workspaces': m050,
+  '051_design_artifacts': m051
 };
 
 const provider: MigrationProvider = { getMigrations: async () => migrations };

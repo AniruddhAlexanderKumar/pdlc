@@ -1,0 +1,3 @@
+# Unified Studio checkpoint
+Started clean at Phase 4 660b2ac, 325 baseline tests passed. Active apps use Express, Kysely and React/Vite. Phase 1–4 history and legacy application retained. The experimental kernel and native sketch switch remain unchanged.
+Migration 051 adds optional original bytes on existing revisions and an append-only design review event log. External records and screen sets are discriminated diagram sources in the existing library. Metadata only reaches snapshots. New API smoke passed on the upgraded local PostgreSQL database. Pending UI, format checks, recovery and full regression.

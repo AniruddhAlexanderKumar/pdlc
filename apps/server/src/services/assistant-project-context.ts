@@ -79,7 +79,9 @@ async function readAssistantProjectContext(
       WHERE a.project_id=${projectId}::uuid AND a.status='pending' ORDER BY a.created_at DESC LIMIT 10`.execute(executor),
     sql<{id:string; revision:number; summary:string; createdAt:Date}>`
       SELECT * FROM (
-        SELECT d.id,r.revision,left(r.summary,200) AS summary,r.created_at AS "createdAt"
+        SELECT d.id,r.revision,left(concat_ws(' · ',r.summary,r.source#>>'{external,tool}',r.source#>>'{external,version}',
+          r.source#>>'{external,subsystem}',r.source#>>'{external,file,name}',r.source#>>'{external,issues}',
+          CASE WHEN r.source ? 'external' AND r.original_file IS NULL THEN 'Reference only' END),350) AS summary,r.created_at AS "createdAt"
         FROM design_documents d JOIN design_revisions r ON r.document_id=d.id
         WHERE d.project_id=${projectId}::uuid AND d.workspace_id=${workspaceId}::uuid
         UNION ALL

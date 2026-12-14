@@ -1,0 +1,74 @@
+import {createHash} from 'node:crypto';
+import {isIP} from 'node:net';
+import {z} from 'zod';
+import {frameControls} from '@sv/shared';
+import {badRequest,shortText,uuid} from '../lib/http.js';
+
+const control = z.object({
+  id:uuid,type:z.enum(frameControls),label:shortText(120).min(1),target:uuid.optional(),
+  x:z.int().min(0),y:z.int().min(0),width:z.int().min(16),height:z.int().min(16),
+  image:z.string().max(60000).regex(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/)
+    .refine(v=>{
+      const b=Buffer.from(v.split(',')[1]??'','base64');
+      return b.length>32 && b.readUInt32BE(16)<=1024 && b.readUInt32BE(20)<=1024;
+    }).optional()
+}).strict();
+export const frameSchema = z.object({
+  schemaVersion:z.literal(1),nodes:z.array(z.never()).max(0),edges:z.array(z.never()).max(0),
+  screens:z.array(z.object({id:uuid,name:shortText(60).min(1),size:z.enum(['desktop','mobile']),
+    elements:z.array(control).max(80)}).strict()).min(1).max(20)
+}).strict().refine(({screens})=>{
+  const ids = new Set(screens.map(s=>s.id));
+  return ids.size===screens.length && screens.every(s=>{
+    const [width,height]=s.size==='mobile'?[390,844]:[1280,800];
+    return new Set(s.elements.map(e=>e.id)).size===s.elements.length && s.elements.every(e=>
+      e.x+e.width<=width && e.y+e.height<=height && (!e.target || ids.has(e.target)) && (!e.image || e.type==='Image'));
+  });
+},'Check screen links, identifiers and frame boundaries.');
+
+function publicLink(value:string) {
+  if (!value) return true;
+  try {
+    const url = new URL(value);
+    return url.protocol==='https:' && !url.username && !url.password && !url.port &&
+      !isIP(url.hostname) && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname) &&
+      !/(^|\.)(localhost|local|internal|lan|home)$/i.test(url.hostname) &&
+      !/[\s\\]/.test(value) && !/[?&](token|key|password|signature|access_token)=/i.test(value);
+  } catch {return false;}
+}
+export const metadataSchema=z.object({
+  tool:shortText(80).min(1),version:shortText(80).min(1),subsystem:shortText(100),
+  description:shortText(600).min(15),issues:shortText(400),url:z.string().max(1200).refine(publicLink,'Use a public HTTPS URL without credentials.'),
+  expectedRevision:z.int().positive(),summary:shortText(200).min(3),name:z.string().max(120)
+}).strict();
+
+export function identify(name:string,bytes:Buffer) {
+  if (!/^[a-z0-9][a-z0-9 _()-]*\.[a-z0-9]+$/i.test(name) || bytes.length<8 || bytes.length>10485760)
+    throw badRequest('Use a simple filename and a file between 8 bytes and 10 MiB.');
+  const ext=name.split('.').pop()!.toLowerCase();
+  const head=bytes.subarray(0,8192).toString('latin1');
+  const text=()=> {
+    try { return new TextDecoder('utf-8',{fatal:true}).decode(bytes); } catch { return ''; }
+  };
+  const checks:Record<string,()=>boolean>={
+    png:()=>bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a' && bytes.length>=33 && head.slice(12,16)==='IHDR' && bytes.subarray(-8,-4).toString()==='IEND',
+    jpg:()=>bytes.readUInt16BE(0)===65496 && bytes.readUInt16BE(bytes.length-2)===65497,
+    pdf:()=>head.startsWith('%PDF-') && bytes.subarray(-1024).includes('%%EOF'),
+    step:()=>/^\s*ISO-10303-21;/i.test(head) && /END-ISO-10303-21;/i.test(bytes.subarray(-256).toString()),
+    iges:()=>/^.{72}S\s*1\s*$/m.test(head),
+    dxf:()=>/^\s*0\s+SECTION\b/.test(head) && /EOF\s*$/.test(bytes.subarray(-128).toString()),
+    glb:()=>bytes.length>=20 && head.startsWith('glTF') && bytes.readUInt32LE(4)===2 && bytes.readUInt32LE(8)===bytes.length,
+    stl:()=>bytes.length>84 && bytes.readUInt32LE(80)*50+84===bytes.length ||
+      /^\s*solid\b/.test(head) && /facet normal/.test(head) && /endsolid/.test(bytes.subarray(-256).toString()),
+    obj:()=>/^v\s+[-+.\d]/m.test(text()) && /^f\s+\d/m.test(text()),
+    csv:()=>/^[^\n]+[,;][^\n]+\n/.test(head) && !/(^|[,;\n])\s*"?[=+@-]/m.test(text()) && !!text(),
+    json:()=>{if(bytes.length>1048576)return false;try{return !!JSON.parse(text())}catch{return false}},
+    gltf:()=>checks.json() && JSON.parse(text())?.asset?.version==='2.0',
+    svg:()=>/^\s*(<\?xml[^>]*>\s*)?<svg\b/i.test(head) && /<\/svg>\s*$/i.test(text()) &&
+      !/<!|<\s*(?:\w+:)?(?:script|foreignObject|style|image|use|animate|set)\b|\bon\w+\s*=|href\s*=|url\s*\(/i.test(text())
+  };
+  checks.jpeg=checks.jpg; checks.stp=checks.step; checks.igs=checks.iges;
+  if (/^(MZ|PK|#!|\x7fELF)/.test(head) || /<\s*(html|script|iframe)\b/i.test(head) ||
+      !Object.hasOwn(checks,ext) || !checks[ext]()) throw badRequest('Unsupported file or invalid format. Check the file contents and extension.');
+  return {name,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};
+}
