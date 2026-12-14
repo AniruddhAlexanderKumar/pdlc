@@ -1,3 +1,6 @@
 # Unified Studio checkpoint
 Started clean at Phase 4 660b2ac, 325 baseline tests passed. Active apps use Express, Kysely and React/Vite. Phase 1–4 history and legacy application retained. The experimental kernel and native sketch switch remain unchanged.
 Migration 051 adds optional original bytes on existing revisions and an append-only design review event log. External records and screen sets are discriminated diagram sources in the existing library. Metadata only reaches snapshots. New API smoke passed on the upgraded local PostgreSQL database. Pending UI, format checks, recovery and full regression.
+
+## Native checkpoint
+The project library now creates external records and dedicated screen documents. Chromium passed linked screen playback, SVG export, recovery from an aborted save, mobile attachment and submission. Added diagram documentation, primitive projections and scoped recovery. Both upgraded and fresh local migrations passed. The CSP prevented blob image rasterization, so the PNG exporter now renders the generated SVG via a permitted data URL. The diagram editor browser test passed after updating stale action labels. Remaining checks include format round trips and final regression.

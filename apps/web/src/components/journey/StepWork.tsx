@@ -108,6 +108,7 @@ export function StepWork({ projectId, activity, locked = false, onContinue, defa
     {activity.skipped && activity.skipReason && <p className="break-words"><strong>Marked not applicable</strong> · {activity.skipReason}</p>}
     {policy && activity.state === 'available' && canWrite && <Button size="sm" variant="secondary" loading={status.isPending} onClick={() => status.mutate({ activityId: activity.id, status: 'in_progress' })}>Start work</Button>}
     {needDesign && canWrite && !me.demo && <Link className="inline-flex min-h-10 items-center rounded-md bg-[#16598d] px-4 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500" to={projectHref(`/designs?project=${projectId}&step=${activity.id}`)}>Open Design Studio</Link>}
+    {needDesign && canWrite && !me.demo && <p className="text-sm">Design in SV or use an external design tool. In Studio, name the artifact and choose the editor or attach a documented revision.</p>}
     {data.isError ? <div role="alert">
       <p>{data.error.message}</p>
       <Button className="mt-2" variant="secondary" size="sm" onClick={() => void data.refetch()}>Retry loading work</Button>

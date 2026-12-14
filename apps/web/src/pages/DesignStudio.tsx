@@ -13,6 +13,9 @@ import { DesignProjectBar, ProjectContextBar } from '../components/journey/Proje
 import { useProjectParam } from '../lib/useProjectParam';
 import { Button, Card, Input, PageHeader, Select, Spinner } from '../components/ui';
 import { exportDiagram, exportDiagramDxf, exportDraft } from '../design-studio/export';
+import {DiagramGuide} from '../design-studio/DiagramGuide';
+import {Recovery} from '../design-studio/Recovery';
+import {ArtifactEditor} from '../design-studio/ArtifactEditor';
 import { ModelEditor } from '../design-studio/ModelEditor';
 import { diagramDraftProblem } from '../design-studio/autosave';
 
@@ -46,6 +49,10 @@ export function DesignEditorPage(){
  const projectId = detail.data.document.projectId;
  const step = params.get('step') ?? detail.data.document.journeyActivityId;
  const review = <div className="px-4 pt-2 md:px-6"><Link className="text-sm font-semibold text-blue-700 underline dark:text-blue-300" to={projectHref(`/designs/${id}/review`)}>Review saved versions</Link></div>;
+ if ('external' in detail.data.source || 'screens' in detail.data.source) return <>
+   <DesignProjectBar projectId={projectId} stepId={step} designId={id}/>{review}
+   <ArtifactEditor key={me.user.id+id} initial={{document:detail.data.document,source:detail.data.source}}/>
+ </>;
  if ('profile' in detail.data.source) return <><DesignProjectBar projectId={projectId} stepId={step} designId={id} />{review}
    <ModelEditor key={id} initial={{ document: detail.data.document, source: detail.data.source }} workspaceId={me.workspace.id} />
  </>;
@@ -112,6 +119,8 @@ function DiagramEditor({initial,onExit,onSaved,workspaceId}:{initial:DesignDetai
  const back=()=>onExit();
  return <div className="space-y-4 p-4 md:p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><button type="button" onClick={back} className="text-sm text-blue-700 underline dark:text-blue-300">← Design Studio</button><h1 className="mt-2 text-2xl font-semibold">{document.title}</h1><p className="mt-1 text-sm text-zinc-500">Conceptual diagram · revision {document.headRevision}{dirty?' · unsaved changes':''} · {document.canEdit?'editable':'read-only'}</p></div><div className="flex gap-2">{document.projectId&&<Link className="text-sm text-blue-700 underline" to={`/projects/${document.projectId}`}>Open project</Link>}{document.productId&&<Link className="text-sm text-blue-700 underline" to={`/products/${document.productId}`}>Open product</Link>}</div></div>
  <p className="text-sm text-zinc-600 dark:text-zinc-400">Conceptual diagrams only, not verified engineering schematics. Shift-select boxes to align them. Changes autosave as revisions, and exports include the current canvas.</p>
+ <Recovery doc={document} dirty={dirty} draft={{source,summary}} apply={value=>{change(value.source);setSummary(value.summary);}}/>
+ {document.projectId&&<DiagramGuide projectId={document.projectId} source={source} change={change} locked={locked}/>}
  <div className="grid min-w-0 gap-4 xl:grid-cols-[200px_minmax(0,1fr)_320px]">
  <aside className="min-w-0 rounded-lg border border-zinc-200 p-4 dark:border-zinc-700" aria-label="Design navigation"><h2 className="font-semibold">Design navigation</h2><nav className="mt-3 space-y-2 text-sm"><Link className="block text-blue-700 underline dark:text-blue-300" to="/designs/diagrams">Previous diagrams</Link>{document.projectId&&<Link className="block text-blue-700 underline dark:text-blue-300" to={`/projects/${document.projectId}`}>Project overview</Link>}</nav><h3 className="mt-5 text-sm font-semibold">Boxes ({source.nodes.length})</h3>{source.nodes.length===0?<p className="mt-2 text-xs text-zinc-500">Add a box to start your diagram.</p>:<ul className="mt-2 max-h-72 space-y-1 overflow-auto">{source.nodes.map(n=><li key={n.id}><button type="button" aria-pressed={selected===n.id} onClick={event=>selectNode(n.id,event.shiftKey)} className={`w-full truncate rounded px-2 py-1 text-left text-sm ${selected===n.id?'bg-blue-100 text-blue-900 dark:bg-blue-900 dark:text-blue-100':'hover:bg-zinc-100 dark:hover:bg-zinc-800'}`}>{n.label||'Untitled box'}</button></li>)}</ul>}</aside>
  <div className="min-w-0"><div className="mb-2 flex flex-wrap items-center gap-2" role="toolbar" aria-label="Canvas tools"><Button size="sm" variant="secondary" disabled={locked||!undoStack.length} onClick={undo}>Undo</Button><Button size="sm" variant="secondary" disabled={locked||!redoStack.length} onClick={redo}>Redo</Button><Button size="sm" variant="secondary" disabled={zoom<=50} onClick={()=>setZoom(z=>Math.max(50,z-25))}>Zoom out</Button><span className="text-xs" aria-live="polite">{zoom}%</span><Button size="sm" variant="secondary" disabled={zoom>=200} onClick={()=>setZoom(z=>Math.min(200,z+25))}>Zoom in</Button><label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={snap} onChange={e=>setSnap(e.target.checked)}/> Snap to grid</label><Button size="sm" variant="secondary" aria-pressed={connect} disabled={locked||source.nodes.length<2||source.edges.length>=200}

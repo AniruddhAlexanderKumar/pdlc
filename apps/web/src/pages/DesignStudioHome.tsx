@@ -1,3 +1,4 @@
+import {studioAdvice} from '@sv/shared';
 import { ProjectTrace } from '../components/journey/ProjectTrace';
 import { Box, Network, PencilRuler } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
@@ -69,11 +70,12 @@ function DesignStudioHome() {
   const [filter, setFilter] = useState('');
   const view = params.get('view');
   const tab = view === 'concepts' || view === 'inspect' ? view : 'designs';
-  const matches = (item:ProjectDesign) => (!filter || item.kind === filter) && item.label.toLowerCase().includes(search.trim().toLowerCase());
+  const category=journey.data?.journey.adaptiveProfile?.category;
+  const matches = (item:ProjectDesign) => (!filter || (item.format??item.kind) === filter) && item.label.toLowerCase().includes(search.trim().toLowerCase());
   const createdPath = useRef<string | null>(null);
   const create = useMutation({
-    mutationFn: ({ name, projectId, activityId, kind }: { name: string; projectId: string; activityId?: string; kind: DesignKind }) =>
-      post<DesignDetail<ModelSource | DiagramSource>>('/designs', { title: name, kind, projectId, productId: null, journeyActivityId: activityId }),
+    mutationFn: ({ name, projectId, activityId, kind, format }: { format?:string; name: string; projectId: string; activityId?: string; kind: DesignKind }) =>
+      post<DesignDetail<ModelSource | DiagramSource>>('/designs', { title: name, kind, format, projectId, productId: null, journeyActivityId: activityId }),
     onSuccess: async (result, variables) => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: recordsKey(variables.projectId) }),
@@ -155,17 +157,22 @@ function DesignStudioHome() {
                 <Link className="underline" to={projectHref(`/assistant?project=${projectId}&step=${step.id}`)}>Get help with this design</Link>
               </div>}
               {!canLink && <p className="text-sm">Only the person assigned to this step can attach work. Choose Project only to save a design without adding it to this step.</p>}
-              <form className="space-y-3" onSubmit={event => {
+              <p className="text-sm"><strong>Design in SV</strong> · {studioAdvice[category??'other']}</p>
+              <form className="space-y-3"  onSubmit={event => {
                 event.preventDefault();
                 if (!title.trim() || create.isPending || journey.isLoading || !canLink) return;
                 const submitter = (event.nativeEvent as SubmitEvent).submitter;
-                const kind = submitter instanceof HTMLButtonElement && submitter.value === 'diagram' ? 'diagram' : 'model';
-                create.mutate({ name: title, projectId, activityId: step?.id, kind });
+                const choice=submitter instanceof HTMLButtonElement?submitter.value:'';
+                const format=['external','wireframe'].includes(choice)?choice:undefined;
+                const kind = choice==='diagram'||format ? 'diagram' : 'model';
+                create.mutate({ name: title, projectId, activityId: step?.id, kind, format });
               }}>
                 <label className="block text-sm">Design name<Input className="mt-1" required maxLength={120} value={title} onChange={event => setTitle(event.target.value)} /></label>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" type="submit" loading={create.isPending} disabled={journey.isLoading || !canLink || !title.trim()}>Create 3D model</Button>
                   <Button size="sm" type="submit" value="diagram" variant="secondary" disabled={create.isPending || journey.isLoading || !canLink || !title.trim()}>Create diagram</Button>
+                  <Button size="sm" type="submit" value="wireframe" disabled={create.isPending||!canLink||!title.trim()}>Create wireframe</Button>
+                  <Button size="sm" type="submit" value="external" variant="secondary" disabled={create.isPending||!canLink||!title.trim()}>Use an external design tool</Button>
                 </div>
               </form>
               {(create.error || journey.error) && <p role="alert" className="text-sm text-rose-700 dark:text-rose-400">{(create.error || journey.error)?.message}</p>}
@@ -180,7 +187,7 @@ function DesignStudioHome() {
               {designs.length > 0 && <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
                 <Input aria-label="Search designs" placeholder="Search designs by name" value={search} onChange={event => setSearch(event.target.value)} />
                 <Select aria-label="Design type" value={filter} onChange={event => setFilter(event.target.value)}>
-                  <option value="">All types</option><option value="model">3D models</option><option value="diagram">Diagrams</option><option value="sketch">Sketches</option>
+                  <option value="">All types</option><option value="external">External designs</option><option value="wireframe">Wireframes</option><option value="model">3D models</option><option value="diagram">Diagrams</option><option value="sketch">Sketches</option>
                 </Select>
               </div>}
               {designs.length > 0 && !designs.some(matches) && <p className="text-sm">No designs match your filters.</p>}
@@ -210,7 +217,7 @@ function DesignStudioHome() {
 
 function DesignListItem({ item, projectId, returnStep }: { item: ProjectDesign; projectId: string; returnStep?: string }) {
   const projectHref = useProjectHref();
-  const kind = item.kind === 'model' ? '3D model' : item.kind === 'sketch' ? 'Sketch' : 'Diagram';
+  const kind = item.format==='external'?'External design':item.format==='wireframe'?'Wireframe':item.kind === 'model' ? '3D model' : item.kind === 'sketch' ? 'Sketch' : 'Diagram';
   const Icon = item.kind === 'model' ? Box : item.kind === 'sketch' ? PencilRuler : Network;
   return <article className="min-w-0 overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-700">
     <div className="grid min-h-20 place-items-center bg-gradient-to-br from-blue-50 to-slate-100 text-blue-800 dark:from-blue-950 dark:to-zinc-800 dark:text-blue-200">

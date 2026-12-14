@@ -1,3 +1,5 @@
+import {ExternalSummary,ReviewActions} from './ArtifactEditor';
+import {Wireframes} from './Wireframes';
 import { DiagramShape } from './DiagramShape';
 import { connectorBounds } from './diagramGeometry';
 import { useMemo, useState } from 'react';
@@ -59,7 +61,7 @@ function RevisionReview({ detail, revision }: {detail:DesignDetail<Source>;revis
   });
   const project = document.projectId;
   return <main className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
-    <Link className="text-sm text-blue-700 underline dark:text-blue-300" to={project ? `/designs?project=${project}` : '/designs'}>Back to Design Studio</Link>
+    <Link className="text-sm text-blue-700 underline dark:text-blue-300" to={project ? projectHref(`/designs?project=${project}${document.journeyActivityId?'&step='+document.journeyActivityId:''}`) : '/designs'}>Back to Design Studio</Link>
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div><h1 className="text-2xl font-semibold">{document.title}</h1><p className="text-sm text-zinc-600 dark:text-zinc-400">Design review · Version {revision}</p></div>
       <div className="flex flex-wrap gap-3">
@@ -93,7 +95,12 @@ function RevisionReview({ detail, revision }: {detail:DesignDetail<Source>;revis
           {comparison.isError && <p role="alert">{comparison.error.message}</p>}
           {comparison.data && <RevisionComparison current={source} previous={comparison.data.source} revision={revision} compare={compare} />}
         </div>}
-        {'nodes' in source && <>
+        {'entries' in source && source.entries?.map(entry=><details key={entry.id}><summary>{entry.type} · {entry.fields[0].value}</summary>
+          {entry.fields.map((f,i)=><p key={i}>{f.label} · {f.value}</p>)}</details>)}
+        <ReviewActions path={path} current={Number(revision)===document.headRevision}/>
+        {'external' in source && source.external && <ExternalSummary value={source.external} path={path}/>}
+        {'screens' in source && source.screens && <Wireframes key={revision} source={source}/>}
+        {'nodes' in source && !source.external && !source.screens && <>
           <Button size="sm" variant="secondary" aria-pressed={marking} onClick={() => setMarking(!marking)}>Place pin</Button>
           {marking && <p className="text-sm">Choose a point on the diagram. With a keyboard, press Enter or Space to pin the center.</p>}
           <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-slate-100 dark:bg-zinc-800">
@@ -138,8 +145,17 @@ function RevisionComparison({current,previous,revision,compare}: {current:Source
         ['Height (mm)',current.height,previous.height],
         ['Depth (mm)',current.profile === 'circle' ? current.width : current.depth,previous.profile === 'circle' ? previous.width : previous.depth]
       ]
+    : 'external' in current && 'external' in previous && current.external && previous.external
+      ? [['File',current.external.file?.name,previous.external.file?.name],['Version',current.external.version,previous.external.version],
+        ['Tool',current.external.tool,previous.external.tool],['Description',current.external.description,previous.external.description],
+        ['Issues',current.external.issues,previous.external.issues],['Reference',current.external.url,previous.external.url]]
+    : 'screens' in current && 'screens' in previous && current.screens && previous.screens
+      ? [['Screens',current.screens.length,previous.screens.length],['Controls',current.screens.flatMap(s=>s.elements).length,previous.screens.flatMap(s=>s.elements).length]]
     : 'nodes' in current && 'nodes' in previous
-      ? [['Diagram boxes',current.nodes.length,previous.nodes.length],['Connections',current.edges.length,previous.edges.length]]
+      ? [['Diagram boxes',current.nodes.length,previous.nodes.length],['Connections',current.edges.length,previous.edges.length],
+         ['Added',current.nodes.filter(n=>!previous.nodes.some(p=>p.id===n.id)).map(n=>n.label).join(', '),''],
+         ['Removed','',previous.nodes.filter(p=>!current.nodes.some(n=>p.id===n.id)).map(p=>p.label).join(', ')],
+         ...current.nodes.flatMap(n=>{const old=previous.nodes.find(p=>p.id===n.id);return old&&old.label!==n.label?[['Label',n.label,old.label]]:[];})]
       : [];
   return <table className="w-full text-left text-sm">
     <thead><tr><th scope="col">Property</th><th scope="col">Version {revision}</th><th scope="col">Version {compare}</th></tr></thead>

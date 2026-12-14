@@ -1,3 +1,4 @@
+import {Recovery} from './Recovery';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker } from 'react-router';
@@ -65,6 +66,11 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
   });
   const busy = save.isPending || restore.isPending || publish.isPending;
   const locked = busy || !document.canEdit;
+  useEffect(()=>{
+    if(!dirty||locked||!geometry.bytes||save.isError)return;
+    const timer=setTimeout(()=>save.mutate(),5000);
+    return ()=>clearTimeout(timer);
+  },[profile,values,summary,locked,dirty,save.isError]);
   const blocker = useBlocker(({ currentLocation, nextLocation }) =>
     (dirty || busy) && currentLocation.pathname !== nextLocation.pathname
   );
@@ -89,6 +95,7 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
   }, [dirty, busy]);
 
   return <div className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
+    <Recovery doc={document} dirty={dirty} draft={{profile,values,summary}} apply={v=>{setProfile(v.profile);setValues(v.values);setSummary(v.summary);}}/>
     <header>
       {document.productId && <Link className="mb-2 inline-block text-sm font-medium text-blue-700 underline dark:text-blue-300"
         to={`/products/${document.productId}/cad?mode=studio`}>Back to product models</Link>}
@@ -98,6 +105,18 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
     <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
       <Card className="min-w-0 overflow-hidden p-3">
         <h2 className="mb-2 font-semibold">3D preview</h2>
+        {geometry.bytes&&<details className="mb-2 text-sm"><summary>Dimensioned projections · mm</summary>
+          <div className="grid gap-2 sm:grid-cols-3">{['Top','Front','Side'].map((view,index)=>{
+            const depth=profile==='circle'?draft.width:draft.depth;
+            const w=index===2?depth:draft.width,h=index===0?depth:draft.height;
+            const scale=130/Math.max(w,h),x=w*scale,y=h*scale;
+            return <figure key={view}><svg aria-label={view+' projection'} viewBox="0 0 160 160" fill="#c7e2f8" stroke="#155e97">
+              <g transform={`translate(${(160-x)/2} ${(160-y)/2})`}>
+              {!index&&profile==='circle'?<circle cx={x/2} cy={y/2} r={x/2}/>:!index&&profile==='triangle'?
+                <polygon points={`0,${y} ${x},${y} ${x/2},0`}/>:<rect width={x} height={y}/>}
+              {index===1&&profile==='triangle'&&<line x1={x/2} x2={x/2} y2={y}/>}</g>
+            </svg><figcaption>{view} · {w} × {h} mm</figcaption></figure>;
+          })}</div><p>Reference views of this primitive. Check manufacturing details independently.</p></details>}
         {geometry.bytes ? <StlViewer bytes={geometry.bytes} autoRotate={false} /> : <p className="p-3 text-sm">Enter the model dimensions to see a preview.</p>}
       </Card>
       <Card className="space-y-3 p-4">

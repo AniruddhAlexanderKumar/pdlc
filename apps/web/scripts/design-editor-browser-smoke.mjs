@@ -46,27 +46,27 @@ try {
  for(const [format,signature] of [['SVG','<svg'],['PNG','89504e470d0a1a0a']]){
   const pending=page.waitForEvent('download');await page.getByRole('button',{name:`Export ${format}`}).click();const download=await pending;const data=await readFile(await download.path());assert(format==='SVG'?data.toString().startsWith(signature):data.subarray(0,8).toString('hex')===signature);
  }
- await page.getByRole('button',{name:'Save revision'}).click();await page.getByText(/revision 2 · editable/).waitFor();assert.equal(detail.source.nodes.length,2);
+ await page.getByRole('button',{name:'Save a version'}).click();await page.getByText(/revision 2 · editable/).waitFor();assert.equal(detail.source.nodes.length,2);
  await page.reload();await page.getByRole('button',{name:'Select Control unit'}).first().waitFor();assert.equal(await page.getByRole('button',{name:'Select Control unit'}).count(),2);
  // Invalid drafts do not produce revisions; fixing them resumes autosave.
  await page.getByRole('complementary',{name:'Design navigation'}).getByRole('button',{name:'Control unit'}).first().click();
  let count=saveCount;await page.getByLabel('Box label').fill('');await page.getByText('Give every box a label before saving.').waitFor();await page.waitForTimeout(2500);assert.equal(saveCount,count);
  holdSave=true;await page.getByLabel('Box label').fill('Updated automatically');await page.getByText('Saving…').waitFor({timeout:6000});
- const dialog=page.waitForEvent('dialog').then(d=>d.accept());await page.getByRole('button',{name:'← Previous diagrams'}).click();await dialog;assert.equal(new URL(page.url()).pathname,'/designs/fixture-design');
+ const dialog=page.waitForEvent('dialog').then(d=>d.accept());await page.getByRole('button',{name:'← Design Studio'}).click();await dialog;assert.equal(new URL(page.url()).pathname,'/designs/fixture-design');
  assert.equal(await page.evaluate(()=>window.dispatchEvent(new Event('sv:before-session-change',{cancelable:true}))),false); // Alert is dismissed by Playwright.
  holdSave=false;releaseSave();await page.getByText('Saved',{exact:true}).waitFor();assert.equal(detail.source.nodes[0].label,'Updated automatically');assert.equal(saveCount,count+1);
  // A lost response may have committed: no automatic retries and local draft remains available.
  loseResponse=true;await page.getByRole('button',{name:'Add box'}).click();await page.getByRole('alert').getByText(/Autosave is paused/).waitFor({timeout:6000});count=saveCount;await page.waitForTimeout(2500);assert.equal(saveCount,count);assert.equal(await page.getByRole('button',{name:'Select New box'}).count(),1);
  const backupEvent=page.waitForEvent('download');await page.getByRole('button',{name:'Download draft JSON'}).click();const backup=JSON.parse((await readFile(await (await backupEvent).path())).toString());assert.equal(backup.source.nodes.length,3);
  // Explicit retry is conflict-safe when the unknown request committed.
- loseResponse=false;await page.getByRole('button',{name:'Save revision'}).click();await page.getByRole('alert').getByText('This design changed in another session.').waitFor();assert.equal(await page.getByRole('button',{name:'Select New box'}).count(),1);
+ loseResponse=false;await page.getByRole('button',{name:'Save a version'}).click();await page.getByRole('alert').getByText('This design changed in another session.').waitFor();assert.equal(await page.getByRole('button',{name:'Select New box'}).count(),1);
  // Reload intentionally discards the local draft after the conflict. A non-committing failure
  // can be retried explicitly, and a successful retry allows later edits to autosave again.
  page.once('dialog',d=>d.accept());await page.reload();await page.getByRole('heading',{name:'Fixture diagram'}).waitFor();
  failSave=true;await page.getByRole('button',{name:'Add box'}).click();await page.getByRole('alert').getByText('Temporary fixture failure').waitFor({timeout:6000});
- failSave=false;await page.getByRole('button',{name:'Save revision'}).click();await page.getByText('Saved',{exact:true}).waitFor();count=saveCount;
+ failSave=false;await page.getByRole('button',{name:'Save a version'}).click();await page.getByText('Saved',{exact:true}).waitFor();count=saveCount;
  await page.getByRole('button',{name:'Add box'}).click();await page.getByText('Saved',{exact:true}).waitFor({timeout:6000});assert.equal(saveCount,count+1);
- detail={...detail,document:{...detail.document,canEdit:false}};await page.reload();await page.getByRole('heading',{name:'Fixture diagram'}).waitFor();assert(await page.getByRole('button',{name:'Add box'}).isDisabled());assert(await page.getByRole('button',{name:'Save revision'}).isDisabled());
+ detail={...detail,document:{...detail.document,canEdit:false}};await page.reload();await page.getByRole('heading',{name:'Fixture diagram'}).waitFor();assert(await page.getByRole('button',{name:'Add box'}).isDisabled());assert(await page.getByRole('button',{name:'Save a version'}).isDisabled());
  await page.setViewportSize({width:390,height:900});const canvas=page.getByLabel('Conceptual diagram canvas');const large=(await canvas.boundingBox()).width;await page.getByRole('button',{name:'Zoom out'}).click();assert((await canvas.boundingBox()).width<large);
  for(const width of [390,1440]){await page.setViewportSize({width,height:900});const sizes=await page.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));assert(sizes.scroll<=sizes.width,JSON.stringify(sizes));}
  assert.deepEqual(errors,[]);console.log('PASS local mocked editor: interactions, exports, autosave, validation, pending guard, lost response and conflict retention');

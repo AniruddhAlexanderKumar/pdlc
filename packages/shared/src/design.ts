@@ -5,7 +5,7 @@ export type DiagramNode = {
   shape?: typeof DIAGRAM_SHAPES[number]; color?: string;
 };
 export type DiagramEdge = { id: string; from: string; to: string; label: string };
-export type DiagramSource = { screens?: Screen[]; external?: ExternalRevision; schemaVersion: 1; nodes: DiagramNode[]; edges: DiagramEdge[] };
+export type DiagramSource = { entries?:{id:string;type:string;fields:{label:string;value:string}[]}[]; screens?: Screen[]; external?: ExternalRevision; schemaVersion: 1; nodes: DiagramNode[]; edges: DiagramEdge[] };
 export type ModelSource = {
   schemaVersion: 1;
   profile: 'rectangle' | 'circle' | 'triangle';
