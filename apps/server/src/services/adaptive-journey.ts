@@ -28,6 +28,10 @@ const ancestry: Record<AdaptiveCategory, JourneyTemplateId> = {
   electronics: 'hardware',
   software: 'software',
   research: 'research',
+  digital: 'software',
+  marketplace: 'general',
+  service: 'general',
+  other: 'general',
   hybrid: 'general'
 };
 

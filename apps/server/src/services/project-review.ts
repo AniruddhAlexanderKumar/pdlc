@@ -21,12 +21,18 @@ function possibleConflict(requirement: string, decision: string) {
 }
 
 export function projectReview(context: Context, question: string) {
-  const review = /project review|review my project|progress summary/i.test(question);
+  const review = /product type|subsystems?|integration issues?|project review|review my project|progress summary/i.test(question);
   const designs = /requirements?|decisions?|contradict|design (?:reflect|match|change)|revisit|traceability/i.test(question);
   const change = /audience|budget|resources?|adaptation|pending changes|affected work/i.test(question);
   const evidence = /missing evidence|evidence.*missing|preventing|blocking|blockers|unresolved/i.test(question);
   if (!review && !designs && !change && !evidence) return null;
   const lines = ['### Recorded project review', 'Journey progress · ' + context.percent + '%'];
+  if (context.profile?.category) {
+    const p = context.profile;
+    lines.push('Product type (' + (p.provenance?.category ?? 'recorded') + ') · ' + p.category);
+    if (p.subsystems?.length) lines.push('Planned interfaces · ' + p.subsystems.join(', ') +
+      '. Check handoffs and recovery against recorded integration results before assuming compatibility.');
+  }
   const refs = new Map<string, string>();
   const next = context.nextAction;
   if (next) refs.set(next.activityId, next.title);

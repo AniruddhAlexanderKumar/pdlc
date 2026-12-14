@@ -171,3 +171,62 @@ test('unfamiliar concepts preserve uncertainty and specialist projects keep revi
     assert.ok(steps.every(a => !a.completionPolicy.studioRequired && a.key !== 'launch-work'));
   }
 });
+
+test('product matrix distinguishes graphs even with names and identifiers removed', () => {
+  const cases = [
+    ['Building a physical water filtration device', 'physical', 'supply-limits', 'research'],
+    ['Developing a mobile banking application', 'software', 'security', 'decision'],
+    ['Designing an Arduino-based environmental sensor', 'electronics', 'system-test', 'test'],
+    ['Developing a mechanical transmission system', 'mechanical', 'tolerances', 'decision'],
+    ['Building an AI-powered SaaS platform', 'digital', 'model-evaluation', 'file'],
+    ['Creating a two-sided staffing marketplace', 'marketplace', 'margin', 'budget'],
+    ['Starting an on-demand cleaning service', 'service', 'staff', 'decision'],
+    ['Developing a companion app and connected physical device', 'hybrid', 'interface-contract', 'decision'],
+    ['Conducting an independent scientific study', 'research', 'replicate', 'file'],
+    ['A whisper index', 'other', 'plan-work', 'decision']
+  ] as const;
+  const graphs = new Set();
+  for (const [idea, category, key, evidence] of cases) {
+    const plan = makeAdaptivePlan({ idea }, { requireStudio:true, requireReleaseReview:true });
+    assert.equal(plan.profile.category, category);
+    const steps = work(plan);
+    assert.equal(steps.find(step => step.key === key)?.completionPolicy.evidence, evidence);
+    assert.ok(steps.every(step => step.completionPolicy.criteria.length > 15));
+    graphs.add(JSON.stringify(plan.stages.map(stage => stage.activities.map(step =>
+      [step.completionPolicy.evidence, step.dependencies.map(d => steps.findIndex(s => s.key === d))]))));
+    const resumed = makeAdaptivePlan({ idea, stage:'test' }, { requireReleaseReview:true });
+    assert.equal(resumed.stages[0].key, 'resume');
+    assert.ok(!work(resumed).some(a => a.key === 'prototype-work'));
+    assert.ok(work(resumed).some(a => a.completionPolicy.reviewRequired));
+  }
+  assert.equal(graphs.size, cases.length);
+});
+
+test('deliverable, industry, technology and explicit type are independent', () => {
+  assert.equal(inferAdaptiveCategory('Software platform serving hardware manufacturers'), 'software');
+  assert.equal(inferAdaptiveCategory('A dashboard for electronics suppliers'), 'software');
+  assert.equal(inferAdaptiveCategory('An app or a cleaning service'), undefined);
+  const profile = makeAdaptivePlan({idea:'An AI-powered SaaS platform for banking'}).profile;
+  assert.deepEqual([profile.industry, profile.technology, profile.businessModel], ['banking','AI','SaaS']);
+  const override = makeAdaptivePlan({idea:'Clothing marketplace', category:'software'});
+  assert.equal(override.profile.provenance?.category, 'explicit');
+  assert.ok(work(override).some(a => a.key === 'security'));
+  assert.ok(!work(override).some(a => a.key === 'margin' || a.key === 'fabric-supply'));
+  for (const idea of ['Aviation device','High-voltage app','Hazardous materials service','Medical platform','Aerospace concept']) {
+    const steps = work(makeAdaptivePlan({idea, category:'software'}, {requireStudio:true}));
+    assert.ok(steps.some(a => a.key === 'scope-review' && a.completionPolicy.reviewRequired));
+    assert.ok(!steps.some(a => a.key === 'prototype-work' || a.completionPolicy.studioRequired));
+  }
+});
+
+test('hybrid integration waits for each applicable subsystem, including when resuming', () => {
+  for (const stage of ['discover','test'] as const) {
+    const plan = makeAdaptivePlan({idea:'Mechanical device with Arduino sensors, firmware and companion app', stage});
+    const activities = work(plan);
+    assert.equal(plan.profile.subsystems?.length,5);
+    assert.deepEqual(activities.find(a=>a.key === 'interface-contract')?.dependencies,
+      plan.profile.subsystems?.map(part => 'part-' + part));
+    const before = activities.find(a=>a.key === (stage === 'test' ? 'test-work' : 'design-work'));
+    assert.ok(before?.dependencies.includes('interface-contract'));
+  }
+});

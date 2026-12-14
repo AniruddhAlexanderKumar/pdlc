@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
-import { PROJECT_DESTINATIONS } from '@sv/shared';
+import { ADAPTIVE_CATEGORIES, PROJECT_DESTINATIONS } from '@sv/shared';
 import { auth, requireRole } from '../auth/session.js';
 import { forbidden, parse, route, shortText, uuid } from '../lib/http.js';
 import { initializePersonalProject, listPersonalProjects, readPersonalProject, rememberPersonalProject, updatePersonalProject } from '../services/personal-projects.js';
@@ -28,9 +28,9 @@ const createLimiter = rateLimit({
 personalProjectsRouter.post('/', requireRole('owner', 'admin'), createLimiter, route(async (req, res) => {
   const body = parse(z.object({
     idea: z.string().max(2000).refine(value => Boolean(value.trim()), 'Describe what you want to build.'),
-    requestId: uuid
+    category: z.enum(ADAPTIVE_CATEGORIES).optional(), requestId: uuid
   }).strict(), req.body);
-  res.status(201).json(await initializePersonalProject(auth(req), body.requestId, body.idea));
+  res.status(201).json(await initializePersonalProject(auth(req), body.requestId, body.idea, body.category));
 }));
 
 personalProjectsRouter.get('/:projectId', route(async (req, res) => {

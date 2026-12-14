@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, FolderClosed, Plus } from 'lucide-react';
-import type { PersonalProject } from '@sv/shared';
+import { ADAPTIVE_CATEGORIES, ADAPTIVE_CATEGORY_LABELS, inferAdaptiveCategory, type AdaptiveCategory, type PersonalProject } from '@sv/shared';
 import { api, ApiError, patch } from '../api/client';
 import { useSession } from '../api/hooks';
 import { useProjectJourney } from '../api/projectJourney';
@@ -125,12 +125,12 @@ function EditProject({ project, error, pending, onClose, onSave }: { project: Pe
   </Modal>;
 }
 
-type Draft = { idea: string; requestId?: string };
+type Draft = { category?: AdaptiveCategory; idea: string; requestId?: string };
 
 function readDraft(key: string): Draft {
   try {
     const draft = JSON.parse(localStorage.getItem(key) ?? '{}');
-    if (typeof draft.idea === 'string') return { idea: draft.idea.slice(0, 2000), requestId: typeof draft.requestId === 'string' ? draft.requestId : undefined };
+    if (typeof draft.idea === 'string') return { category: ADAPTIVE_CATEGORIES.find(c => c === draft.category), idea: draft.idea.slice(0, 2000), requestId: typeof draft.requestId === 'string' ? draft.requestId : undefined };
   } catch { /* Storage may be blocked. */ }
   return { idea: '' };
 }
@@ -143,6 +143,7 @@ export function NewPersonalProjectPage() {
 
 function NewPersonalProject({ storageKey }: { storageKey: string }) {
   const [draft, setDraft] = useState(() => readDraft(storageKey));
+  const inferred = inferAdaptiveCategory(draft.idea);
   const [interrupted] = useState(() => Boolean(draft.requestId));
   const [working, setWorking] = useState(false);
   const mounted = useRef(false);
@@ -183,8 +184,17 @@ function NewPersonalProject({ storageKey }: { storageKey: string }) {
       <label htmlFor="personal-project-idea" className="block text-lg font-semibold">What do you want to build?</label>
       <p id="personal-project-hint" className="text-sm leading-6 text-zinc-600 dark:text-zinc-400">Describe your product idea in a few lines. We'll organize your development journey for you.</p>
       <Textarea id="personal-project-idea" aria-describedby="personal-project-hint" rows={5} required maxLength={2000} disabled={working}
-        value={draft.idea} readOnly={Boolean(draft.requestId)} onChange={event => remember({ idea: event.target.value })}
+        value={draft.idea} readOnly={Boolean(draft.requestId)} onChange={event => remember({ ...draft, idea: event.target.value })}
         placeholder="I want to build a reusable smart water bottle that reminds people to stay hydrated and tracks their daily water consumption." />
+      {draft.idea.trim() && <label className="block text-sm">
+        {draft.category ? 'Your product type' : inferred ? 'Suggested product type' : 'What will people use or receive?'}
+        <select aria-label="Product type" className="mt-1 block w-full rounded-lg border bg-transparent p-2"
+          disabled={working || Boolean(draft.requestId)} value={draft.category ?? ''}
+          onChange={event => remember({ ...draft, category: ADAPTIVE_CATEGORIES.find(c => c === event.target.value) })}>
+          <option value="">{inferred ? 'Suggested · ' + ADAPTIVE_CATEGORY_LABELS[inferred] : 'Unsure · Explore the concept first'}</option>
+          {ADAPTIVE_CATEGORIES.map(c => <option key={c} value={c}>{ADAPTIVE_CATEGORY_LABELS[c]}</option>)}
+        </select>
+      </label>}
       {interrupted && draft.requestId && !working && !create.isError && <p className="text-sm">Your idea is saved. Continue the previous creation request.</p>}
       {create.isError && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{create.error.message} Your idea is saved here.</p>}
       {create.error instanceof ApiError && [400, 409].includes(create.error.status) && <Button variant="secondary" onClick={() => {

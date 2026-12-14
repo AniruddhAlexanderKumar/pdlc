@@ -1,3 +1,4 @@
+import { adaptiveProfileSchema } from '@sv/shared';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import type { AuthContext } from '../auth/session.js';
@@ -45,7 +46,10 @@ export async function projectTrace(trx: Db, workspaceId: string, projectId: stri
   });
   const pending = await sql<{count:number}>`SELECT count(*)::int AS count FROM journey_adaptations
     WHERE project_id=${projectId}::uuid AND status='pending'`.execute(trx);
-  return { requirements: requirements.rows, designs, links, pending: pending.rows[0].count };
+  const journey = await trx.selectFrom('project_journeys').select('adaptive_profile')
+    .where('project_id', '=', projectId).executeTakeFirst();
+  const profile = adaptiveProfileSchema.safeParse(journey?.adaptive_profile).data;
+  return { category: profile?.category, subsystems: profile?.subsystems, source: profile?.provenance?.category, requirements: requirements.rows, designs, links, pending: pending.rows[0].count };
 }
 
 export async function recordDesignDecision(actor: AuthContext, projectId: string, input: Decision) {

@@ -1,3 +1,4 @@
+import { ADAPTIVE_CATEGORY_LABELS, type AdaptiveCategory } from '@sv/shared';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,6 +11,7 @@ import { Button, Select, Textarea } from '../ui';
 import { designUrl } from './StepWork';
 
 type Trace = {
+  category?: AdaptiveCategory; subsystems?: string[]; source?: string;
   pending: number;
   requirements: { id: string; label: string; version: number; activityId: string | null; text: string | null }[];
   designs: ProjectDesign[];
@@ -46,9 +48,13 @@ export function ProjectTrace({ projectId, designId, inJourney }: { projectId: st
   const data = trace.data;
   if (trace.isError) return <button className={linkStyle} onClick={() => void trace.refetch()}>Retry loading design decisions</button>;
   if (!data) return null;
+  const product = data.category && <p className="text-sm">
+    {data.source === 'inferred' ? 'Suggested type' : 'Product type'} · {data.category === 'hybrid' && !data.subsystems ? 'Other or hybrid project' : ADAPTIVE_CATEGORY_LABELS[data.category]}
+    {data.subsystems?.length ? ' · ' + data.subsystems.join(' / ') : ''}
+  </p>;
   const pending = !inJourney && data.pending > 0
     ? <Link className={linkStyle} to={href('/?project=' + projectId) + '#journey-updates'}>Journey updates to review · {data.pending}</Link> : null;
-  if (!data.requirements.length) return <>{pending}
+  if (!data.requirements.length) return <>{product}{pending}
     {data.designs.length > 0 && !inJourney && <p className="text-sm">No requirements recorded yet. <Link className={linkStyle} to={href('/?project=' + projectId)}>Open Journey</Link></p>}
   </>;
   const req = data.requirements.find(r => r.id === requirement);
@@ -56,7 +62,7 @@ export function ProjectTrace({ projectId, designId, inJourney }: { projectId: st
   const current = data.links.find(l => l.requirementId === requirement && l.designId === design);
   const stale = data.links.filter(l => l.needsReview).length;
   const missing = data.requirements.filter(r => !data.links.some(l => l.requirementId === r.id));
-  return <>{pending}<details className="min-w-0 rounded-xl border border-zinc-200 p-3 text-sm dark:border-zinc-700">
+  return <>{product}{pending}<details className="min-w-0 rounded-xl border border-zinc-200 p-3 text-sm dark:border-zinc-700">
     <summary className="cursor-pointer font-semibold">Requirements and designs · {data.links.length} linked
       {stale > 0 && <span className="text-amber-700 dark:text-amber-300"> · {stale} to revisit</span>}</summary>
     <div className="mt-3 space-y-3 break-words">

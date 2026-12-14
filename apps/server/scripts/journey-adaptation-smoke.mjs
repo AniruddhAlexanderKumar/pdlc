@@ -135,7 +135,7 @@ const { data: adaptive } = await owner('POST', '/projects', {
 }, 201);
 const adaptiveRoot = `/journeys/projects/${adaptive.id}`;
 const { data: adaptiveJourney } = await owner('GET', adaptiveRoot, undefined, 200);
-const [discover, validate, planning, designing] = adaptiveJourney.stages;
+const [discover, validate, planning, architecture, designing] = adaptiveJourney.stages;
 const discovery = discover.activities[0];
 const research = validate.activities[0];
 const [requirements, budget] = planning.activities;
@@ -189,6 +189,15 @@ await owner('PUT', `/designs/${diagram.document.id}`, {
 await complete(designTask, 400);
 await addRecord(designTask, { kind: 'diagram', designId: diagram.document.id });
 await complete(designTask);
+// A saved screen alone cannot unlock a software build.
+await owner('PATCH', activity(prototypeTask), { status: 'in_progress' }, 400);
+const [story, access] = architecture.activities;
+assert.deepEqual(architecture.activities.map(a => a.completionPolicy.evidence), ['requirement','decision']);
+await assignTo(story);
+await assignTo(access);
+await addRecord(story, { kind:'requirement', label:'Borrowing flow', state:'Done', text:'A borrower can reserve an available tool but cannot double book.' });
+await complete(story);
+await addRecord(access, { kind:'decision', label:'Access rules', text:'Only librarians can edit inventory to avoid accidental changes.', complete:true });
 await owner('PATCH', activity(prototypeTask), { status: 'in_progress' }, 200);
 const { data: completed } = await owner('GET', adaptiveRoot, undefined, 200);
 assert.ok(completed.summary.percent > 0 && completed.summary.percent < 100);
