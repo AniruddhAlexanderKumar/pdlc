@@ -1268,7 +1268,7 @@ export function createAssistantRunner(overrides?: Partial<AssistantRunnerDeps>) 
   }
 
   async function resolveRunWorkspaceRoot(run: RunRow): Promise<string | null> {
-    if (!run.project_id) return null;
+    if (config.isProd || !run.project_id) return null;
     if (runProjectRoots.has(run.id)) {
       return runProjectRoots.get(run.id) ?? null;
     }

@@ -1,3 +1,4 @@
+import { config } from '../config.js';
 import { projectTrace } from './project-trace.js';
 import { createHash } from 'node:crypto';
 import fsPromises from 'node:fs/promises';
@@ -195,7 +196,7 @@ export async function loadOrbitProjectContext(
     throw notFound('Project');
   }
 
-  const workspaceRoot = await ensureProjectWorkspaceDir(workspaceId, projectId, projectRow.workspace_root);
+  const workspaceRoot = config.isProd ? '' : await ensureProjectWorkspaceDir(workspaceId, projectId, projectRow.workspace_root);
 
   const [journey, issueRows, dirEntries] = await Promise.all([
     assistantProjectContext(workspaceId, projectId, activityId, designId, viewer).catch((error) => {
@@ -217,7 +218,7 @@ export async function loadOrbitProjectContext(
       ORDER BY updated_at DESC, issue_number DESC
       LIMIT 15
     `.execute(db),
-    fsPromises.readdir(workspaceRoot, { withFileTypes: true }).catch(() => [])
+    config.isProd ? [] : fsPromises.readdir(workspaceRoot, { withFileTypes: true }).catch(() => [])
   ]);
 
   const workspaceFiles = dirEntries

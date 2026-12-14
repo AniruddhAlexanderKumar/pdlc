@@ -130,7 +130,7 @@ const production = parsed.data.NODE_ENV === 'production';
 export const config = {
   ...parsed.data,
   PRE_LAUNCH_MODE: production
-    ? !(parsed.data.PUBLIC_RELEASE_AUTHORIZED && parsed.data.PRE_LAUNCH_MODE === false)
+    ? !(parsed.data.PUBLIC_RELEASE_AUTHORIZED && parsed.data.PRE_LAUNCH_MODE === false && new URL(parsed.data.APP_URL).protocol === 'https:')
     : parsed.data.PRE_LAUNCH_MODE ?? false,
   ASSISTANT_OPERATOR_ENABLED: !production && parsed.data.ASSISTANT_OPERATOR_ENABLED,
   CAD_NATIVE_EXPERIMENTAL: !production && parsed.data.CAD_NATIVE_EXPERIMENTAL,

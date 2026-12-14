@@ -153,6 +153,9 @@ export function verifyOrigin(req: Request, _res: Response, next: NextFunction) {
   const origin = req.get('origin') ?? (req.get('referer') ? safeOrigin(req.get('referer')!) : null);
   if (origin) {
     if (origin === config.appOrigin) return next();
+    // Local Vite and API may use different ports. Commercial writes must
+    // match the single configured browser origin, including scheme and port.
+    if (config.isProd) return next(forbidden('Cross-origin request blocked'));
     const originHost = safeHost(origin);
     const reqHost = (req.get('x-forwarded-host') || req.get('host') || '').split(':')[0];
     if (originHost && (originHost === reqHost || originHost === 'pdlc.dalvigroup.co.in' || originHost === 'pdlc-platform.onrender.com')) {

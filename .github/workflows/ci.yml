@@ -27,8 +27,10 @@ jobs:
       - run: npm ci
       - name: Verify no exposed credentials in blueprints or deployment configs
         run: |
-          if git grep -En '(postgres|postgresql)://[^:]+:[^@]+@(?!localhost|127\.0\.0\.1|postgres|db:)' render.yaml deploy/ 2>/dev/null; then
-            echo "::error::Detected hardcoded database credentials in blueprint or deployment configuration!"
+          status=0
+          git grep -qP 'postgres(?:ql)?://[^:\s<]+:[^@\s]+@(?!localhost[:/]|127\.0\.0\.1[:/]|postgres[:/]|db[:/])' -- render.yaml deploy/ || status=$?
+          if [ "$status" -ne 1 ]; then
+            echo "::error::Database credential check failed. Review deployment files privately."
             exit 1
           fi
       - run: npm run typecheck
