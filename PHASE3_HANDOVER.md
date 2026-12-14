@@ -70,3 +70,19 @@ For the optional sketch API, start a third isolated server with `CAD_NATIVE_EXPE
 - The live review is bounded to recent or focused data. An absent link is a question for review. Arbitrary semantic contradictions, measurements across different units and inspection of CAD geometry are outside the verified feature set.
 - Synchronization uses server reads, invalidation and visible-tab refresh. Existing answers represent their original snapshots. Ask again or refresh after another user changes the project. There is no real-time push guarantee or production-scale latency claim.
 - Before release, evaluate live providers under an approved cost limit, validate with non-technical users, conduct an independent security and launch review and confirm the production gate configuration. No merge, deployment or release authorization is implied.
+
+## Verification results · 14 December 2026
+
+Implementation commits 4c4e6fc, bf078d8 and 3f6a481. The subsequent handover commit records verification. The working tree started clean. No unrelated user files, launch settings, deployment configuration, migrations or package manifests were changed.
+
+| Check | Actual result |
+|---|---|
+| Root typecheck, tests, production build | Passed. 322 tests across four workspaces (44, 111, 107, 60). Vite reported existing bundle size and Tailwind sourcemap warnings. The final server-only change preserving historical labels passed the server build, typecheck, 107 tests, adaptation suite and unified workflow rerun. |
+| PostgreSQL 18.4, API, workspace modes | Fresh migrations through 050, general smoke and workspace checks passed. No new schema to upgrade. |
+| Journey | Ten-description evaluation, Journey smoke, concurrent adaptation and evidence checks, team approval and stale decision checks passed. |
+| Assistant | Status, environment, controlled provider, workspace, personal creation failure and retry suites passed. All three formerly failing scripts retain their assertions. |
+| Design | Design Studio API, product CAD, isolated native sketch API and sketch persistence after restart passed. |
+| Browser | Chromium personal workspace, Journey UI, pre-launch and unified-project suites passed. Desktop and mobile viewports, native STL, project switching, team work and sign-in recovery exercised. |
+| Cross-component state | A saved decision appeared in Orbit, a newer design triggered a mobile warning, drafting did not submit, an outdated approval conflicted, concurrent decisions returned 200 and 409, rejection left the requirement untouched and approval preserved a completed step. Orbit reflected the new recommendation and confirmed audience. The brief retained the earlier decision. Foreign designs were rejected across packaging, research and multidisciplinary projects. |
+
+The first browser selector for the new form did not match the accessible select name. A role-based locator fixed the test. The isolated sketch flag and controlled provider setup above are necessary for those checks. The complete root test suite and the listed application checks were run. Unrelated standalone experimental founder, marketing and infrastructure fixtures are outside this verification. No production deployment was performed.
