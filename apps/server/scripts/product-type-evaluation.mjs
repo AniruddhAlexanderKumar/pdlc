@@ -73,7 +73,31 @@ for (const [category, idea] of cases) {
   const updated = await api(root);
   assert.equal(updated.stages[0].milestone.achieved,true);
   assert.notEqual(updated.summary.nextAction.activityId,first.id);
-  saved.push([root,updated.stages]);
+  if (category === 'research') {
+    // A negative result is valid research evidence. Exercise real uploads and completion checks.
+    for (const step of steps.slice(1,9)) {
+      const evidence = step.completionPolicy.evidence;
+      if (evidence === 'file') {
+        const file = await fetch(origin+'/api'+root+'/records/files/'+step.id+'?filename=observations.txt',{
+          method:'POST',headers:{origin,cookie,'content-type':'application/octet-stream'},
+          body:'Disposable study fixture. No observed difference between groups. Limited sample.'
+        });
+        assert.equal(file.status,201);
+      } else {
+        const text = 'Disposable review of study groups, sampling limits and differences.';
+        await api(root+'/records',{activityId:step.id,kind:evidence,label:'Study record',text,
+          ...(evidence === 'requirement' ? {state:'Done'} : {})});
+      }
+      const complete = await fetch(origin+'/api/journeys/activities/'+step.id,{
+        method:'PATCH',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify({status:'completed'})
+      });
+      assert.equal(complete.status,200,await complete.text());
+    }
+    const result = await api(root);
+    assert.ok(result.stages.flatMap(s=>s.activities).slice(0,9).every(a=>a.state==='completed'));
+    assert.ok(result.stages.flatMap(s=>s.activities).some(a=>a.completionPolicy.reviewRequired && a.state!=='completed'));
+    saved.push([root,result.stages]);
+  } else saved.push([root,updated.stages]);
 }
 assert.equal(shapes.size,cases.length);
 for (const [root,stages] of saved) assert.deepEqual((await api(root)).stages,stages);
