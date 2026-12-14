@@ -155,3 +155,19 @@ test('unbuilt prototypes stay in scope and reported constraints do not become au
   assert.ok(work(plan).some(step => step.key === 'prototype-work'));
   assert.equal(makeAdaptivePlan({ idea: "I don't have a prototype." }).profile.stage, undefined);
 });
+
+test('unfamiliar concepts preserve uncertainty and specialist projects keep review gates', () => {
+  for (const idea of ['A memory loom for neighbourhood stories', 'A folding library of sounds', 'An index of vanishing colours']) {
+    const plan = makeAdaptivePlan({ idea });
+    assert.equal(plan.profile.idea, idea);
+    assert.equal(plan.profile.budget, undefined);
+    assert.equal(plan.profile.schedule, undefined);
+    assert.ok(plan.profile.assumptions?.length);
+    assert.equal(work(plan)[0].dependencies.length, 0);
+  }
+  for (const idea of ['An existing clinical app', 'A radiation monitoring concept', 'A surgical planning website', 'A life support concept for patients']) {
+    const steps = work(makeAdaptivePlan({ idea }, { requireStudio: true }));
+    assert.ok(steps.some(a => a.key === 'scope-review' && a.completionPolicy.reviewRequired));
+    assert.ok(steps.every(a => !a.completionPolicy.studioRequired && a.key !== 'launch-work'));
+  }
+});

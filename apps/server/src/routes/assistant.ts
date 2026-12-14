@@ -772,8 +772,27 @@ assistantRouter.post(
       } else {
         const projectRequest = text.match(/^create (?:a )?project (?:named |called )?["“]([^"”]+)["”] with key ([a-z0-9]+)[.!]?$/i);
         const taskRequest = text.match(/^create (?:a )?task (?:named |called )?["“]([^"”]+)["”][.!]?$/i);
-        if (projectRequest || taskRequest) {
-          if (projectRequest && a.role === 'member') throw forbidden('Only owners and admins can create projects');
+        const update = text.match(/^set task ([a-z][a-z0-9]{1,9})-(\d{1,9}) (priority|status) to ([a-z ]+?)[.!]?$/i);
+        if (update) {
+          if (!c.project_id) throw badRequest('Choose a project before changing a task.');
+          if (c.project_key !== update[1].toUpperCase()) throw badRequest('This task is not in the selected project.');
+          const issue = await db.selectFrom('issues').select(['id','summary','priority','status','issue_number','stage_id','assignee_id'])
+            .where('project_id', '=', c.project_id).where('issue_number', '=', Number(update[2])).executeTakeFirst();
+          if (!issue) throw badRequest('Task not found.');
+          const status = update[3].toLowerCase() === 'status';
+          if (status && issue.stage_id) assertCanDoJourneyWork(a, issue);
+          const next = (status ? ISSUE_STATUSES : ISSUE_PRIORITIES).find(value => value.toLowerCase() === update[4].toLowerCase());
+          if (!next) throw badRequest('Choose a supported task status or priority.');
+          if (next === (status ? issue.status : issue.priority)) throw badRequest('The task already has this value.');
+          const payload = { projectId: c.project_id, issueId: issue.id, summary: issue.summary,
+            issueKey: `${c.project_key}-${issue.issue_number}`,
+            ...(status ? { previousStatus: issue.status, nextStatus: next } : { previousPriority: issue.priority, nextPriority: next }) };
+          await sql`INSERT INTO assistant_actions(conversation_id,workspace_id,user_id,kind,payload)
+            SELECT id,workspace_id,user_id,${status ? 'update_issue_status' : 'update_issue_priority'},${JSON.stringify(payload)}::jsonb
+            FROM assistant_conversations WHERE id=${c.id}::uuid AND workspace_id=${a.workspaceId}::uuid AND user_id=${a.userId}::uuid`.execute(db);
+          editReply = 'Review and confirm the proposed task change.';
+        } else if (projectRequest || taskRequest) {
+          if (projectRequest && a.role === 'member') throw forbidden('Only workspace owners and admins can create projects');
           if (taskRequest && !c.project_id) throw badRequest('Choose a project before creating a task');
           const payload = projectRequest
             ? { name: parse(shortText(120).min(1), projectRequest[1]), key: parse(projectKey, projectRequest[2]) }
@@ -897,7 +916,17 @@ assistantRouter.post(
     ];
 
     const quickJourneyQuestion = /^(summari[sz]e (this )?journey|what should i (work on|do) next\??|show blockers and pending approvals)$/i.test(text);
-    if (activeJourney && c.project_id && /^what am i missing[?]?$/i.test(text)) {
+    if (!c.project_id && /^(?:show|list) (?:my |the )?projects[?.]?$/i.test(text)) {
+      reply = workspaceProjects.length ? workspaceProjects.map(p => p.project_key + ' · ' + p.name).join('\n') : 'There are no projects in this workspace.';
+      sources = workspaceProjects.map(p => ({ type: 'project', recordId: p.id, title: p.name, url: '/?project=' + p.id }));
+    } else if (c.project_id && /^summari[sz]e (?:this )?project progress[?.]?$/i.test(text)) {
+      reply = [activeJourney ? 'Journey progress · ' + activeJourney.percent + '%' : 'No Journey recorded.',
+        ...currentProjectIssues.map(i => i.summary + ' · ' + i.status)].join('\n');
+      sources = currentProjectIssues.map(i => ({ type: 'issue', recordId: i.id, title: i.summary, url: '/projects/' + c.project_id + '/issues?issueId=' + i.id }));
+    } else if (!c.project_id && guides.length && /^how\b/i.test(text)) {
+      reply = guides.map(d => d.title + '\n' + d.body).join('\n\n');
+      sources = guides.map(d => ({ type: 'help', title: d.title, slug: d.slug, url: '/help/' + d.slug }));
+    } else if (activeJourney && c.project_id && /^what am i missing[?]?$/i.test(text)) {
       const readiness = activeJourney.readiness;
       const gaps = readiness?.blockers.slice(0, 3) ?? [];
       const next = activeJourney.nextAction;
@@ -961,7 +990,7 @@ Separate recorded project information from your suggestions and assumptions. Fla
         );
         isAiGenerated = true;
       } catch (error) {
-        if (error instanceof HttpError && error.status === 429) {
+        if (error instanceof HttpError && [402, 429].includes(error.status)) {
           reply = error.message;
           sources = [];
         } else if (activeJourney?.focusedDesign) {
@@ -1065,7 +1094,7 @@ assistantRouter.post(
           return resolveWorkspaceBatch(trx, a, act as unknown as Parameters<typeof resolveWorkspaceBatch>[2], 'confirm');
         let outcome: { url: string; label: string };
         if (act.kind === 'create_project') {
-          if (a.role === 'member') throw forbidden('Only owners and admins can create projects');
+          if (a.role === 'member') throw forbidden('Only workspace owners and admins can create projects');
           const p = parse(z.object({ name: shortText(120).min(1), key: z.string().regex(/^[A-Z][A-Z0-9]{1,9}$/) }).strict(), act.payload);
           const existing = await trx
             .selectFrom('projects')
