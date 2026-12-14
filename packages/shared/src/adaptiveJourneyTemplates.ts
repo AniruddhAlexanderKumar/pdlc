@@ -560,7 +560,7 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
       'Open Design Studio. ' + step.description.slice(0, 215),
       'Save your design on this step and mark the design task complete.'
     ];
-    step.completionPolicy.criteria = 'Save a design with work in it in Design Studio, then finish this step.';
+    step.completionPolicy.criteria = 'Save an eligible native design or attach a documented external design revision in Studio, then finish this step.';
     return step;
   }
   function standaloneStudioDesign() {

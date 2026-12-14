@@ -98,7 +98,7 @@ function RevisionReview({ detail, revision }: {detail:DesignDetail<Source>;revis
         {'entries' in source && source.entries?.map(entry=><details key={entry.id}><summary>{entry.type} · {entry.fields[0].value}</summary>
           {entry.fields.map((f,i)=><p key={i}>{f.label} · {f.value}</p>)}</details>)}
         <ReviewActions path={path} current={Number(revision)===document.headRevision}/>
-        {'external' in source && source.external && <ExternalSummary value={source.external} path={path}/>}
+        {'external' in source && source.external && <ExternalSummary key={revision} value={source.external} path={path}/>}
         {'screens' in source && source.screens && <Wireframes key={revision} source={source}/>}
         {'nodes' in source && !source.external && !source.screens && <>
           <Button size="sm" variant="secondary" aria-pressed={marking} onClick={() => setMarking(!marking)}>Place pin</Button>

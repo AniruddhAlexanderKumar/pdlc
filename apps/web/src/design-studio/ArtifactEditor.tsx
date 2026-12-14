@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
-import {Link} from 'react-router';
+import {Link,useBlocker} from 'react-router';
 import type {DesignDetail, DesignRevision, ExternalRevision, DiagramSource} from '@sv/shared';
 import {get,post,put} from '../api/client';
 import {useSession} from '../api/hooks';
@@ -8,10 +8,14 @@ import {journeyKeys} from '../api/projectJourney';
 import {recordsKey} from '../api/journeyRecords';
 import {useProjectHref} from '../personal-workspace/context';
 import {Button,Card,Input,Textarea} from '../components/ui';
+import {ImportSource} from './ImportSource';
+import {StlViewer,parseStl} from '../cad/StlViewer';
 import {Wireframes} from './Wireframes';
 import {exportDraft} from './export';
 
 export function ExternalSummary({value,path}:{value:ExternalRevision;path:string}) {
+  const [preview,setPreview]=useState<ArrayBuffer>();
+  const [error,setError]=useState('');
   return <div className="space-y-2 break-words rounded-lg bg-slate-100 p-4 text-sm dark:bg-zinc-800">
     <strong>{value.tool || 'External design'} · {value.version || 'Waiting for the first revision'} {value.subsystem}</strong>
     <p>{value.description}</p>
@@ -20,6 +24,19 @@ export function ExternalSummary({value,path}:{value:ExternalRevision;path:string
     {value.file ? <>
       <a className="block underline" href={'/api'+path+'/original'} download>Download original · {value.file.name} ({value.file.bytes} bytes)</a>
       <p className="break-all text-xs">SHA-256 · {value.file.sha256}</p>
+      {value.file.bytes<=5242880&&/\.stl$/i.test(value.file.name)&&<Button type="button" onClick={async()=>{
+        try{
+          const response=await fetch('/api'+path+'/original');
+          if(!response.ok)throw Error();
+          const bytes=await response.arrayBuffer();
+          const mesh=parseStl(bytes);
+          if(!mesh.triangleCount||!mesh.positions.every(Number.isFinite)||!mesh.normals.every(Number.isFinite)||
+            !mesh.bounds.size.every(Number.isFinite)||!mesh.bounds.size.some(n=>n>0))throw Error();
+          setPreview(bytes);
+        }catch{setError('Cannot display this STL. The original is still available.');}
+      }}>Inspect saved STL</Button>}
+      {error&&<p role="alert">{error}</p>}
+      {preview&&<><p>Mesh preview · assumes millimetres</p><StlViewer bytes={preview} inspect autoRotate={false}/></>}
       <p>Attachment only. Inspect in a trusted viewer. Contents and engineering accuracy are unverified.</p>
     </> : <p>Reference only. A link alone cannot complete a design step.</p>}
   </div>;
@@ -41,7 +58,7 @@ export function ArtifactEditor({initial}:{initial:DesignDetail}) {
   const dirty=source!==saved.source || !!file || !!summary;
   const key=['sv-design',me.workspace.id,me.user.id,doc.projectId,doc.id].join(':');
   const [recovery,setRecovery]=useState<{source:DiagramSource;summary:string;version:number}|null>(()=>{
-    try{return JSON.parse(localStorage.getItem(key)??'null');}catch{return null;}
+    try{return JSON.parse(sessionStorage.getItem(key)??'null');}catch{return null;}
   });
   const history=useQuery({queryKey:['design-revisions',me.workspace.id,doc.id],queryFn:()=>get<DesignRevision[]>(path+'/revisions')});
   const save=useMutation({
@@ -61,7 +78,7 @@ export function ArtifactEditor({initial}:{initial:DesignDetail}) {
     onSuccess:next=>{
       setSaved(next);setSource(next.source);setSummary('');setFile(undefined);
       if(pick.current)pick.current.value='';
-      try{localStorage.removeItem(key);}catch{/* unavailable */}
+      try{sessionStorage.removeItem(key);}catch{/* unavailable */}
       void history.refetch();
       for(const queryKey of [['project-trace',doc.projectId],['studio-review'],recordsKey(doc.projectId!),journeyKeys.project(doc.projectId!),['design',me.workspace.id,doc.id]])
         void qc.invalidateQueries({queryKey});
@@ -69,13 +86,19 @@ export function ArtifactEditor({initial}:{initial:DesignDetail}) {
   });
   useEffect(()=>{
     if(!dirty || recovery || !doc.canEdit)return;
-    try {localStorage.setItem(key,JSON.stringify({source,summary,version:doc.headRevision}));}
+    try {sessionStorage.setItem(key,JSON.stringify({source,summary,version:doc.headRevision}));}
     catch {setProblem('Local recovery unavailable. Save or export before leaving.');}
     const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
     window.addEventListener('beforeunload',warn);
     const timer=!ext&&!save.isPending&&!save.isError?setTimeout(()=>save.mutate(undefined),2200):undefined;
     return ()=>{window.removeEventListener('beforeunload',warn);clearTimeout(timer);};
   },[source,summary,dirty,recovery,save.isPending,save.isError]);
+  const blocker=useBlocker(({currentLocation,nextLocation})=>(dirty||save.isPending)&&currentLocation.pathname!==nextLocation.pathname);
+  useEffect(()=>{
+    if(blocker.state!=='blocked')return;
+    if(!save.isPending&&confirm('Leave with unsaved work? Re-select any local file when you return.')) blocker.proceed();
+    else blocker.reset();
+  },[blocker,save.isPending]);
   const locked=!doc.canEdit||save.isPending||!!recovery;
   const fields={tool:'External tool',version:'External version',subsystem:'Subsystem (optional)',url:'HTTPS reference (optional)',description:'Design description',issues:'Open issues (optional)'};
   return <div className="mx-auto max-w-6xl space-y-4 p-4">
@@ -87,9 +110,10 @@ export function ArtifactEditor({initial}:{initial:DesignDetail}) {
       <p>Local draft from version {recovery.version}. Re-select any original file after recovery.</p>
       {recovery.version===doc.headRevision?<Button onClick={()=>{setSource(recovery.source);setSummary(recovery.summary);setRecovery(null);}}>Recover draft</Button>:
         <Button onClick={()=>exportDraft(recovery.source,doc.title)}>Download conflicting draft</Button>}
-      <Button variant="secondary" onClick={()=>{localStorage.removeItem(key);setRecovery(null);}}>Discard local draft</Button>
+      <Button variant="secondary" onClick={()=>{sessionStorage.removeItem(key);setRecovery(null);}}>Discard local draft</Button>
     </Card>}
-    {saved.source.external&&<ExternalSummary value={saved.source.external} path={path+'/revisions/'+doc.headRevision}/>}
+    {saved.source.external&&<ExternalSummary key={doc.headRevision} value={saved.source.external} path={path+'/revisions/'+doc.headRevision}/>}
+    {!ext&&<ImportSource id={doc.id} disabled={locked||dirty} apply={setSource}/>}
     <form onSubmit={event=>{event.preventDefault();if(!locked&&dirty)save.mutate(undefined);}}>
       <fieldset disabled={locked} className="min-w-0 space-y-3">
         {ext?<div className="grid gap-3 sm:grid-cols-2">

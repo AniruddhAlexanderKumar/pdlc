@@ -21,9 +21,18 @@ function possibleConflict(requirement: string, decision: string) {
   }
 }
 
+export function focusedDesignRecord(context:Context) {
+  const design=context.focusedDesign;
+  if(!design)return '';
+  const record=context.designHistory.find(r=>r.id===design.id && r.revision===design.revision);
+  return 'Saved '+(design.format??design.kind)+' · version '+design.revision+
+    (record?' · Recorded details '+quote(record.summary):'')+
+    '. This summary uses metadata. File contents and geometry have not been inspected.';
+}
+
 export function projectReview(context: Context, question: string) {
   const review = /product type|subsystems?|integration issues?|project review|review my project|progress summary/i.test(question);
-  const designs = /designs?|revisions?|external tool|studio tool|screens?|wireframes?|requirements?|decisions?|contradict|design (?:reflect|match|change)|revisit|traceability/i.test(question);
+  const designs = /\b(?:designs|revisions?|external (?:tool|design|application)|studio tool|saved screens?|wireframes?|design activity|design tool)\b|requirements?|decisions?|contradict|design (?:reflect|match|change)|revisit|traceability/i.test(question);
   const change = /audience|budget|resources?|adaptation|pending changes|affected work/i.test(question);
   const evidence = /missing evidence|evidence.*missing|preventing|blocking|blockers|unresolved/i.test(question);
   if (!review && !designs && !change && !evidence) return null;
@@ -39,7 +48,12 @@ export function projectReview(context: Context, question: string) {
   const next = context.nextAction;
   if (next) refs.set(next.activityId, next.title);
   if (/external/i.test(question)) lines.push('In Design Studio choose Use an external design tool, enter a name and add a revision with the tool, version, description and supporting file. A link alone is a reference.');
+  if (/subsystem|interface/i.test(question)) {
+    const open=context.pendingActivities.filter(a=>/interface|handoff|connect|integration/i.test(a.title));
+    if(open.length)lines.push('Open interface work · '+open.map(a=>quote(a.title)).join(', '));
+  }
   if (review || designs) {
+    if(!context.designs.length) lines.push('No saved designs in this project.');
     const requirements = context.savedRecords.filter(r => r.kind === 'requirement');
     const decisions = context.savedRecords.filter(r => r.kind === 'decision');
     if (!requirements.length) lines.push('Missing information · No requirements in the current records.');
@@ -50,7 +64,7 @@ export function projectReview(context: Context, question: string) {
       if (r.activityId) refs.set(r.activityId, r.label);
     }
     for (const d of context.designs.filter(d => !context.focusedDesign || d.id === context.focusedDesign.id).slice(0,5)) {
-      const recent = context.designHistory.find(h => h.id === d.id);
+      const recent = context.designHistory.find(h => h.id === d.id && h.revision===d.revision);
       lines.push('Design · ' + quote(d.label) + ' · ' + (d.format ?? d.kind) + ' · version ' + d.revision + (recent ? ' · ' + quote(recent.summary) : ''));
       if (/changed|revision|compare/i.test(question)) {
         const previous=context.designHistory.find(h=>h.id===d.id && h.revision===d.revision-1);

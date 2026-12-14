@@ -43,10 +43,10 @@ try {
  await page.mouse.move(bounds.x+3,bounds.y+3);await page.mouse.down();await page.mouse.move(bounds.x+40,bounds.y+34,{steps:5});await page.mouse.up();
  const x=Number(await page.getByLabel('X',{exact:true}).inputValue());const y=Number(await page.getByLabel('Y',{exact:true}).inputValue());assert.equal(x%20,0);assert.equal(y%20,0);
  await page.getByRole('button',{name:'Undo',exact:true}).click();await page.getByRole('complementary',{name:'Design navigation'}).getByRole('button',{name:'Control unit'}).first().click();assert.equal(Number(await page.getByLabel('X',{exact:true}).inputValue()),beforeX);assert.equal(Number(await page.getByLabel('Y',{exact:true}).inputValue()),beforeY);await page.getByRole('button',{name:'Redo',exact:true}).click();await page.getByRole('complementary',{name:'Design navigation'}).getByRole('button',{name:'Control unit'}).first().click();assert.equal(Number(await page.getByLabel('X',{exact:true}).inputValue()),x);assert.equal(Number(await page.getByLabel('Y',{exact:true}).inputValue()),y);
+ await page.getByRole('button',{name:'Save a version'}).click();await page.getByText(/revision 2 · editable/).waitFor();assert.equal(detail.source.nodes.length,2);
  for(const [format,signature] of [['SVG','<svg'],['PNG','89504e470d0a1a0a']]){
   const pending=page.waitForEvent('download');await page.getByRole('button',{name:`Export ${format}`}).click();const download=await pending;const data=await readFile(await download.path());assert(format==='SVG'?data.toString().startsWith(signature):data.subarray(0,8).toString('hex')===signature);
  }
- await page.getByRole('button',{name:'Save a version'}).click();await page.getByText(/revision 2 · editable/).waitFor();assert.equal(detail.source.nodes.length,2);
  await page.reload();await page.getByRole('button',{name:'Select Control unit'}).first().waitFor();assert.equal(await page.getByRole('button',{name:'Select Control unit'}).count(),2);
  // Invalid drafts do not produce revisions; fixing them resumes autosave.
  await page.getByRole('complementary',{name:'Design navigation'}).getByRole('button',{name:'Control unit'}).first().click();

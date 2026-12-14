@@ -1,4 +1,4 @@
-import { projectReview } from './project-review.js';
+import { focusedDesignRecord, projectReview } from './project-review.js';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { sql } from 'kysely';
@@ -1098,7 +1098,7 @@ function buildDeterministicReply(input: {
     const design = journey.focusedDesign;
     return [
       `### Saved design · ${design.label}`,
-      `This ${design.kind} is saved at version ${design.revision}.`,
+      focusedDesignRecord(journey),
       journey.focusedActivity ? `**Journey step:** ${journey.focusedActivity.title}.` : '',
       `${availability} This summary uses saved workspace records.`
     ]

@@ -73,3 +73,78 @@ await upload({expectedRevision:5},'',404);
 cookie=owner;
 assert.equal((await api(path)).document.headRevision,5);
 console.log('PASS external revisions, trace drift, Orbit, evidence, isolation, restore and downloads');
+const frame=await api('/designs',{...input,format:'wireframe',title:'Screen test',journeyActivityId:undefined});
+const screens=frame.source.screens;
+const el={id:randomUUID(),type:'Button',label:'Next',width:120,height:40,x:0,y:20};
+screens[0].elements=[el];
+const framePath='/designs/'+frame.document.id;
+const checked=await api(framePath+'/check-import',{source:frame.source},200);
+assert.deepEqual(checked.source,frame.source);
+assert.equal((await api(framePath)).document.headRevision,1);
+el.target=randomUUID();
+await api(framePath+'/check-import',{source:frame.source},400);
+delete el.target;
+el.x=390;
+await api(framePath+'/check-import',{source:frame.source},400);
+const concurrent=await Promise.all(['left','right'].map(side=>fetch(origin+'/api'+path+'/external',{
+  method:'POST',headers:{origin,cookie,'content-type':'application/octet-stream','x-design-metadata':
+    encodeURIComponent(JSON.stringify({...meta,version:side,expectedRevision:5}))},body:''})));
+assert.deepEqual(concurrent.map(r=>r.status).sort(),[201,409]);
+assert.equal((await api(revision)).source.external.file.sha256,createHashFor(pdf));
+function createHashFor(bytes){return createHash('sha256').update(bytes).digest('hex');}
+import {createHash} from 'node:crypto';
+cookie='';
+await api('/auth/register',{name:'Team',email:randomUUID()+'@example.test',password:'Demo9-'+randomUUID(),workspaceMode:'team',acceptedTerms:true});
+const team=cookie;
+const invite=await api('/workspace/invites',{role:'admin'});
+const teamProject=await api('/projects',{key:'TRIAL',name:'Review design'});
+const drawing=await api('/designs',{projectId:teamProject.id,title:'Drawing',productId:null});
+const events='/designs/'+drawing.document.id+'/revisions/1/events';
+const review=(action,expected=201)=>api(events,{action,reason:'Test of independent review'},expected);
+await review('submit');
+await review('approve',403);
+cookie='';
+await api('/auth/register',{name:'Reviewer',email:randomUUID()+'@example.test',password:'Demo9-'+randomUUID(),inviteToken:invite.url.split('/join/')[1],acceptedTerms:true});
+const reviewer=cookie;
+await review('changes');
+cookie=team;
+await review('resolve');
+await review('submit');
+cookie=reviewer;
+await review('approve');
+assert.deepEqual((await api(events)).map(e=>e.action),['approve','submit','resolve','changes','submit']);
+cookie=owner;
+await api(events,undefined,404);
+await review('approve',404);
+console.log('PASS native validation, concurrent upload, prior checksum, independent review and project isolation');
+
+// Verify equal progression using a new screen task and a separately documented engineering upload.
+const native=await api('/projects/personal',{idea:'A mobile application for readers',requestId:randomUUID()});
+const task=async id=>(await api('/journeys/projects/'+id)).stages.flatMap(s=>s.activities).find(a=>a.completionPolicy.studioRequired);
+const nativeStep=await task(native.id);
+const wire=await api('/designs',{...input,format:'wireframe',title:'Reading list',projectId:native.id,journeyActivityId:nativeStep.id});
+assert.ok((await task(native.id)).missingEvidence.length);
+const write=async(source,status)=>{
+ const r=await fetch(origin+'/api/designs/'+wire.document.id,{method:'PUT',headers:{origin,cookie,'content-type':'application/json'},
+   body:JSON.stringify({expectedRevision:1,source})});
+ assert.equal(r.status,status);
+};
+await write(frame.source,400);
+await write(checked.source,200);
+assert.deepEqual((await task(native.id)).missingEvidence,[]);
+const mark=await fetch(origin+'/api/journeys/activities/'+nativeStep.id,{method:'PATCH',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify({status:'completed'})});
+assert.equal(mark.status,200);
+assert.equal((await task(native.id)).state,'completed');
+const mechStep=await task(other.id);
+const engineering=await api('/designs',{...input,projectId:other.id,journeyActivityId:mechStep.id,title:'Assembly envelope'});
+const engineeringPath=origin+'/api/designs/'+engineering.document.id;
+const mechanicalUpload=async(expectedRevision,name,content)=>{
+ const result=await fetch(engineeringPath+'/external',{method:'POST',body:content,headers:{origin,cookie,'content-type':'application/octet-stream',
+  'x-design-metadata':encodeURIComponent(JSON.stringify({...meta,expectedRevision,name,url:'',tool:'Specialist CAD',description:'Proposed envelope for assembly clearance review'}))}});
+ assert.equal(result.status,201);
+};
+await mechanicalUpload(1,'table.csv','name,quantity\ncover,1\n');
+assert.ok((await task(other.id)).missingEvidence.length);
+await mechanicalUpload(2,'cover.stl','solid cover\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid cover');
+assert.deepEqual((await task(other.id)).missingEvidence,[]);
+console.log('PASS screen progression, invalid saves and discipline-specific external evidence');

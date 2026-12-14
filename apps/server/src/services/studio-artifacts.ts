@@ -33,6 +33,7 @@ function publicLink(value:string) {
     return url.protocol==='https:' && !url.username && !url.password && !url.port &&
       !isIP(url.hostname) && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname) &&
       !/(^|\.)(localhost|local|internal|lan|home)$/i.test(url.hostname) &&
+      ![...url.searchParams.keys()].some(k=>/(token|secret|signature|password|api.?key|auth|credential)/i.test(k)) &&
       !/[\s\\]/.test(value) && !/[?&](token|key|password|signature|access_token)=/i.test(value);
   } catch {return false;}
 }
@@ -43,29 +44,36 @@ export const metadataSchema=z.object({
 }).strict();
 
 export function identify(name:string,bytes:Buffer) {
-  if (!/^[a-z0-9][a-z0-9 _()-]*\.[a-z0-9]+$/i.test(name) || bytes.length<8 || bytes.length>10485760)
+  if (name.length>120 || !/^[a-z0-9][a-z0-9 _()-]*\.[a-z0-9]+$/i.test(name) || bytes.length<8 || bytes.length>10485760)
     throw badRequest('Use a simple filename and a file between 8 bytes and 10 MiB.');
   const ext=name.split('.').pop()!.toLowerCase();
   const head=bytes.subarray(0,8192).toString('latin1');
+  let decoded:string|undefined;
   const text=()=> {
-    try { return new TextDecoder('utf-8',{fatal:true}).decode(bytes); } catch { return ''; }
+    if(decoded!==undefined)return decoded;
+    try { return decoded=new TextDecoder('utf-8',{fatal:true}).decode(bytes); } catch { return ''; }
+  };
+  const container=()=>{
+    try {const data=JSON.parse(text());return data!==null && typeof data==='object';}catch{return false;}
   };
   const checks:Record<string,()=>boolean>={
-    png:()=>bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a' && bytes.length>=33 && head.slice(12,16)==='IHDR' && bytes.subarray(-8,-4).toString()==='IEND',
-    jpg:()=>bytes.readUInt16BE(0)===65496 && bytes.readUInt16BE(bytes.length-2)===65497,
-    pdf:()=>head.startsWith('%PDF-') && bytes.subarray(-1024).includes('%%EOF'),
-    step:()=>/^\s*ISO-10303-21;/i.test(head) && /END-ISO-10303-21;/i.test(bytes.subarray(-256).toString()),
-    iges:()=>/^.{72}S\s*1\s*$/m.test(head),
+    png:()=>bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a' && bytes.length>=45 && bytes.readUInt32BE(16)>0 && bytes.readUInt32BE(20)>0 && bytes.includes('IDAT') && head.slice(12,16)==='IHDR' && bytes.subarray(-8,-4).toString()==='IEND',
+    jpg:()=>bytes.length>32 && bytes.readUInt16BE(0)===65496 && bytes[2]===255 && bytes.includes(Buffer.from([255,218])) && bytes.readUInt16BE(bytes.length-2)===65497,
+    pdf:()=>/^%PDF-\d\.\d/.test(head) && bytes.includes('/Type') && bytes.includes('endobj') &&
+      !/\/(JavaScript|JS|OpenAction|Launch|EmbeddedFile|RichMedia)\b/i.test(bytes.toString('latin1')) && bytes.subarray(-1024).includes('%%EOF'),
+    step:()=>/^\s*ISO-10303-21;/i.test(head) && bytes.includes('HEADER;') && bytes.includes('DATA;') && /END-ISO-10303-21;/i.test(bytes.subarray(-256).toString()),
+    iges:()=>/^.{72}S\s*1\s*$/m.test(head) && /^.{72}T\s*1\s*$/m.test(bytes.subarray(-256).toString()),
     dxf:()=>/^\s*0\s+SECTION\b/.test(head) && /EOF\s*$/.test(bytes.subarray(-128).toString()),
-    glb:()=>bytes.length>=20 && head.startsWith('glTF') && bytes.readUInt32LE(4)===2 && bytes.readUInt32LE(8)===bytes.length,
+    glb:()=>bytes.length>=20 && head.startsWith('glTF') && bytes.readUInt32LE(4)===2 && bytes.readUInt32LE(8)===bytes.length &&
+        bytes.readUInt32LE(12)<=bytes.length-20 && head.slice(16,20)==='JSON',
     stl:()=>bytes.length>84 && bytes.readUInt32LE(80)*50+84===bytes.length ||
-      /^\s*solid\b/.test(head) && /facet normal/.test(head) && /endsolid/.test(bytes.subarray(-256).toString()),
+      /^\s*solid\b/.test(head) && /facet normal/.test(head) && bytes.includes('endfacet') && bytes.includes('vertex') && /endsolid/.test(bytes.subarray(-256).toString()),
     obj:()=>/^v\s+[-+.\d]/m.test(text()) && /^f\s+\d/m.test(text()),
-    csv:()=>/^[^\n]+[,;][^\n]+\n/.test(head) && !/(^|[,;\n])\s*"?[=+@-]/m.test(text()) && !!text(),
-    json:()=>{if(bytes.length>1048576)return false;try{return !!JSON.parse(text())}catch{return false}},
+    csv:()=>head.includes('\n') && /[,;]/.test(head.split('\n',1)[0]) && !bytes.includes(0) && !/(^|[,;\n])\s*"?[=+@-]/m.test(text()) && !!text(),
+    json:()=>bytes.length<=1048576 && container(),
     gltf:()=>checks.json() && JSON.parse(text())?.asset?.version==='2.0',
-    svg:()=>/^\s*(<\?xml[^>]*>\s*)?<svg\b/i.test(head) && /<\/svg>\s*$/i.test(text()) &&
-      !/<!|<\s*(?:\w+:)?(?:script|foreignObject|style|image|use|animate|set)\b|\bon\w+\s*=|href\s*=|url\s*\(/i.test(text())
+    svg:()=>bytes.length<=1048576 && /^\s*(<\?xml[^>]*>\s*)?<svg\b/i.test(head) && /<\/svg>\s*$/i.test(text()) &&
+      !/<!|<\?|&\#|javascript:|data:|<\s*(?:\w+:)?(?:script|foreignObject|style|image|use|animate|set)\b|\bon\w+\s*=|href\s*=|url\s*\(/i.test(text().replace(/^\s*<\?xml [^>]+>/i,''))
   };
   checks.jpeg=checks.jpg; checks.stp=checks.step; checks.igs=checks.iges;
   if (/^(MZ|PK|#!|\x7fELF)/.test(head) || /<\s*(html|script|iframe)\b/i.test(head) ||

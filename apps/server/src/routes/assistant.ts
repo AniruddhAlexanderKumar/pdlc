@@ -1,4 +1,4 @@
-import { projectReview } from '../services/project-review.js';
+import { focusedDesignRecord, projectReview } from '../services/project-review.js';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { sql } from 'kysely';
@@ -1002,7 +1002,7 @@ Separate recorded project information from your suggestions and assumptions. Fla
           const design = activeJourney.focusedDesign;
           reply = [
             `### Saved design · ${design.label}`,
-            `The selected project has this ${design.kind} saved at version ${design.revision}.`,
+            focusedDesignRecord(activeJourney),
             activeJourney.focusedActivity ? `**Journey step:** ${activeJourney.focusedActivity.title}.` : '',
             'AI design guidance is unavailable right now.'
           ]

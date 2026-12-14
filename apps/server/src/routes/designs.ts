@@ -66,6 +66,10 @@ designsRouter.post('/',route(async(req,res)=>{
  const a=auth(req), b=parse(createInput,req.body);
  if (b.format && (!b.projectId || b.kind!=='diagram')) throw badRequest('Choose a project for this artifact.');
  const result=await db.transaction().execute(async trx=>{
+  if(b.format && b.productId) {
+    const product=await trx.selectFrom('products').select('project_id').where('id','=',b.productId).where('workspace_id','=',a.workspaceId).executeTakeFirst();
+    if(!product || product.project_id!==b.projectId)throw badRequest('The product belongs to a different project.');
+  }
   if(b.projectId){const r=await sql<{exists:SqlBool}>`SELECT EXISTS(SELECT 1 FROM projects WHERE id=${b.projectId}::uuid AND workspace_id=${a.workspaceId}::uuid) AS exists`.execute(trx);if(!r.rows[0].exists)throw badRequest('Project must belong to this workspace');}
   if(b.productId){const r=await sql<{exists:SqlBool}>`SELECT EXISTS(SELECT 1 FROM products WHERE id=${b.productId}::uuid AND workspace_id=${a.workspaceId}::uuid) AS exists`.execute(trx);if(!r.rows[0].exists)throw badRequest('Product must belong to this workspace');}
   // A journey-linked design must belong to a journey in this workspace; the link also pins the project.
@@ -123,6 +127,10 @@ designsRouter.post('/:id/revisions/:revision/restore',route(async(req,res)=>{
  const out=await db.transaction().execute(async trx=>{
   const row=await lockDocument(trx,a,id);assertEdit(row,a);if(row.head_revision!==b.expectedRevision)throw conflict('This design changed in another session. Reload before restoring.');
   const old=await sql<{source:unknown}>`SELECT source FROM design_revisions WHERE document_id=${id}::uuid AND revision=${revision}`.execute(trx);if(!old.rows[0])throw notFound('Revision');
+  // Revalidate older snapshots without converting or updating the immutable source.
+  const historical=old.rows[0].source as DiagramSource;
+  if(historical.screens)parse(frameSchema,historical);
+  else if(!historical.external)readSource(row.kind,historical);
   const next=row.head_revision+1;
   await sql`INSERT INTO design_revisions(document_id,revision,source,original_file,author_id,summary)
     SELECT document_id,${next},source,original_file,${a.userId}::uuid,${`Restored revision ${revision}`}
@@ -210,6 +218,10 @@ designsRouter.post('/:id/external',rateLimit({windowMs:60000,limit:20,keyGenerat
         const duplicate=await sql`SELECT revision FROM design_revisions WHERE document_id=${id} AND source#>>'{external,file,sha256}'=${file.sha256} LIMIT 1`.execute(trx);
         if(duplicate.rows.length) throw conflict('Duplicate file. Review or restore the saved revision.');
       }
+      if(!file && current.external && !current.external.file && current.external.url===meta.url &&
+          current.external.version===meta.version && current.external.description===meta.description &&
+          current.external.issues===meta.issues && current.external.tool===meta.tool && current.external.subsystem===meta.subsystem)
+        throw conflict('This reference and version are already saved.');
       const next=expectedRevision+1;
       const source={...current,external:{...meta,file}};
       await sql`INSERT INTO design_revisions(document_id,revision,source,original_file,author_id,summary)
@@ -247,6 +259,10 @@ designsRouter.post(reviewPath,route(async(req,res)=>{
     if(row.head_revision!==revision) throw conflict('Review the latest revision.');
     const {rows:[last]}=await sql<{action:string;actor_id:string}>`SELECT action,actor_id FROM design_review_events
       WHERE document_id=${id} AND revision=${revision} ORDER BY id DESC LIMIT 1`.execute(trx);
+    if(action==='submit'){
+      const {source}=await detail(trx,actor,row);
+      if('external' in source && !source.external?.tool)throw badRequest('Record a revision before submitting.');
+    }
     if(action==='submit'||action==='resolve'){
       assertEdit(row,actor);
       if(action==='resolve'?last?.action!=='changes':!!last && last.action!=='resolve') throw conflict('Review state changed.');
@@ -259,4 +275,16 @@ designsRouter.post(reviewPath,route(async(req,res)=>{
       VALUES(${id},${revision},${actor.userId},${action},${reason})`.execute(trx);
   });
   res.status(201).json({action});
+}));
+
+// Parse before displaying a user-selected native file. Saving still uses the usual CAS endpoint.
+designsRouter.post('/:id/check-import',route(async(req,res)=>{
+  const actor=auth(req);
+  const row=await getDocument(db,actor,parse(uuid,param(req,'id')));
+  assertEdit(row,actor);
+  const current=(await detail(db,actor,row)).source;
+  if('external' in current)throw badRequest('Use Add new revision for external files.');
+  const {source}=parse(z.object({source:z.unknown()}),req.body);
+  const checked='screens' in current?parse(frameSchema,source):readSource(row.kind,source);
+  res.set('Cache-Control','no-store').json({source:checked});
 }));

@@ -137,7 +137,8 @@ export async function listProgressEvidence(executor: Db, projectId: string): Pro
       OR (l.kind='diagram' AND EXISTS (
         SELECT 1 FROM journey_activities a JOIN project_journeys j ON j.project_id=a.project_id
         WHERE a.id=l.activity_id AND a.completion_policy->>'evidence'='design' AND (
-          (d.source ? 'screens' AND jsonb_path_exists(d.source,'$.screens[*].elements[*]'))
+          (d.source ? 'screens' AND COALESCE(j.adaptive_profile->>'category','') NOT IN ('physical','mechanical','electronics')
+            AND jsonb_path_exists(d.source,'$.screens[*].elements[*] ? (@.type != "Image" || exists(@.image))'))
           OR (d.original_file IS NOT NULL AND d.source ? 'external' AND
               lower(d.source#>>'{external,file,name}') ~ CASE
                 WHEN j.adaptive_profile->>'category' IN ('physical','mechanical') THEN '[.](stl|obj|glb|gltf|step|stp|iges|igs|dxf|pdf)$'

@@ -5,6 +5,7 @@ import { useSession } from '../../api/hooks';
 import { useProjectJourney } from '../../api/projectJourney';
 import { useProjectParam } from '../../lib/useProjectParam';
 import { ProjectSelector } from './ProjectSelector';
+import {ProjectTrace} from './ProjectTrace';
 import { StudioJourneyPlan, StudioTask } from './StudioTask';
 
 export function ProjectContextBar({ note }: { note?: string }) {
@@ -48,6 +49,7 @@ export function DesignProjectBar({ projectId, stepId, designId }: { projectId: s
         to={projectHref(`/assistant?${params}&design=${designId}`)}>Ask about this design</Link>}
       {!step && <Link to="/materials" className="text-sm font-medium text-blue-700 underline dark:text-blue-300">Add materials to the workspace library</Link>}
     </div>
+    {projectId && designId && <ProjectTrace key={projectId+designId} projectId={projectId} designId={designId}/>}
     {projectId && step && <StudioTask key={step.id} projectId={projectId} activity={step} />}
     {projectId && journey.data && <StudioJourneyPlan projectId={projectId} stages={journey.data.stages} />}
   </div>;
