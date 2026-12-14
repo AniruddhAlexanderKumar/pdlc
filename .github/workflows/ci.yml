@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, phase6/market-deployment-readiness]
   pull_request:
 permissions:
   contents: read
@@ -32,6 +32,7 @@ jobs:
             exit 1
           fi
       - run: npm run typecheck
+      - run: node apps/server/scripts/release-config.mjs
       - run: npm test
       - run: npm run build
 
@@ -120,6 +121,8 @@ jobs:
             sleep 1
           done
           node apps/web/scripts/pre-launch-smoke.mjs
+          SMOKE_URL=http://localhost:4000 node apps/server/scripts/design-artifacts-smoke.mjs
+          SMOKE_URL=http://localhost:4000 node --import tsx apps/server/scripts/studio-formats.mjs
           kill "$prelaunch"; wait "$prelaunch" || true
           unset prelaunch
           node apps/server/scripts/design-studio-smoke.mjs

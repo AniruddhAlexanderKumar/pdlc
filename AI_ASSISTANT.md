@@ -111,7 +111,7 @@ By default, `OperatorRunTrace` and `OperatorApprovalCard` show ordinary users a 
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `ASSISTANT_OPERATOR_ENABLED` | `true` | Master toggle for admin `operator` mode |
+| `ASSISTANT_OPERATOR_ENABLED` | `false` (nonproduction only) | Master toggle for admin `operator` mode |
 | `PROJECT_WORKSPACES_ROOT` | `''` (`<os.tmpdir()>/orbit-project-workspaces`) | Base directory for isolated per-project development workspaces |
 | `OPERATOR_PROJECT_ROOT` | `''` (`process.cwd()`) | Base working root and `.operator-backups` location in `operator` mode |
 | `OPERATOR_ALLOWED_ROOTS` | `''` (`[projectRoot, '/tmp', os.tmpdir()]`) | Comma-separated filesystem roots allowed for operator tools, or `'*'` |

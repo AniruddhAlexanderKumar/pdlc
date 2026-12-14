@@ -20,7 +20,7 @@ Validated at server startup in `apps/server/src/config.ts` (all optional; `opera
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `ASSISTANT_OPERATOR_ENABLED` | `true` | Enables/disables `operator` mode for system administrators |
+| `ASSISTANT_OPERATOR_ENABLED` | `false` (nonproduction only) | Enables/disables `operator` mode for system administrators |
 | `PROJECT_WORKSPACES_ROOT` | `''` (`<os.tmpdir()>/orbit-project-workspaces`) | Base directory for isolated per-project development workspaces and `.orbit-backups/` |
 | `OPERATOR_PROJECT_ROOT` | `''` (`process.cwd()`) | Base working root and `.operator-backups/` snapshot directory |
 | `OPERATOR_ALLOWED_ROOTS` | `''` (`[projectRoot, '/tmp', os.tmpdir()]`) | Comma-separated filesystem roots allowed for operator tools, or `'*'` |
@@ -44,7 +44,7 @@ Render builds the root Dockerfile and checks `GET /api/health`, which verifies t
 
 1. Deploy a build containing the launch page. In the public Render service's **Environment** settings, set `PRE_LAUNCH_MODE=true` and deploy or restart the service to apply it. On the active Docker Compose stack, set the same variable in `.env.production` and run `docker compose --env-file .env.production up -d --build app`.
 2. Verify `/` shows the countdown, `/login` redirects to `/`, `/api/auth/me` returns `503`, and `/api/health` still returns `200` if the database is healthy. Apply the flag to every public instance serving this application, including alternate domains and origins. Purge any proxy cache that serves application HTML or API responses without contacting the origin.
-3. Keep the flag `true` until explicit launch approval. The countdown ends at midnight on December 18 in Asia/Kolkata (`2026-12-17 18:30 UTC`) and switches to a holding message. After approval, set `PRE_LAUNCH_MODE=false` or remove it, then deploy or restart the same build. Verify the regular homepage, sign-in and `/api/health` on the public origin. The default is `false`.
+3. Keep the flag `true` until explicit launch approval. The countdown ends at midnight on December 18 in Asia/Kolkata (`2026-12-17 18:30 UTC`) and switches to a holding message. After explicit approval, follow RELEASE_RUNBOOK.md. Production requires both PRE_LAUNCH_MODE=false and PUBLIC_RELEASE_AUTHORIZED=true. Removing either variable closes access.
 
 Use a separate, access-controlled staging or local environment with its own database and `PRE_LAUNCH_MODE=false` for development and testing. The public gate has no URL, cookie or account bypass. It adds no migration and does not change stored accounts or project records. The countdown uses the visitor's browser clock.
 

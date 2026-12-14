@@ -9,6 +9,8 @@ import type {
 } from '@sv/shared';
 
 process.env.NODE_ENV = 'test';
+// Operator fixtures explicitly opt into local-only tools.
+process.env.ASSISTANT_OPERATOR_ENABLED = 'true';
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgres://test:test@127.0.0.1:1/disposable';
 process.env.AI_BASE_URL = process.env.AI_BASE_URL || 'http://127.0.0.1:1/v1';
 

@@ -15,6 +15,28 @@ import { requireActivityOfProject } from '../services/journey-first.js';
 import { assertCanDoJourneyWork, canEditJourneyDesign, invalidateJourneyReview, lockJourneyProject } from '../services/journey-progression.js';
 import { param } from './util.js';
 
+import { config } from '../config.js';
+
+// All original writes take these transaction locks in the same order. A separate
+// READ COMMITTED statement after waiting observes the preceding writer's commit.
+async function checkStorage(trx: Db, actor: AuthContext, project: string | null, bytes: number) {
+  if (!bytes) return;
+  await sql`SELECT pg_advisory_xact_lock(6101, hashtext(${actor.userId}))`.execute(trx);
+  await sql`SELECT pg_advisory_xact_lock(6102, hashtext(${actor.workspaceId}))`.execute(trx);
+  const { rows: [used] } = await sql<{personal:number; workspace:number; project:number}>`
+    SELECT coalesce(sum(octet_length(original_file)) FILTER (WHERE author_id=${actor.userId}),0) personal,
+      coalesce(sum(octet_length(original_file)) FILTER (WHERE d.workspace_id=${actor.workspaceId}),0) workspace,
+      coalesce(sum(octet_length(original_file)) FILTER (WHERE d.project_id=${project}),0) project
+    FROM design_revisions r JOIN design_documents d ON d.id=r.document_id
+    WHERE original_file IS NOT NULL AND (author_id=${actor.userId} OR d.workspace_id=${actor.workspaceId})
+  `.execute(trx);
+  for (const [scope, limit] of [['personal', config.DESIGN_USER_MIB], ['project', config.DESIGN_PROJECT_MIB],
+      ['workspace', config.DESIGN_WORKSPACE_MIB]] as const) {
+    if (used[scope] + bytes > limit * 1048576)
+      throw conflict(`This revision exceeds the ${scope} file limit of ${limit} MiB. Use a smaller file or contact support. Earlier versions are safe.`);
+  }
+}
+
 export const designsRouter = Router();
 type Row = { id:string; title:string; kind:DesignKind; owner_id:string|null; owner_name:string|null; assignee_id:string|null; project_id:string|null; product_id:string|null; journey_activity_id:string|null; head_revision:number; created_at:Date; updated_at:Date };
 function toDocument(row:Row, a:AuthContext):DesignDocument {
@@ -126,8 +148,9 @@ designsRouter.post('/:id/revisions/:revision/restore',route(async(req,res)=>{
  const b=parse(z.object({expectedRevision:z.number().int().positive()}).strict(),req.body);
  const out=await db.transaction().execute(async trx=>{
   const row=await lockDocument(trx,a,id);assertEdit(row,a);if(row.head_revision!==b.expectedRevision)throw conflict('This design changed in another session. Reload before restoring.');
-  const old=await sql<{source:unknown}>`SELECT source FROM design_revisions WHERE document_id=${id}::uuid AND revision=${revision}`.execute(trx);if(!old.rows[0])throw notFound('Revision');
+  const old=await sql<{source:unknown; bytes:number|null}>`SELECT source,octet_length(original_file) bytes FROM design_revisions WHERE document_id=${id}::uuid AND revision=${revision}`.execute(trx);if(!old.rows[0])throw notFound('Revision');
   // Revalidate older snapshots without converting or updating the immutable source.
+  await checkStorage(trx,a,row.project_id,old.rows[0].bytes ?? 0);
   const historical=old.rows[0].source as DiagramSource;
   if(historical.screens)parse(frameSchema,historical);
   else if(!historical.external)readSource(row.kind,historical);
@@ -197,7 +220,7 @@ designsRouter.post('/:id/revisions/:revision/notes', route(async(req,res) => {
 }));
 
 // Raw bytes are never copied into Journey snapshots, provider prompts or JSON responses.
-designsRouter.post('/:id/external',rateLimit({windowMs:60000,limit:20,keyGenerator:req=>auth(req).userId}),
+designsRouter.post('/:id/external',rateLimit({windowMs:60000,limit:20,message:{error:'Upload limit reached. Try again in a minute.'},keyGenerator:req=>auth(req).userId}),
   raw({type:'application/octet-stream',limit:'10mb',inflate:false}),route(async(req,res)=>{
     const actor=auth(req), id=parse(uuid,param(req,'id'));
     let input:unknown;
@@ -215,6 +238,7 @@ designsRouter.post('/:id/external',rateLimit({windowMs:60000,limit:20,keyGenerat
       const current=(await detail(trx,actor,row)).source;
       if(!row.project_id || !('external' in current)) throw badRequest('Choose an external design.');
       if(file){
+        await checkStorage(trx,actor,row.project_id,bytes.length);
         const duplicate=await sql`SELECT revision FROM design_revisions WHERE document_id=${id} AND source#>>'{external,file,sha256}'=${file.sha256} LIMIT 1`.execute(trx);
         if(duplicate.rows.length) throw conflict('Duplicate file. Review or restore the saved revision.');
       }
@@ -233,7 +257,8 @@ designsRouter.post('/:id/external',rateLimit({windowMs:60000,limit:20,keyGenerat
     res.status(201).json(result);
   }));
 
-designsRouter.get('/:id/revisions/:revision/original',route(async(req,res)=>{
+designsRouter.get('/:id/revisions/:revision/original',rateLimit({windowMs:60000,limit:60,keyGenerator:req=>auth(req).userId,
+  message:{error:'Download limit reached. Try again in a minute.'}}),route(async(req,res)=>{
   const id=parse(uuid,param(req,'id')),revision=parse(versionNumber,param(req,'revision'));
   await getDocument(db,auth(req),id);
   const {rows:[file]}=await sql<{name:string;bytes:Buffer}>`SELECT original_file AS bytes,source#>>'{external,file,name}' AS name

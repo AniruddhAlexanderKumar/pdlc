@@ -199,7 +199,7 @@ npm run migrate
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | Local model defaults | Optional OpenAI-compatible Journey preview guidance and other model features. The preview uses built-in templates when the provider is unavailable. |
 | `INSIGHTS_PROVIDER`   | `rules`                 | Set to `ai` to enable optional model-written explanations for proposed Journey changes. |
 | `ASSISTANT_AI_ENABLED` | Disabled                | Turn on Orbit AI generation with a configured provider. Saved Journey summaries work with generation disabled. See [Orbit / AI Assistant setup](AI_ASSISTANT.md). |
-| `ASSISTANT_OPERATOR_ENABLED` | `true`            | Enables Autonomous Server Operator mode for `users.is_admin` accounts. See [Orbit / AI Assistant setup](AI_ASSISTANT.md). |
+| `ASSISTANT_OPERATOR_ENABLED` | `false` (nonproduction only)            | Enables Autonomous Server Operator mode for `users.is_admin` accounts. See [Orbit / AI Assistant setup](AI_ASSISTANT.md). |
 | `PROJECT_WORKSPACES_ROOT` | `<tmp>/orbit-project-workspaces` | Base directory for isolated per-project development workspaces (`project_dev`). |
 | `OPERATOR_PROJECT_ROOT` | `process.cwd()`        | Base working directory and `.operator-backups` root for `operator` mode.     |
 | `OPERATOR_ALLOWED_ROOTS` | Project root + tmp    | Comma-separated filesystem roots allowed for operator tools, or `'*'`.      |
