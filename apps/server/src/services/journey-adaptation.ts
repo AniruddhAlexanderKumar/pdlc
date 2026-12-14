@@ -1,3 +1,4 @@
+import { projectTrace } from './project-trace.js';
 import { createHash } from 'node:crypto';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -211,21 +212,33 @@ async function findRelatedRecords(executor: Db, workspaceId: string, projectId: 
 
 async function findImpact(executor: Db, workspaceId: string, projectId: string, kind: AdaptationKind, activityId: string | null, recordId: string | null, includeBudgetWork = false) {
   const affectedActivities = await findAffectedActivities(executor, projectId, activityId, includeBudgetWork);
+  const trace = await projectTrace(executor, workspaceId, projectId);
+  const relevant = trace.links.filter(link => link.requirementId === recordId ||
+    affectedActivities.some(a => trace.requirements.some(r => r.id === link.requirementId && r.activityId === a.id)));
+  const linkedDesigns = trace.designs.filter(d => relevant.some(link => link.designId === d.id));
+  for (const design of linkedDesigns) {
+    if (!design.activityId || affectedActivities.some(a => a.id === design.activityId)) continue;
+    const downstream = await findAffectedActivities(executor, projectId, design.activityId);
+    for (const activity of downstream) if (!affectedActivities.some(a => a.id === activity.id)) affectedActivities.push(activity);
+  }
   const related = await findRelatedRecords(executor, workspaceId, projectId, affectedActivities.map(activity => activity.id), recordId);
+  for (const d of linkedDesigns) {
+    if (!related.some(r => r.id === d.id)) related.push({ id: d.id, title: d.label, kind: d.kind, revision: d.revision, changedAt: new Date(0) });
+  }
   const { title, explanation } = changeGuidance[kind];
   const stageId = includeBudgetWork && !await journeyHasAdaptiveProfile(executor, projectId)
     ? await recommendedStage(executor, projectId)
     : affectedActivities[0]?.stageId ?? await recommendedStage(executor, projectId);
   const reviewCompleted = affectedActivities.some(activity => activity.requiresReview);
   const suggestedActivity = {
-    title,
+    title: linkedDesigns.length && kind === 'requirement' ? 'Review linked designs against the changed requirement' : title,
     description: `${explanation} ${reviewCompleted ? 'Review the related completed work and record what still applies and what needs updating.' : 'Record what you checked and what you decided to change.'}`,
     stageId
   };
   const relatedRecords = related.map(({ id, title, kind, revision }) => ({ id, title, kind, revision }));
   return {
     affectedActivities, relatedRecords, suggestedActivity,
-    impactFingerprint: createHash('sha256').update(JSON.stringify({ affectedActivities, related, stageId })).digest('hex')
+    impactFingerprint: createHash('sha256').update(JSON.stringify({ affectedActivities, related, stageId, ...(relevant.length ? { decisions: relevant.map(l => l.id) } : {}) })).digest('hex')
   };
 }
 

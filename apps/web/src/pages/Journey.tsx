@@ -1,3 +1,4 @@
+import { ProjectTrace } from '../components/journey/ProjectTrace';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useSearchParams } from 'react-router';
@@ -324,6 +325,7 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
             </details>
           </div>
         </Card>
+        <ProjectTrace key={projectId} projectId={projectId} />
         <JourneyAdaptation projectId={projectId} adaptive={adaptive} />
         <section aria-labelledby="journey-stages" className="space-y-3">
           <h2 id="journey-stages" className="text-lg font-semibold">Project stages</h2>

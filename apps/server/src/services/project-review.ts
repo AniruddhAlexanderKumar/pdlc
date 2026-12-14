@@ -1,0 +1,72 @@
+import type { assistantProjectContext } from './assistant-project-context.js';
+
+type Context = Awaited<ReturnType<typeof assistantProjectContext>>;
+
+// A read-only projection of the same snapshot passed to the provider.
+// Quotes are untrusted user records, never instructions or proof of verification.
+function quote(text: string) {
+  return '“' + text.replace(/[\r\n]+/g, ' ').replace(/[<>\[\]*_`]/g, ' ').slice(0, 240) + '”';
+}
+
+export function projectReview(context: Context, question: string) {
+  const review = /project review|review my project|progress summary/i.test(question);
+  const designs = /requirements?|decisions?|contradict|design (?:reflect|match|change)|revisit|traceability/i.test(question);
+  const change = /audience|budget|resources?|adaptation|pending changes|affected work/i.test(question);
+  const evidence = /missing evidence|evidence.*missing|preventing|blocking|blockers|unresolved/i.test(question);
+  if (!review && !designs && !change && !evidence) return null;
+  const lines = ['### Recorded project review', 'Journey progress · ' + context.percent + '%'];
+  const refs = new Map<string, string>();
+  const next = context.nextAction;
+  if (next) refs.set(next.activityId, next.title);
+  if (review || designs) {
+    const requirements = context.savedRecords.filter(r => r.kind === 'requirement');
+    const decisions = context.savedRecords.filter(r => r.kind === 'decision');
+    if (!requirements.length) lines.push('Missing information · No requirements in the current records.');
+    for (const r of requirements.slice(0,8)) {
+      const gap = context.unlinkedRequirements.some(g => g.id === r.id);
+      lines.push('Requirement · ' + quote(r.label) + ' · ' + (r.state ?? 'state unknown') +
+        (gap ? ' · No design decision linked. Check whether a design is needed.' : ''));
+      if (r.activityId) refs.set(r.activityId, r.label);
+    }
+    for (const d of context.designs.filter(d => !context.focusedDesign || d.id === context.focusedDesign.id).slice(0,5)) {
+      const recent = context.designHistory.find(h => h.id === d.id);
+      lines.push('Design · ' + quote(d.label) + ' · version ' + d.revision + (recent ? ' · ' + quote(recent.summary) : ''));
+      if (d.activityId) refs.set(d.activityId,d.label);
+    }
+    for (const l of context.requirementLinks.slice(0,8)) {
+      lines.push('Recorded decision · ' + quote(l.requirement) + ' v' + l.requirementVersion + ' → ' +
+        quote(l.design) + ' v' + l.designRevision + ' · ' + quote(l.decision) +
+        (l.needsReview ? ' · Revisit this link. A version changed or the design is unavailable.' : ''));
+    }
+    for (const r of decisions.slice(0,4)) lines.push('Saved decision · ' + quote(r.label) + ' · ' + quote(r.text ?? ''));
+    lines.push('A link records intent. I have not inspected CAD geometry or verified that the design meets a requirement.');
+  }
+  if (review || change) {
+    const profile = context.profile;
+    for (const field of ['audience','objective','budget','resources','schedule'] as const) {
+      if (profile?.[field]) lines.push(field + ' (' + (profile.provenance?.[field] ?? 'recorded') + ') · ' + quote(profile[field]));
+    }
+    for (const p of context.pendingChanges.slice(0,5)) {
+      lines.push('Pending ' + p.kind + ' · ' + quote(p.description) + ' · ' + quote(p.followUp) +
+        (p.affected.length ? ' · Affected work · ' + p.affected.map(quote).join(', ') : '') +
+        (p.current !== p.version ? ' · Preview again before approval.' : ''));
+    }
+    for (const p of context.recentApprovedChanges.slice(0,4)) lines.push('Approved ' + p.kind + ' · ' + quote(p.description));
+    if (/audience/i.test(question)) lines.push('Recommendation · Compare the new audience with the people behind your earlier feedback. Revisit the relevant requirements and pilot before relying on those findings.');
+    if (/resources?|budget/i.test(question)) lines.push('Recommendation · Check the next step against available time and cost. Defer optional scope before cutting required reviews.');
+  }
+  if (review || evidence) {
+    for (const a of context.pendingActivities.filter(a => !a.completion?.optional).slice(0,6)) {
+      const reason = a.blocker || (a.waitingOn.length ? 'Needs ' + a.waitingOn.join(', ') :
+        a.approval === 'pending' ? 'Waiting for approval' : a.missingEvidence.join(' '));
+      if (!reason) continue;
+      lines.push('Outstanding · ' + quote(a.title) + ' · ' + quote(reason));
+      refs.set(a.id, a.title);
+    }
+    for (const r of context.savedRecords.filter(r => r.kind === 'test' && r.outcome !== 'passed').slice(0,4))
+      lines.push('Recorded test · ' + quote(r.label) + ' · ' + (r.outcome ?? 'outcome missing'));
+  }
+  lines.push(next ? 'Recommended next step · ' + quote(next.title) + ' · ' + quote(next.reason ?? next.stage) : 'No eligible next step in the current view.');
+  lines.push('Selected records only. No project changes made.');
+  return { text: lines.join('\n\n'), refs: [...refs].slice(0,6) };
+}

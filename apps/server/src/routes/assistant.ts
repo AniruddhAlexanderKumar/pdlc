@@ -1,3 +1,4 @@
+import { projectReview } from '../services/project-review.js';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { sql } from 'kysely';
@@ -916,7 +917,11 @@ assistantRouter.post(
     ];
 
     const quickJourneyQuestion = /^(summari[sz]e (this )?journey|what should i (work on|do) next\??|show blockers and pending approvals)$/i.test(text);
-    if (!c.project_id && /^(?:show|list) (?:my |the )?projects[?.]?$/i.test(text)) {
+    const review = activeJourney && !quickJourneyQuestion && projectReview(activeJourney, text);
+    if (review && c.project_id) {
+      reply = review.text;
+      sources = review.refs.map(([id,title]) => ({type:'project',recordId:c.project_id!,title,url:'/?project='+c.project_id+'&step='+id}));
+    } else if (!c.project_id && /^(?:show|list) (?:my |the )?projects[?.]?$/i.test(text)) {
       reply = workspaceProjects.length ? workspaceProjects.map(p => p.project_key + ' · ' + p.name).join('\n') : 'There are no projects in this workspace.';
       sources = workspaceProjects.map(p => ({ type: 'project', recordId: p.id, title: p.name, url: '/?project=' + p.id }));
     } else if (c.project_id && /^summari[sz]e (?:this )?project progress[?.]?$/i.test(text)) {

@@ -1,3 +1,4 @@
+import { projectTrace, recordDesignDecision, traceInput } from '../services/project-trace.js';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { CURRENCIES, type JourneyPartQuote } from '@sv/shared';
@@ -230,4 +231,15 @@ journeyRecordsRouter.get(base + '/release/:recordId', route(async (req, res) => 
     WHERE project_id=${project.id}::uuid AND id=${id}::uuid AND kind='release'`.execute(db);
   if (!result.rows.length) throw notFound('Release');
   res.attachment('release.json').json(result.rows[0].data);
+}));
+
+journeyRecordsRouter.get(base + '/trace', route(async (req, res) => {
+  const actor = auth(req);
+  const id = parse(uuid, param(req, 'projectId'));
+  res.set('Cache-Control', 'no-store').json(await db.transaction().setIsolationLevel('repeatable read')
+    .execute(trx => projectTrace(trx, actor.workspaceId, id)));
+}));
+
+journeyRecordsRouter.post(base + '/trace', route(async (req, res) => {
+  res.json(await recordDesignDecision(auth(req), parse(uuid, param(req, 'projectId')), parse(traceInput, req.body)));
 }));

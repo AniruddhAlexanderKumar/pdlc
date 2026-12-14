@@ -1,13 +1,14 @@
+import { projectTrace } from './project-trace.js';
 import { createHash } from 'node:crypto';
 import fsPromises from 'node:fs/promises';
 import { sql } from 'kysely';
 import { db, type Db } from '../db/index.js';
 import { HttpError, notFound } from '../lib/http.js';
-import { listJourneyDesigns } from './journey-records.js';
 import { readJourneyView, type JourneyViewer } from './journey-first.js';
 import { ensureProjectWorkspaceDir } from './operator/safety.js';
 
 interface SavedRecord {
+  id: string;
   groupTotal: number;
   activityId: string | null;
   kind: string;
@@ -44,7 +45,7 @@ async function readAssistantProjectContext(
   const focused = activityId ? activities.find((activity) => activity.id === activityId) : undefined;
   if (activityId && !focused) throw notFound('Journey activity');
 
-  const [records, changes, designs] = await Promise.all([
+  const [records, changes, trace, pending, history] = await Promise.all([
     sql<SavedRecord>`
       WITH ranked AS (
         SELECT r.activity_id, r.kind, r.label, r.data, r.id, r.updated_at,
@@ -55,7 +56,7 @@ async function readAssistantProjectContext(
         WHERE p.id = ${projectId}::uuid AND p.workspace_id = ${workspaceId}::uuid
           AND r.kind IN ('note', 'requirement', 'part', 'test', 'change', 'file', 'release', 'research', 'budget', 'decision')
       )
-      SELECT r.activity_id AS "activityId", r.kind, r.label, r."groupTotal",
+      SELECT r.id, r.activity_id AS "activityId", r.kind, r.label, r."groupTotal",
         left(r.data->>'text', 1000) AS text, r.data->>'state' AS state,
         r.data->>'outcome' AS outcome, r.data->>'quantity' AS quantity,
         (SELECT v.filename FROM journey_file_versions v WHERE v.record_id = r.id ORDER BY v.sequence DESC LIMIT 1) AS filename
@@ -68,9 +69,26 @@ async function readAssistantProjectContext(
       WHERE p.id = ${projectId}::uuid AND p.workspace_id = ${workspaceId}::uuid AND a.status = 'approved'
       ORDER BY a.kind, a.applied_version DESC
     `.execute(executor),
-    listJourneyDesigns(projectId, workspaceId, executor)
+    projectTrace(executor, workspaceId, projectId),
+    sql<{kind:string; description:string; followUp:string; affected:string[]; version:number; current:number}>`
+      SELECT a.kind, left(a.description,400) AS description, a.snapshot->'suggestedActivity'->>'title' AS "followUp",
+        ARRAY(SELECT step->>'title' FROM jsonb_array_elements(a.snapshot->'affectedActivities') step LIMIT 8) AS affected,
+        a.base_version AS version, j.adaptation_version AS current
+      FROM journey_adaptations a JOIN project_journeys j ON j.project_id=a.project_id
+      WHERE a.project_id=${projectId}::uuid AND a.status='pending' ORDER BY a.created_at DESC LIMIT 10`.execute(executor),
+    sql<{id:string; revision:number; summary:string; createdAt:Date}>`
+      SELECT * FROM (
+        SELECT d.id,r.revision,left(r.summary,200) AS summary,r.created_at AS "createdAt"
+        FROM design_documents d JOIN design_revisions r ON r.document_id=d.id
+        WHERE d.project_id=${projectId}::uuid AND d.workspace_id=${workspaceId}::uuid
+        UNION ALL
+        SELECT d.id,r.revision,'Sketch revision',r.created_at FROM cad_documents d
+        JOIN cad_document_revisions r ON r.document_id=d.id
+        WHERE d.project_id=${projectId}::uuid AND d.workspace_id=${workspaceId}::uuid AND d.archived_at IS NULL
+      ) revisions ORDER BY (id=${designId ?? null}::uuid) DESC, "createdAt" DESC LIMIT 20`.execute(executor)
   ]);
 
+  const { designs } = trace;
   const focusedDesign = designId ? designs.find((design) => design.id === designId) : undefined;
   if (designId && !focusedDesign) throw notFound('Project design');
 
@@ -82,6 +100,7 @@ async function readAssistantProjectContext(
     status: activity.state ?? activity.status,
     description: activity.description.slice(0, 800),
     completion: activity.completionPolicy ?? null,
+    prerequisites: activity.dependencies?.map(d => ({ id: d.id, title: d.title })),
     waitingOn: activity.waitingOn.map((item) => item.title),
     designs: activity.artifacts.slice(0, 5).map(({ title, type }) => ({ title, type })),
     blocker: activity.blockedReason || null,
@@ -116,6 +135,11 @@ async function readAssistantProjectContext(
       .filter((activity) => (activity.state ?? activity.status) !== 'completed')
       .slice(0, 15)
       .map(describe),
+    pendingChanges: pending.rows,
+    designHistory: history.rows,
+    requirementLinks: trace.links.filter(l => !designId || l.designId === designId).slice(0,30),
+    unlinkedRequirements: trace.requirements.filter(r => !trace.links.some(l => l.requirementId === r.id))
+      .slice(0,20).map(r => ({ id:r.id, label:r.label, activityId:r.activityId })),
     recentApprovedChanges: changes.rows,
     designs: designs.slice(0, 15),
     designCount: designs.length,

@@ -93,6 +93,7 @@ function AdaptationPanel({ projectId, adaptive, initialNote, activityId, recordI
   function refresh() {
     return Promise.all([
       changes.refetch(),
+      queryClient.invalidateQueries({ queryKey: ['project-trace', projectId] }),
       queryClient.invalidateQueries({ queryKey: ['journey-requirement-revisions', projectId] }),
       queryClient.invalidateQueries({ queryKey: recordsKey(projectId) }),
       queryClient.invalidateQueries({ queryKey: journeyKeys.project(projectId) })

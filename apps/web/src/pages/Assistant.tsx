@@ -1,3 +1,4 @@
+import { ProjectTrace } from '../components/journey/ProjectTrace';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
@@ -1145,6 +1146,8 @@ function AssistantWorkspace() {
               {journeyProjectId && (
                 <details className="text-sm">
                   <summary className="cursor-pointer font-semibold">Project documents and drafts</summary>
+                  <ProjectTrace key={journeyProjectId} projectId={journeyProjectId} designId={designId ?? undefined} />
+                  <Button size="sm" variant="secondary" onClick={() => fillDraft('Prepare a project review with missing evidence, design decisions and pending changes.')}>Prepare project review</Button>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <a
                       href={`/api${recordsPath(journeyProjectId)}/brief`}
@@ -1173,7 +1176,7 @@ function AssistantWorkspace() {
           {focusedActivity && journeyProjectId && (
             <Link
               className="mt-3 inline-block text-sm font-medium text-blue-700 underline dark:text-blue-300"
-              to={`/?project=${journeyProjectId}&step=${focusedActivity.id}`}
+              to={projectHref(`/?project=${journeyProjectId}&step=${focusedActivity.id}`)}
             >
               Back to {focusedActivity.title}
             </Link>
@@ -1181,7 +1184,7 @@ function AssistantWorkspace() {
           {focusedDesign && journeyProjectId && (
             <Link
               className="mt-3 block w-fit text-sm font-medium text-blue-700 underline dark:text-blue-300"
-              to={designUrl(focusedDesign.kind, focusedDesign.id, journeyProjectId, focusedActivity?.id ?? focusedDesign.activityId ?? undefined)}
+              to={projectHref(designUrl(focusedDesign.kind, focusedDesign.id, journeyProjectId, focusedActivity?.id ?? focusedDesign.activityId ?? undefined))}
             >
               Back to {focusedDesign.label} · version {focusedDesign.revision}
             </Link>
@@ -1189,7 +1192,7 @@ function AssistantWorkspace() {
           {journeyProjectId && !focusedDesign && (
             <Link
               className="mt-3 block w-fit text-sm font-medium text-blue-700 underline dark:text-blue-300"
-              to={`/designs?project=${journeyProjectId}${focusedActivity ? `&step=${focusedActivity.id}` : ''}`}
+              to={projectHref(`/designs?project=${journeyProjectId}${focusedActivity ? `&step=${focusedActivity.id}` : ''}`)}
             >
               Open project designs
             </Link>

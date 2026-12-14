@@ -1,3 +1,4 @@
+import { ProjectTrace } from '../components/journey/ProjectTrace';
 import { Box, Network, PencilRuler } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate, useSearchParams } from 'react-router';
@@ -130,6 +131,7 @@ function DesignStudioHome() {
           </nav>
           {me.workspace.role !== 'member' && <Link className="inline-flex min-h-10 items-center text-sm font-medium text-blue-700 hover:underline dark:text-blue-300" to={`/external-reviews?project=${projectId}`}>Supplier and external reviews</Link>}
         </div>}
+        {projectId && <ProjectTrace key={projectId} projectId={projectId} />}
         {projectId && tab === 'concepts' && <ConceptBoard key={projectId} projectId={projectId} designs={designs} />}
         {projectId && tab === 'inspect' && <Suspense fallback={<Spinner label="Loading STL viewer" />}><InspectStl /></Suspense>}
         {projectId && tab === 'designs' && <section aria-labelledby="project-designs" className="space-y-4">
