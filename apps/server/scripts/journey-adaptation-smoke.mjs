@@ -269,3 +269,23 @@ const { data: designChat } = await owner('GET', `/assistant/conversations/${chat
 assert.match(designChat.messages.at(-1).content, /Saved design · Handed-off model/);
 assert.match(designChat.messages.at(-1).content, /version 2/);
 console.log('PASS mandatory team assignment, separated approval and completion, and stage-linked task access');
+
+const tracePath = adaptiveRoot + '/records/trace';
+const {data: trace} = await owner('GET',tracePath,undefined,200);
+const inventory = trace.requirements.find(r=>r.label==='Show available tools');
+const decision = { requirementId:inventory.id, requirementVersion:inventory.version, designId:teamDesign.document.id,
+  designRevision:2, decision:'Use the inventory view for the availability check.', previous:null };
+await member('POST',tracePath,decision,403);
+await other('GET',tracePath,undefined,404);
+await owner('POST',tracePath,decision,200);
+const {data: change} = await owner('PATCH',adaptiveRoot+'/records/'+inventory.id,{
+  label:'Show tools by location',text:'Include the pickup site.'
+},201);
+assert(change.relatedRecords.some(r=>r.id===teamDesign.document.id && r.revision===2));
+assert(change.affectedActivities.some(a=>a.id===designTask.id));
+const {data: linked} = await member('GET',tracePath,undefined,200);
+assert.equal(linked.links.length,1);
+await owner('POST',tracePath,{...decision,decision:'Use the recorded pickup location.',previous:linked.links[0].id},200);
+await owner('POST',adaptiveRoot+'/adaptations/'+change.id+'/approve',{},409);
+assert.equal((await owner('GET',tracePath,undefined,200)).data.requirements.find(r=>r.id===inventory.id).version,inventory.version);
+console.log('PASS decision permissions, explicit design impact and stale decision conflict');

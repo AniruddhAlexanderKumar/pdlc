@@ -1,5 +1,11 @@
 # Orbit (AI Assistant): implementation and operating limits
 
+## Project review and evidence
+
+In a selected project open **Project documents and drafts** and select **Prepare project review**. This prepares a question. Send it to inspect saved requirements, missing evidence, versioned decisions, proposed changes and the next eligible step. Orbit distinguishes recorded claims from recommendations. A prepared draft requires review through Journey updates before the project changes.
+
+The regular run and legacy message paths share a read-only review formatter. The provider gets a bounded selection of saved records, focused work, milestones, recent design versions, pending impacts, prior approvals and open issues. The built-in review flags outdated links and can compare explicit maximum limits with larger numbers in the same units. A flag calls for human comparison of the measure. A lack of flags establishes no compliance. The selection includes up to 15 records per kind, 20 recent design revisions, 30 decision links, 10 pending changes and 12 recent approved changes. The native editor remains authoritative for geometry.
+
 Scoped Orbit receives the viewer's eligible Journey recommendation from the same read model as the project screen. It can use the saved profile, focused activity, evidence summaries, blockers and approved changes. Reading a Journey does not invoke generation. Project-wide summaries without a viewer remain project-level information. No new Orbit actions or integrations are introduced here.
 
 ## What is available

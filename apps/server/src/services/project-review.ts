@@ -8,6 +8,18 @@ function quote(text: string) {
   return '“' + text.replace(/[\r\n]+/g, ' ').replace(/[<>\[\]*_`]/g, ' ').slice(0, 240) + '”';
 }
 
+// Compare explicit limits in the same units only. A text mismatch is a review prompt.
+function possibleConflict(requirement: string, decision: string) {
+  const units = '(mm|cm|kg|ms|mb|gb|hours?|days?|seconds?)';
+  const bound = requirement.match(new RegExp('(?:at most|no more than|maximum(?: of)?|<=)\\s*(\\d+(?:\\.\\d+)?)\\s*' + units + '\\b', 'i'));
+  if (!bound) return;
+  const values = decision.matchAll(new RegExp('(\\d+(?:\\.\\d+)?)\\s*' + units + '\\b', 'gi'));
+  for (const value of values) {
+    if (value[2].toLowerCase() === bound[2].toLowerCase() && Number(value[1]) > Number(bound[1]))
+      return 'Possible conflict · Compare ' + value[0] + ' in the decision with ' + bound[0] + ' in the requirement. Confirm they describe the same measure.';
+  }
+}
+
 export function projectReview(context: Context, question: string) {
   const review = /project review|review my project|progress summary/i.test(question);
   const designs = /requirements?|decisions?|contradict|design (?:reflect|match|change)|revisit|traceability/i.test(question);
@@ -34,9 +46,12 @@ export function projectReview(context: Context, question: string) {
       if (d.activityId) refs.set(d.activityId,d.label);
     }
     for (const l of context.requirementLinks.slice(0,8)) {
+      const r = requirements.find(item => item.id === l.requirementId);
+      const conflict = r && possibleConflict(r.label + ' ' + (r.text ?? ''), l.decision);
       lines.push('Recorded decision · ' + quote(l.requirement) + ' v' + l.requirementVersion + ' → ' +
         quote(l.design) + ' v' + l.designRevision + ' · ' + quote(l.decision) +
         (l.needsReview ? ' · Revisit this link. A version changed or the design is unavailable.' : ''));
+      if (conflict) lines.push(conflict);
     }
     for (const r of decisions.slice(0,4)) lines.push('Saved decision · ' + quote(r.label) + ' · ' + quote(r.text ?? ''));
     lines.push('A link records intent. I have not inspected CAD geometry or verified that the design meets a requirement.');
@@ -52,10 +67,12 @@ export function projectReview(context: Context, question: string) {
         (p.current !== p.version ? ' · Preview again before approval.' : ''));
     }
     for (const p of context.recentApprovedChanges.slice(0,4)) lines.push('Approved ' + p.kind + ' · ' + quote(p.description));
+    if (change && !context.pendingChanges.length) lines.push('No pending change is recorded. Preview the impact in Journey updates before deciding.');
     if (/audience/i.test(question)) lines.push('Recommendation · Compare the new audience with the people behind your earlier feedback. Revisit the relevant requirements and pilot before relying on those findings.');
     if (/resources?|budget/i.test(question)) lines.push('Recommendation · Check the next step against available time and cost. Defer optional scope before cutting required reviews.');
   }
   if (review || evidence) {
+    if (context.pendingApprovals.length) lines.push('Waiting for review · ' + context.pendingApprovals.map(quote).join(', '));
     for (const a of context.pendingActivities.filter(a => !a.completion?.optional).slice(0,6)) {
       const reason = a.blocker || (a.waitingOn.length ? 'Needs ' + a.waitingOn.join(', ') :
         a.approval === 'pending' ? 'Waiting for approval' : a.missingEvidence.join(' '));

@@ -35,11 +35,11 @@ try {
   const trace = records + '/trace';
   const folder = '/projects/' + project.id;
   const first = (await api(root)).summary.nextAction.activityId;
-  await api(records,{ activityId:first,kind:'requirement',label:'Resume reading',text:'Keep the last page',state:'To do' });
+  await api(records,{ activityId:first,kind:'requirement',label:'Resume reading',text:'Keep the last page. Resume in at most 2 seconds.',state:'To do' });
   const requirement = (await api(trace)).requirements[0];
   const drawing = await api('/designs',{projectId:project.id,title:'Reader outline',productId:null});
   const designId = drawing.document.id;
-  const decision = 'Keep a local bookmark for each book';
+  const decision = 'Keep a local bookmark for each book and resume in 4 seconds';
   const body = { requirementId:requirement.id, designId, designRevision:1, requirementVersion:1, previous:null, decision };
   await api(trace, undefined,'GET',404,other);
   await api(trace,body,'POST',404,other);
@@ -71,6 +71,7 @@ try {
   const messages = page.getByRole('log',{name:'Messages'});
   await messages.getByText(new RegExp(decision)).first().waitFor();
   assert.match(await messages.innerText(),/not inspected CAD geometry/);
+  assert.match(await messages.innerText(),/Possible conflict/);
   console.log('PASS browser link review, scoped Orbit, replay, history and isolation');
   const edit = () => api(records+'/'+requirement.id,{ label:'Resume on every device',text:'Check a second device',reason:'New reading flow' },'PATCH',201);
   const approve = id => root+'/adaptations/'+id+'/approve';
@@ -83,6 +84,10 @@ try {
   await open(folder+'/journey');
   await panel.click();
   await page.getByText('Revisit this decision against the latest versions.').waitFor();
+  await page.getByRole('link',{name:'Draft a Journey follow-up'}).click();
+  await page.getByLabel('Describe the change').waitFor();
+  assert.match(await page.getByLabel('Describe the change').inputValue(),/Earlier decision/);
+  assert.equal((await api(root+'/adaptations')).proposals.length,1,'Drafting must not submit');
   const race = await Promise.all(['Use local storage','Use a shared account'].map(text=>page.request.post(base+'/api'+trace,{
     data:{...body,designRevision:2,previous:original.id,decision:text},headers:{origin:base}
   })));
@@ -106,12 +111,29 @@ try {
   const after = await api(trace);
   assert.equal(after.requirements[0].version,2);
   assert(after.links[0].needsReview);
+  assert.equal(after.links[0].requirement,'Resume reading','A rename must preserve the original linked title');
+  assert.equal(after.links[0].currentRequirementVersion,2);
   assert.equal((await api(root)).stages[0].activities[0].state,'completed');
   const report = await ask('Prepare a project review');
   assert.match(report,/Resume on every device/);
   assert.match(report,/Revisit this link/);
   assert.match(report,/Added bookmark/);
   assert(!report.includes('Separate drawing'));
+  const brief = await (await page.request.get(base + '/api' + records + '/brief')).text();
+  assert.match(brief,/Recorded design decisions/);
+  assert.match(brief,/Reader outline v2/);
+  assert.match(brief,/Revisit this decision/);
+  assert(!brief.includes('Separate drawing'));
+  const change = { kind:'market', description:'Offer the lessons for adult learners',
+    context:{field:'audience',value:'Adult learners'} };
+  const initial = (await api(root)).journey.adaptiveProfile.audience;
+  const audience = await api(root+'/adaptations',change);
+  assert.equal((await api(root)).journey.adaptiveProfile.audience,initial);
+  assert((await api(trace)).pending > 0);
+  await api(approve(audience.id),{},'POST',200);
+  assert.match(await ask('What happens if I change the target audience?'),/audience \(confirmed\).*Adult learners/);
+  assert.equal((await api(root)).journey.adaptiveProfile.audience,'Adult learners');
+  assert.equal((await api(trace)).links[0].id,after.links[0].id);
   assert.deepEqual(errors,[]);
   console.log('PASS mobile drift warning, concurrent decisions, stale approvals, rejection, progression and saved review');
 } finally {

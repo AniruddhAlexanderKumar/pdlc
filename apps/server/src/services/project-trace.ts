@@ -25,26 +25,31 @@ export async function projectTrace(trx: Db, workspaceId: string, projectId: stri
     FROM journey_records r WHERE r.project_id=${projectId}::uuid AND r.kind='requirement'
     ORDER BY r.updated_at DESC, r.id`.execute(trx);
   const designs = await listJourneyDesigns(projectId,workspaceId,trx);
-  const events = await sql<{id:string; link:Decision}>`
-    SELECT id::text, snapshot->'evidence' AS link FROM journey_activity_revisions
-    WHERE project_id=${projectId}::uuid AND action='design_decision'
-    ORDER BY journey_activity_revisions.id DESC`.execute(trx);
-  const seen = new Set<string>();
+  const events = await sql<{id:string; link:Decision & { requirementLabel?: string; designLabel?: string }}>`
+    SELECT latest.id::text, latest.link FROM (
+      SELECT DISTINCT ON (snapshot#>>'{evidence,requirementId}',snapshot#>>'{evidence,designId}')
+        id, snapshot->'evidence' AS link FROM journey_activity_revisions
+      WHERE project_id=${projectId}::uuid AND action='design_decision'
+      ORDER BY snapshot#>>'{evidence,requirementId}',snapshot#>>'{evidence,designId}',id DESC
+    ) latest ORDER BY latest.id DESC`.execute(trx);
+  const byRequirement = new Map(requirements.rows.map(r => [r.id,r]));
+  const byDesign = new Map(designs.map(d => [d.id,d]));
   const links = events.rows.flatMap(({id,link}) => {
-    const key = link.requirementId + ':' + link.designId;
-    if (seen.has(key)) return [];
-    seen.add(key);
-    const requirement = requirements.rows.find(r => r.id === link.requirementId);
-    const design = designs.find(d => d.id === link.designId);
+    const requirement = byRequirement.get(link.requirementId);
+    const design = byDesign.get(link.designId);
     if (!requirement) return [];
-    return [{ id, ...link, requirement: requirement.label, design: design?.label ?? 'Unavailable design',
+    return [{ id, ...link, requirement: link.requirementLabel ?? requirement.label,
+      currentRequirementVersion: requirement.version, currentDesignRevision: design?.revision,
+      design: link.designLabel ?? design?.label ?? 'Unavailable design',
       needsReview: requirement.version !== link.requirementVersion || design?.revision !== link.designRevision }];
   });
-  return { requirements: requirements.rows, designs, links };
+  const pending = await sql<{count:number}>`SELECT count(*)::int AS count FROM journey_adaptations
+    WHERE project_id=${projectId}::uuid AND status='pending'`.execute(trx);
+  return { requirements: requirements.rows, designs, links, pending: pending.rows[0].count };
 }
 
 export async function recordDesignDecision(actor: AuthContext, projectId: string, input: Decision) {
-  if (actor.role === 'member') throw forbidden('An owner or admin must confirm design decisions.');
+  if (actor.role !== 'owner' && actor.role !== 'admin') throw forbidden('An owner or admin must confirm design decisions.');
   return db.transaction().execute(async trx => {
     await lockJourneyProject(trx,actor.workspaceId,projectId);
     const trace = await projectTrace(trx,actor.workspaceId,projectId);
@@ -57,7 +62,7 @@ export async function recordDesignDecision(actor: AuthContext, projectId: string
     if (prior && !prior.needsReview && prior.decision === input.decision) return { saved: true };
     if ((prior?.id ?? null) !== input.previous) throw conflict('Another reviewer saved a decision. Refresh before continuing.');
     await appendJourneyRevision(trx, { projectId, activityId: requirement.activityId, actorId: actor.userId,
-      action: 'design_decision', evidence: input,
+      action: 'design_decision', evidence: { ...input, requirementLabel: requirement.label, designLabel: design.label },
       detail: `${requirement.label} v${requirement.version} · ${design.label} v${design.revision} · ${input.decision}` });
     return { saved: true };
   });

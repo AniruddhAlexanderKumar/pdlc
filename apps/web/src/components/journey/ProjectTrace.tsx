@@ -10,6 +10,7 @@ import { Button, Select, Textarea } from '../ui';
 import { designUrl } from './StepWork';
 
 type Trace = {
+  pending: number;
   requirements: { id: string; label: string; version: number; activityId: string | null; text: string | null }[];
   designs: ProjectDesign[];
   links: { id: string; requirementId: string; designId: string; requirement: string; design: string;
@@ -17,7 +18,7 @@ type Trace = {
 };
 const linkStyle = 'font-medium text-blue-700 underline dark:text-blue-300';
 
-export function ProjectTrace({ projectId, designId }: { projectId: string; designId?: string }) {
+export function ProjectTrace({ projectId, designId, inJourney }: { projectId: string; designId?: string; inJourney?: boolean }) {
   const href = useProjectHref();
   const me = useSession();
   const client = useQueryClient();
@@ -44,13 +45,18 @@ export function ProjectTrace({ projectId, designId }: { projectId: string; desig
   });
   const data = trace.data;
   if (trace.isError) return <button className={linkStyle} onClick={() => void trace.refetch()}>Retry loading design decisions</button>;
-  if (!data || !data.requirements.length) return null;
+  if (!data) return null;
+  const pending = !inJourney && data.pending > 0
+    ? <Link className={linkStyle} to={href('/?project=' + projectId) + '#journey-updates'}>Journey updates to review · {data.pending}</Link> : null;
+  if (!data.requirements.length) return <>{pending}
+    {data.designs.length > 0 && !inJourney && <p className="text-sm">No requirements recorded yet. <Link className={linkStyle} to={href('/?project=' + projectId)}>Open Journey</Link></p>}
+  </>;
   const req = data.requirements.find(r => r.id === requirement);
   const doc = data.designs.find(d => d.id === design);
   const current = data.links.find(l => l.requirementId === requirement && l.designId === design);
   const stale = data.links.filter(l => l.needsReview).length;
   const missing = data.requirements.filter(r => !data.links.some(l => l.requirementId === r.id));
-  return <details className="min-w-0 rounded-xl border border-zinc-200 p-3 text-sm dark:border-zinc-700">
+  return <>{pending}<details className="min-w-0 rounded-xl border border-zinc-200 p-3 text-sm dark:border-zinc-700">
     <summary className="cursor-pointer font-semibold">Requirements and designs · {data.links.length} linked
       {stale > 0 && <span className="text-amber-700 dark:text-amber-300"> · {stale} to revisit</span>}</summary>
     <div className="mt-3 space-y-3 break-words">
@@ -63,7 +69,14 @@ export function ProjectTrace({ projectId, designId }: { projectId: string; desig
           <Link className={linkStyle} to={href('/?project=' + projectId + (step ? '&step=' + step : ''))}>{l.requirement} v{l.requirementVersion}</Link>
           {' → '}{l.design} v{l.designRevision}
           <p>{l.decision}</p>
-          {l.needsReview && <p className="font-medium">Revisit this decision against the latest versions.</p>}
+          {l.needsReview && <>
+            <p className="font-medium">Revisit this decision against the latest versions.</p>
+            <Link className={linkStyle} to={href('/?project=' + projectId) + '#journey-updates'}
+              state={{ journeyDraft: { projectId, kind: 'requirement', activityId: step, recordId: l.requirementId,
+                content: 'Review ' + l.design + ' against the latest requirement. Earlier decision: ' + l.decision } }}>
+              Draft a Journey follow-up
+            </Link>
+          </>}
           {item && <div className="flex flex-wrap gap-3">
             <Link className={linkStyle} to={href(designUrl(item.kind, item.id, projectId, item.activityId ?? undefined))}>Open current design v{item.revision}</Link>
             <Link className={linkStyle} to={href('/assistant?project=' + projectId + '&design=' + item.id)}>Ask Orbit about this design</Link>
@@ -96,5 +109,5 @@ export function ProjectTrace({ projectId, designId }: { projectId: string; desig
       {save.isError && <p role="alert">{save.error.message}</p>}
       {save.isSuccess && !preview && !decision && <p role="status">Design decision recorded.</p>}
     </div>
-  </details>;
+  </details></>;
 }

@@ -1,5 +1,11 @@
 # Project Journey
 
+## Connect a design with a requirement
+
+Save a requirement in Journey and a design in the same project. Open **Requirements and designs** in Journey, Design Studio or Orbit’s project documents. An owner or admin chooses the requirement and saved design, writes the design decision and reviews both versions before confirming. Other members can read the link. Open the current design or ask Orbit about it from that link.
+
+When either version changes, **Revisit this decision** flags the older choice. Compare the revised work. Record a new decision if appropriate or choose **Draft a Journey follow-up**. Preview its effects before approval. The original work and earlier decisions stay in history. The project brief lists the saved choices and pending work. Each link describes what the team intended. Only recorded checks and reviews establish what has actually been tested.
+
 ## Start where you are
 
 Describe what exists, who it helps and any deadline you know. If you already have a working version, attach a record of what exists. Testing and required reviews still need evidence. Open **Product idea and planning assumptions** to check how the planner interpreted your idea.

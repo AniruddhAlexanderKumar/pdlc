@@ -1,5 +1,7 @@
 # Solution Velocity
 
+See [Phase 3 handover](PHASE3_HANDOVER.md) for shared project reviews, controlled Assistant checks and the integrated browser test. No extra dependency or schema migration is required.
+
 For isolated adaptive Journey verification, follow [Phase 2 handover](PHASE2_HANDOVER.md). After starting the test stack, run `node apps/server/scripts/phase2-evaluation.mjs` with the built-in planner. This creates a disposable account and ten projects, prints generated paths as JSON lines and tests reviewed changes.
 
 Solution Velocity guides students, founders and teams from a product idea to launch. Personal accounts open **My Workspace**, where each project has its own **Journey**, **Design** and **Orbit**.

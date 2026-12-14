@@ -13,3 +13,60 @@ Phase 1 personal and full Journey UI smokes passed on the repaired baseline befo
 ## First implementation checkpoint
 
 The existing repeatable-read context now includes requirements with design decision links, saved revision metadata and pending impacts. Owner/admin decisions append to journey_activity_revisions under the project lock, with optimistic checks on both versions and the prior decision. They grant no verification or approval. The Journey, Studio and Orbit panels share the same projectTrace projection. Existing adaptation impact traversal now includes explicitly linked designs. A new Chromium and API smoke passed on localhost, exercising trace creation, isolation, change conflicts, progression and Orbit responses.
+
+## Engineering report
+
+Branch [phase3/unified-project-intelligence](https://github.com/AniruddhAlexanderKumar/pdlc/tree/phase3/unified-project-intelligence) starts from 9e21c60. See [the full diff](https://github.com/AniruddhAlexanderKumar/pdlc/compare/phase2/adaptive-journey...phase3/unified-project-intelligence) or run `git diff --name-status 9e21c60..HEAD`.
+
+- **Shared context.** The server services project-trace, assistant-project-context, project-review and project-brief use the project’s existing Journey, records, decisions, approvals and design revision metadata. Both the Orbit runner and the legacy conversation endpoint use the new review formatter. The workspace file list and native editor remain unchanged.
+- **Traceability.** The journey-records route serves the owner/admin confirmation action and authorized read model. ProjectTrace appears in Journey, Design Studio and Orbit. A decision is attached to a requirement’s activity and can reference an independent design in that project. Current and pinned version numbers allow the UI to show drift. Historical titles stay pinned. No data migration, new table or added dependency.
+- **Change control.** Journey adaptation impact analysis includes linked document heads and the associated activity graph. Stale decisions and revisions cause conflicts. The user can prepare a follow-up in Journey from the stale-link notice or hand a project review to Journey from Orbit. A draft does not write changes. Existing proposal approval roles and audit events still apply.
+- **Evidence and review.** A project review shows selected open requirements, evidence gaps, decisions, pending and approved changes and a viewer-eligible next action. It calls out possible mismatches between an explicit maximum and a larger value in the same units. Those comparisons require human interpretation. No geometry, test or compliance claims are inferred. The project brief includes pending work and decision versions.
+
+## Reproduction
+
+Use an empty disposable local PostgreSQL database named phase3test and a local Chromium install. Use separate shells with the same environment for the normal server, gate server and checks. Run only on isolated infrastructure. The failure suite creates temporary triggers and the Assistant fixture provisions a local test model and modifies a disposable account allowance.
+
+```bash
+export DATABASE_URL=postgresql://postgres@127.0.0.1:55441/phase3test
+export NODE_ENV=test MIGRATIONS_ON_STARTUP=false APP_URL=http://localhost:4000
+export CHROMIUM_PATH=/usr/bin/chromium SMOKE_URL=$APP_URL SMOKE_ORIGIN=$APP_URL
+export JOURNEY_UI_BASE=$APP_URL PERSONAL_SMOKE_ORIGIN=$APP_URL
+export DESIGN_SMOKE_URL=$APP_URL API_BASE=$APP_URL
+export ASSISTANT_TEST_URL=$APP_URL ASSISTANT_TEST_DB=$DATABASE_URL
+export WORKSPACE_SMOKE_URL=$APP_URL WORKSPACE_SMOKE_DB=$DATABASE_URL
+npm ci
+npm run migrate
+npm run typecheck
+npm test
+npm run build
+npm start
+# Second terminal
+PORT=4016 PRE_LAUNCH_MODE=true npm start
+# Third terminal
+npm run smoke --workspace @sv/server
+npm run journey-smoke --workspace @sv/server
+node apps/server/scripts/phase2-evaluation.mjs
+node apps/server/scripts/journey-adaptation-smoke.mjs
+node apps/server/scripts/personal-project-failure-smoke.mjs
+node apps/server/scripts/assistant-status-smoke.mjs
+node apps/server/scripts/assistant-environment-smoke.mjs
+node apps/server/scripts/assistant-controlled-smoke.mjs
+node --import tsx apps/server/scripts/assistant-workspace-smoke.mjs
+node apps/server/scripts/workspace-modes-smoke.mjs
+node apps/server/scripts/design-studio-smoke.mjs
+node apps/server/scripts/product-cad-smoke.mjs
+node apps/web/scripts/personal-workspace-smoke.mjs
+node apps/web/scripts/journey-ui-smoke.mjs
+node apps/web/scripts/unified-project-smoke.mjs
+node apps/web/scripts/pre-launch-smoke.mjs
+```
+
+For the optional sketch API, start a third isolated server with `CAD_NATIVE_EXPERIMENTAL=true PORT=4122 APP_URL=http://localhost:4122 npm start`. Set CAD_SMOKE_URL to that local origin. Run `node apps/server/scripts/cad-documents-smoke.mjs`, restart the sketch server, then repeat with `--reopen`. The default server returned 404 for this disabled route as expected. The separately enabled API passed including restart. No production flag changed.
+
+## Limits and release work
+
+- The local provider covers transport, fallback and accounting. It is not evidence of semantic quality from a live model. No paid provider calls, SMTP or external CAD integration tests were attempted.
+- The live review is bounded to recent or focused data. An absent link is a question for review. Arbitrary semantic contradictions, measurements across different units and inspection of CAD geometry are outside the verified feature set.
+- Synchronization uses server reads, invalidation and visible-tab refresh. Existing answers represent their original snapshots. Ask again or refresh after another user changes the project. There is no real-time push guarantee or production-scale latency claim.
+- Before release, evaluate live providers under an approved cost limit, validate with non-technical users, conduct an independent security and launch review and confirm the production gate configuration. No merge, deployment or release authorization is implied.

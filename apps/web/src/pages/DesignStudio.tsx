@@ -54,6 +54,7 @@ export function DesignEditorPage(){
    void qc.invalidateQueries({queryKey:['designs',me.workspace.id]});
    void qc.invalidateQueries({queryKey:['design-revisions',me.workspace.id,id]});
    if (projectId) {
+     void qc.invalidateQueries({ queryKey: ['project-trace', projectId] });
      void qc.invalidateQueries({ queryKey: recordsKey(projectId) });
      void qc.invalidateQueries({ queryKey: journeyKeys.project(projectId) });
    }

@@ -39,6 +39,7 @@ async function readAssistantProjectContext(
   const stages = view.stages.map((stage) => ({
     name: stage.name,
     state: stage.state,
+    milestone: stage.milestone,
     percent: stage.percent
   }));
   const activities = view.stages.flatMap((stage) => stage.activities.map((activity) => ({ ...activity, stage: stage.name })));
@@ -64,10 +65,10 @@ async function readAssistantProjectContext(
       ORDER BY (r.activity_id = ${activityId ?? null}::uuid) DESC NULLS LAST, r.updated_at DESC, r.id
     `.execute(executor),
     sql<{ kind: string; description: string }>`
-      SELECT DISTINCT ON (a.kind) a.kind, left(a.description, 1000) AS description
+      SELECT a.kind, left(a.description, 1000) AS description, a.applied_version AS version
       FROM journey_adaptations a JOIN projects p ON p.id = a.project_id
       WHERE p.id = ${projectId}::uuid AND p.workspace_id = ${workspaceId}::uuid AND a.status = 'approved'
-      ORDER BY a.kind, a.applied_version DESC
+      ORDER BY a.applied_version DESC LIMIT 12
     `.execute(executor),
     projectTrace(executor, workspaceId, projectId),
     sql<{kind:string; description:string; followUp:string; affected:string[]; version:number; current:number}>`
@@ -89,6 +90,7 @@ async function readAssistantProjectContext(
   ]);
 
   const { designs } = trace;
+  const linked = new Set(trace.links.map(l => l.requirementId));
   const focusedDesign = designId ? designs.find((design) => design.id === designId) : undefined;
   if (designId && !focusedDesign) throw notFound('Project design');
 
@@ -132,16 +134,16 @@ async function readAssistantProjectContext(
       .slice(-15)
       .map(describe),
     pendingActivities: activities
-      .filter((activity) => (activity.state ?? activity.status) !== 'completed')
+      .filter((activity) => !activity.skipped && (activity.state ?? activity.status) !== 'completed')
       .slice(0, 15)
       .map(describe),
     pendingChanges: pending.rows,
     designHistory: history.rows,
     requirementLinks: trace.links.filter(l => !designId || l.designId === designId).slice(0,30),
-    unlinkedRequirements: trace.requirements.filter(r => !trace.links.some(l => l.requirementId === r.id))
+    unlinkedRequirements: trace.requirements.filter(r => !linked.has(r.id))
       .slice(0,20).map(r => ({ id:r.id, label:r.label, activityId:r.activityId })),
     recentApprovedChanges: changes.rows,
-    designs: designs.slice(0, 15),
+    designs: focusedDesign ? [focusedDesign, ...designs.filter(d => d.id !== designId).slice(0,14)] : designs.slice(0,15),
     designCount: designs.length,
     savedRecords: records.rows
   };

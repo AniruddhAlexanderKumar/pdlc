@@ -180,10 +180,10 @@ async function findAffectedActivities(executor: Db, projectId: string, activityI
   return result.rows;
 }
 
-async function findRelatedRecords(executor: Db, workspaceId: string, projectId: string, activityIds: string[], recordId: string | null) {
+async function findRelatedRecords(executor: Db, workspaceId: string, projectId: string, activityIds: string[], recordId: string | null, designIds: string[]) {
   const result = await sql<RelatedRecordSnapshot>`
     WITH linked AS (
-      SELECT r.kind, r.label FROM journey_records r
+      SELECT r.kind, coalesce(r.data->>'designId', r.label) AS label FROM journey_records r
       WHERE r.project_id=${projectId}::uuid AND r.activity_id=ANY(${activityIds}::uuid[])
         AND r.kind IN ('diagram','model','sketch')
     )
@@ -197,13 +197,13 @@ async function findRelatedRecords(executor: Db, workspaceId: string, projectId: 
     SELECT d.id, d.title, d.kind, d.head_revision, d.updated_at
     FROM design_documents d
     WHERE d.project_id=${projectId}::uuid AND d.workspace_id=${workspaceId}::uuid
-      AND (d.journey_activity_id=ANY(${activityIds}::uuid[]) OR EXISTS (
+      AND (d.id=ANY(${designIds}::uuid[]) OR d.journey_activity_id=ANY(${activityIds}::uuid[]) OR EXISTS (
         SELECT 1 FROM linked l WHERE l.kind=d.kind AND l.label=d.id::text))
     UNION ALL
     SELECT d.id, d.name, 'sketch', d.head_revision, d.updated_at
     FROM cad_documents d
     WHERE d.project_id=${projectId}::uuid AND d.workspace_id=${workspaceId}::uuid AND d.archived_at IS NULL
-      AND (d.journey_activity_id=ANY(${activityIds}::uuid[]) OR EXISTS (
+      AND (d.id=ANY(${designIds}::uuid[]) OR d.journey_activity_id=ANY(${activityIds}::uuid[]) OR EXISTS (
         SELECT 1 FROM linked l WHERE l.kind='sketch' AND l.label=d.id::text))
     ORDER BY kind, title, id
   `.execute(executor);
@@ -213,18 +213,20 @@ async function findRelatedRecords(executor: Db, workspaceId: string, projectId: 
 async function findImpact(executor: Db, workspaceId: string, projectId: string, kind: AdaptationKind, activityId: string | null, recordId: string | null, includeBudgetWork = false) {
   const affectedActivities = await findAffectedActivities(executor, projectId, activityId, includeBudgetWork);
   const trace = await projectTrace(executor, workspaceId, projectId);
-  const relevant = trace.links.filter(link => link.requirementId === recordId ||
-    affectedActivities.some(a => trace.requirements.some(r => r.id === link.requirementId && r.activityId === a.id)));
-  const linkedDesigns = trace.designs.filter(d => relevant.some(link => link.designId === d.id));
+  const affected = new Set(affectedActivities.map(a => a.id));
+  const requirementIds = new Set(trace.requirements.filter(r => r.activityId && affected.has(r.activityId)).map(r => r.id));
+  const relevant = trace.links.filter(link => link.requirementId === recordId || requirementIds.has(link.requirementId));
+  const designIds = new Set(relevant.map(link => link.designId));
+  const linkedDesigns = trace.designs.filter(d => designIds.has(d.id));
   for (const design of linkedDesigns) {
-    if (!design.activityId || affectedActivities.some(a => a.id === design.activityId)) continue;
+    if (!design.activityId || affected.has(design.activityId)) continue;
     const downstream = await findAffectedActivities(executor, projectId, design.activityId);
-    for (const activity of downstream) if (!affectedActivities.some(a => a.id === activity.id)) affectedActivities.push(activity);
+    for (const activity of downstream) {
+      if (!affected.has(activity.id)) affectedActivities.push(activity);
+      affected.add(activity.id);
+    }
   }
-  const related = await findRelatedRecords(executor, workspaceId, projectId, affectedActivities.map(activity => activity.id), recordId);
-  for (const d of linkedDesigns) {
-    if (!related.some(r => r.id === d.id)) related.push({ id: d.id, title: d.label, kind: d.kind, revision: d.revision, changedAt: new Date(0) });
-  }
+  const related = await findRelatedRecords(executor, workspaceId, projectId, [...affected], recordId, [...designIds]);
   const { title, explanation } = changeGuidance[kind];
   const stageId = includeBudgetWork && !await journeyHasAdaptiveProfile(executor, projectId)
     ? await recommendedStage(executor, projectId)

@@ -1,5 +1,13 @@
 # Solution Velocity Architecture
 
+## Shared requirement and design decisions
+
+The same project ID, native document heads, requirement records and Journey history drive all three surfaces. The `projectTrace` read model joins the current project requirements, designs and latest decision per pair. The browser calls `GET /api/journeys/projects/:projectId/records/trace`. The Assistant composes the same projection in its repeatable-read Journey snapshot. A native save or restoration changes the head, so the next read flags decisions on an older revision. No background job or copied project database is needed.
+
+An owner or admin explicitly confirms a decision through POST to that path with requirementId, designId, requirementVersion, designRevision, previous (last event ID as text or null) and decision (1–800 characters). The service takes the project lock, checks membership, both versions and the previous event, then appends a design_decision to journey_activity_revisions. Exact repeats of the current decision are idempotent. A conflicting revision or reviewer returns 409. Historical decisions remain in the activity history. Links affect impact analysis and review prompts only. They never satisfy a requirement, change CAD source or count as verification evidence.
+
+The adaptation service includes linked design heads, their associated downstream steps and decision IDs when computing impact. It recomputes that impact under lock on approval. A stale proposal needs a fresh preview. The UI refetches on mount and after relevant writes and checks the trace every minute while active. Orbit reads fresh context per turn. These are read-time projections without push delivery.
+
 ## Adaptive Journey planning
 
 The shared composer builds the required graph first. Optional AI suggestions can supply bounded explanations and additional checks against known keys. The server validates the composed plan again. Personal project creation shares an in-flight draft only for the same workspace, actor, request ID and exact idea in one process. The database lock and transaction remain authoritative across workers. No migration follows 050 in this phase.

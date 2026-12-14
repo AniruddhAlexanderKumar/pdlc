@@ -59,11 +59,12 @@ export function JourneyAdaptation({ projectId, adaptive = false }: { projectId: 
     initialNote={imported?.content?.slice(0, 2000) ?? ''}
     activityId={imported && typeof imported.activityId === 'string' ? imported.activityId : undefined}
     recordId={imported && typeof imported.recordId === 'string' ? imported.recordId : undefined}
-    initialKind={imported?.kind === 'test_failure' || imported?.kind === 'technical_problem' ? imported.kind : undefined} />;
+    initialKind={imported?.kind === 'requirement' || imported?.kind === 'test_failure' || imported?.kind === 'technical_problem' ? imported.kind : undefined} />;
 }
 
 function AdaptationPanel({ projectId, adaptive, initialNote, activityId, recordId, initialKind }: { projectId: string; adaptive: boolean; initialNote: string; activityId?: string; recordId?: string; initialKind?: ChangeKind }) {
-  const [open, setOpen] = useState(Boolean(initialNote));
+  const location = useLocation();
+  const [open, setOpen] = useState(Boolean(initialNote) || location.hash === '#journey-updates');
   const [kind, setKind] = useState<ChangeKind>(initialKind ?? (initialNote ? 'feature' : 'budget'));
   const [description, setDescription] = useState(initialNote);
   const [constraint, setConstraint] = useState('schedule');
@@ -80,6 +81,8 @@ function AdaptationPanel({ projectId, adaptive, initialNote, activityId, recordI
   const path = `/journeys/projects/${projectId}/adaptations`;
   const changes = useQuery({
     queryKey: ['journey-adaptations', projectId],
+    staleTime: 0,
+    refetchOnMount: 'always',
     queryFn: () => get<Adaptations>(path)
   });
   const records = useJourneyRecords(open && kind === 'requirement' ? projectId : null);
@@ -136,7 +139,7 @@ function AdaptationPanel({ projectId, adaptive, initialNote, activityId, recordI
   const pending = changes.data?.proposals.filter(proposal => proposal.status === 'pending') ?? [];
   const history = changes.data?.proposals.filter(proposal => proposal.status !== 'pending') ?? [];
   return <Card className="p-4 sm:p-5">
-    <button type="button" aria-expanded={open} className="min-h-8 text-left text-sm font-semibold" onClick={() => setOpen(showing => !showing)}>
+    <button id="journey-updates" type="button" aria-expanded={open} className="min-h-8 text-left text-sm font-semibold" onClick={() => setOpen(showing => !showing)}>
         <GitBranch className="mr-2 inline h-4 w-4 text-blue-600" aria-hidden="true" />
         Journey updates {pending.length > 0 && <span className="ml-1 text-xs font-medium text-blue-700 dark:text-blue-300">· {pending.length} to review</span>}
     </button>

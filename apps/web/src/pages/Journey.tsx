@@ -325,7 +325,7 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
             </details>
           </div>
         </Card>
-        <ProjectTrace key={projectId} projectId={projectId} />
+        <ProjectTrace key={projectId} projectId={projectId} inJourney />
         <JourneyAdaptation projectId={projectId} adaptive={adaptive} />
         <section aria-labelledby="journey-stages" className="space-y-3">
           <h2 id="journey-stages" className="text-lg font-semibold">Project stages</h2>

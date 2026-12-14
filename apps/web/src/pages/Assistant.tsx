@@ -1347,7 +1347,7 @@ function AssistantWorkspace() {
                       ))}
                     </div>
                   )}
-                  {m.role === 'assistant' && m.content.includes('*AI-generated guidance.') && (
+                  {m.role === 'assistant' && (m.content.includes('*AI-generated guidance.') || m.content.startsWith('### Recorded project review')) && (
                     <div className="mt-2 flex flex-wrap items-center gap-3">
                       <Button size="sm" variant="secondary" onClick={() => saveDraft(m.content)}>
                         Download draft
@@ -1355,7 +1355,7 @@ function AssistantWorkspace() {
                       {journeyProjectId && (
                         <Link
                           className="text-sm font-medium text-blue-700 underline dark:text-blue-300"
-                          to={`/?project=${journeyProjectId}${activityId ? `&step=${activityId}` : ''}`}
+                          to={projectHref(`/?project=${journeyProjectId}${activityId ? `&step=${activityId}` : ''}`) + '#journey-updates'}
                           state={{
                             journeyDraft: {
                               projectId: journeyProjectId,

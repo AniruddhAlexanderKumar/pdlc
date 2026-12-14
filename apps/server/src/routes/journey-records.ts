@@ -39,7 +39,7 @@ journeyRecordsRouter.get(base, route(async (req, res) => {
 journeyRecordsRouter.get(base + '/brief', route(async (req, res) => {
   const actor = auth(req);
   const project = await requireProject(actor.workspaceId, parse(uuid, param(req, 'projectId')));
-  const context = await assistantProjectContext(actor.workspaceId, project.id);
+  const context = await assistantProjectContext(actor.workspaceId, project.id, undefined, undefined, actor);
   res.set('Cache-Control', 'no-store').attachment(`${project.project_key}-brief.md`).type('text/markdown')
     .send(formatProjectBrief(project, context));
 }));
