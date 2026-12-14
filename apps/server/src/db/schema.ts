@@ -22,6 +22,7 @@ export interface UsersTable {
   last_login_at: Date | null;
   /** When the account confirmed control of its email address; NULL if never requested. */
   email_verified_at: Date | null;
+  verification_pending: Generated<boolean>;
   /** When a self-registered account accepted the Terms of Service and Privacy Policy. */
   terms_accepted_at: Date | null;
   /** DashboardSettings from @sv/shared; write with JSON.stringify. */

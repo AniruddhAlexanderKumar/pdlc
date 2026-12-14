@@ -59,7 +59,7 @@ Only assignees can finish their designated steps.
 
 The policy is configurable with `ACCESS_POLICY` (`beta-open` by default, `registered`,
 or `invite-only`); legacy `ALLOW_SIGNUP=false` still means `invite-only`. Email
-verification is issued whenever `RESET_SMTP_*` is configured and enforced only when
+verification requires a working `RESET_SMTP_*` transport when
 `REQUIRE_EMAIL_VERIFICATION=true`. Self-service password recovery is at
 `/forgot-password`. See [SERVER_SETUP.md](SERVER_SETUP.md) section F.
 

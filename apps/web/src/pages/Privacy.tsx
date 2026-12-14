@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { LegalPage, LegalSection } from '../components/marketing/LegalPage';
 
-const UPDATED = '19 November 2026';
+const UPDATED = '14 December 2026';
 
 export function PrivacyPage() {
   return (
@@ -21,7 +21,7 @@ export function PrivacyPage() {
           <li>a password hash — never the password itself;</li>
           <li>when you accepted these terms and, if verification is enabled, when you confirmed your email address;</li>
           <li>workspace details, the memberships and roles that connect you to them, and the answers you give during onboarding;</li>
-          <li>the product records, project work, materials, costs, tasks and progress you create.</li>
+          <li>project records, costs, Journey evidence, design files and earlier revisions, review decisions and Orbit conversations.</li>
         </ul>
         <p>
           Session records contain a hashed session token, the browser you signed in from and an approximate network
@@ -48,6 +48,11 @@ export function PrivacyPage() {
           cannot read your data: every product, project and record is scoped to the workspace it belongs to.
         </p>
         <p>
+          If AI services are enabled, the configured providers may process your prompts, product description
+          and relevant project context to generate guidance. Ask the operator which providers and retention
+          rules apply before sharing confidential information. Avoid including passwords or private access links.
+        </p>
+        <p>
           The operator of this deployment and its system administrators can access the database. They are
           responsible for how that access is controlled.
         </p>
@@ -67,7 +72,7 @@ export function PrivacyPage() {
           signed in. It stores no marketing or tracking identifiers.
         </p>
         <p>
-          Your cookie choice is stored locally in your browser. You can change it at any time from the cookie
+          Design Studio may keep recovery drafts in this tab’s session storage. Your cookie choice is stored locally in your browser. You can change it at any time from the cookie
           preferences control in the footer.
         </p>
       </LegalSection>

@@ -69,6 +69,7 @@ jobs:
         run: npm run build
       - name: Apply Kysely migrations to disposable PostgreSQL
         run: npm run migrate
+      - run: node apps/server/scripts/release-mail.mjs
       - name: Verify disabled SV Ads infrastructure in an isolated database
         run: |
           node --input-type=module -e 'import pg from "pg"; const c = new pg.Client({connectionString: process.env.DATABASE_URL}); await c.connect(); await c.query("CREATE DATABASE sv_ads_check"); await c.end();'

@@ -218,6 +218,9 @@ authRouter.post(
     // must not silently downgrade a security setting, and it must not create
     // an account the user cannot activate either — see `sendEmailVerification`.
     const enforcement = emailVerificationEnforced();
+    if (enforcement && !mailConfigured()) {
+      throw new HttpError(503, 'Email verification is temporarily unavailable. Try registering later.', 'email_unavailable');
+    }
     let registered: {
       me: Me;
       userId: string;
@@ -243,6 +246,7 @@ authRouter.post(
             name: body.name,
             password_hash: await hashPassword(body.password),
             last_login_at: new Date(),
+            verification_pending: enforcement,
             terms_accepted_at: new Date()
           })
           .returning('id')
@@ -287,14 +291,12 @@ authRouter.post(
 
     // Outside the transaction: deliver the verification message, if enforcing.
     let emailDelivery: 'sent' | 'unavailable' | 'failed' | 'not_required' = 'not_required';
-    let blocked = registered.blocked;
+    const blocked = registered.blocked;
     if (registered.issued) {
       emailDelivery = await deliverVerificationEmail(registered.me.user.email, registered.me.user.name, registered.issued.token);
       if (emailDelivery !== 'sent') {
-        // Nothing to verify with, so do not hold the account hostage to it.
-        await db.deleteFrom('email_verifications').where('user_id', '=', registered.userId).where('used_at', 'is', null).execute();
-        blocked = false;
-        req.log.warn({ userId: registered.userId, emailDelivery }, 'verification email not delivered; issuing a session');
+        await db.deleteFrom('email_verifications').where('token_hash', '=', hashToken(registered.issued.token)).execute();
+        req.log.warn({ userId: registered.userId, emailDelivery }, 'verification pending after mail failure');
       }
     }
     if (!blocked) {
@@ -322,12 +324,11 @@ authRouter.post(
     });
 
     if (blocked) {
-      // No session, no workspace data: only the fact that a verification email
-      // is on its way. The account exists but cannot be used until confirmed.
+      // Never send workspace data or a session while confirmation is pending.
       res.status(202).json({
         verificationRequired: true,
         email: registered.me.user.email,
-        emailDelivery: 'sent'
+        emailDelivery
       });
       return;
     }
@@ -408,7 +409,7 @@ authRouter.post(
     const body = parse(z.object({ email, password: z.string().min(1).max(200) }), req.body);
     let user = await db
       .selectFrom('users')
-      .select(['id', 'password_hash', 'is_disabled', 'failed_logins', 'locked_until'])
+      .select(['id', 'name', 'email', 'verification_pending', 'password_hash', 'is_disabled', 'failed_logins', 'locked_until'])
       .where('email', '=', body.email)
       .executeTakeFirst();
 
@@ -435,6 +436,13 @@ authRouter.post(
         .execute();
       req.log.warn({ userId: targetUser.id }, 'failed login');
       throw invalid();
+    }
+
+    if (targetUser.verification_pending) {
+      const { mail } = await sendEmailVerification(db, targetUser);
+      throw new HttpError(403, mail === 'sent'
+        ? 'Confirm your email before signing in. We sent a new link. Use the most recent message.'
+        : 'Your email still needs confirmation. Delivery is unavailable. Sign in again later to retry.', 'verification_required');
     }
 
     const me = await db.transaction().execute(async (trx) => {
@@ -645,7 +653,7 @@ authRouter.post(
     const me = await db.transaction().execute(async (trx) => {
       const candidate = await trx.selectFrom('password_resets').select('user_id').where('token_hash', '=', hashToken(body.token)).executeTakeFirst();
       if (!candidate) throw new HttpError(410, 'This reset link is invalid or has expired.', 'reset_invalid');
-      const user = await trx.selectFrom('users').select('id').where('id', '=', candidate.user_id).where('is_disabled', '=', false).forUpdate().executeTakeFirst();
+      const user = await trx.selectFrom('users').select(['id', 'verification_pending']).where('id', '=', candidate.user_id).where('is_disabled', '=', false).forUpdate().executeTakeFirst();
       if (!user) throw new HttpError(410, 'This reset link is invalid or has expired.', 'reset_invalid');
       const reset = await trx
         .updateTable('password_resets')
@@ -669,7 +677,7 @@ authRouter.post(
         .where('user_id', '=', reset.user_id)
         .orderBy('created_at')
         .executeTakeFirst();
-      if (!membership) return null;
+      if (!membership || user.verification_pending) return null;
       await startSession(trx, req, res, reset.user_id, membership.workspace_id);
       return loadMe(trx, reset.user_id, membership.workspace_id);
     });

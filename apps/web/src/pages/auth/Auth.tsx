@@ -224,6 +224,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
   });
 
   const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [deliveryFailed, setDeliveryFailed] = useState(false);
   const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
 
   const [showPassword, setShowPassword] = useState(false);
@@ -268,7 +269,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
 
   const registerMutation = useMutation({
     mutationFn: () =>
-      post<Me | { verificationRequired: true; email: string }>('/auth/register', {
+      post<Me | { verificationRequired: true; email: string; emailDelivery: string }>('/auth/register', {
         name: form.name.trim(),
         email: form.email.trim(),
         password: form.password,
@@ -317,6 +318,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
     registerMutation.mutate(undefined, {
       onSuccess: (result) => {
         if ('verificationRequired' in result) {
+          setDeliveryFailed(result.emailDelivery !== 'sent');
           setVerificationEmail(result.email);
           return;
         }
@@ -449,7 +451,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
   if (verificationEmail) return <>
     <Mail className="size-9 text-blue-700" aria-hidden="true" />
     <h1 className="mt-3 text-2xl font-semibold">Confirm your email</h1>
-    <p className="mt-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">We sent a link to <strong>{verificationEmail}</strong>. Open it to finish creating your account.</p>
+    <p className="mt-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">{deliveryFailed ? 'We could not send a link to' : 'We sent a link to'} <strong>{verificationEmail}</strong>. Open the latest link to activate your account. To request another link, log in again with your password.</p>
     <Link className="mt-5 inline-block text-sm font-medium text-blue-700 underline" to="/login">Back to log in</Link>
   </>;
 
@@ -988,7 +990,7 @@ export function VerifyEmailPage() {
         <>
           <h1 className="text-2xl font-semibold tracking-tight">Verification link not valid</h1>
           <p role="alert" className="mt-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">{message}</p>
-          <p className="mt-2 text-sm text-zinc-500">Verification links can be used once and expire after 24 hours. Sign in and request a new one from your account.</p>
+          <p className="mt-2 text-sm text-zinc-500">Verification links can be used once and expire after 24 hours. If your account is pending, log in with your password to request another link.</p>
           <div className="mt-6 flex flex-wrap gap-2">
             <Link to="/login" className="inline-flex min-h-10 items-center rounded-md bg-blue-700 px-4 text-sm font-semibold text-white">Log in</Link>
             <Link to="/signup" className="inline-flex min-h-10 items-center rounded-md border border-zinc-200 px-4 text-sm font-semibold dark:border-zinc-700">Get Started</Link>

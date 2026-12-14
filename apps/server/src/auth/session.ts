@@ -42,6 +42,9 @@ function cookieOptions(expires: Date) {
 }
 
 export async function startSession(trx: Db, req: Request, res: Response, userId: string, workspaceId: string, expiresAt?: Date) {
+  const eligible = await trx.selectFrom('users').select('id').where('id', '=', userId)
+    .where('verification_pending', '=', false).where('is_disabled', '=', false).forShare().executeTakeFirst();
+  if (!eligible) throw forbidden('Account unavailable or awaiting email confirmation.');
   const { token, hash } = newToken();
   const expires = expiresAt ?? new Date(Date.now() + config.SESSION_TTL_DAYS * DAY);
   await trx

@@ -3,24 +3,11 @@ import { config } from '../config.js';
 import type { Db } from '../db/index.js';
 import { mailConfigured, sendTransactionalMail, type MailResult } from '../lib/mailer.js';
 
-/**
- * Email verification for new accounts.
- *
- * Policy: a token is issued and mailed on registration *whenever SMTP is
- * configured*, and email verification is only enforced when the operator asks
- * for it (`REQUIRE_EMAIL_VERIFICATION=true`). Without an SMTP transport there
- * is nothing to send and no way for a user to complete verification, so
- * enforcing it would permanently lock them out of the workspace they just
- * created. The enforcement decision is therefore made against
- * `mailConfigured()`, not just the environment flag, and is reported honestly
- * through `/api/auth/config` so the UI never promises an email that cannot
- * arrive.
- */
-
+// Enrollment follows policy. Delivery failure never downgrades a pending account.
 const VERIFICATION_HOURS = 24;
 
 export function emailVerificationEnforced(): boolean {
-  return config.REQUIRE_EMAIL_VERIFICATION === true && mailConfigured();
+  return config.REQUIRE_EMAIL_VERIFICATION === true;
 }
 
 export interface IssuedVerification {
@@ -63,11 +50,14 @@ export async function deliverVerificationEmail(address: string, name: string, to
 /** Issues a token and mails it. Returns the delivery result so callers can react. */
 export async function sendEmailVerification(db: Db, user: { id: string; email: string; name: string }): Promise<{ mail: MailResult; enforcement: boolean }> {
   if (!mailConfigured()) return { mail: 'unavailable', enforcement: emailVerificationEnforced() };
-  const { token } = await issueEmailVerification(db, user.id);
+  const { token } = await db.transaction().execute(async trx => {
+    await trx.selectFrom('users').select('id').where('id', '=', user.id).forUpdate().executeTakeFirstOrThrow();
+    return issueEmailVerification(trx, user.id);
+  });
   const mail = await sendTransactionalMail(user.email, 'Confirm your Solution Velocity email address', verificationText(user.name, token));
   if (mail !== 'sent') {
     // Never keep a token the user cannot receive.
-    await db.deleteFrom('email_verifications').where('user_id', '=', user.id).where('used_at', 'is', null).execute();
+    await db.deleteFrom('email_verifications').where('token_hash', '=', hashToken(token)).where('used_at', 'is', null).execute();
   }
   return { mail, enforcement: emailVerificationEnforced() };
 }
@@ -80,6 +70,11 @@ export interface ConsumedVerification {
 export async function redeemEmailVerification(db: Db, token: string): Promise<ConsumedVerification | null> {
   const hash = hashToken(token);
   return db.transaction().execute(async (trx) => {
+    const candidate = await trx.selectFrom('email_verifications').select('user_id').where('token_hash', '=', hash).executeTakeFirst();
+    if (!candidate) return null;
+    const user = await trx.selectFrom('users').select('id').where('id', '=', candidate.user_id)
+      .where('is_disabled', '=', false).forUpdate().executeTakeFirst();
+    if (!user) return null;
     const row = await trx
       .selectFrom('email_verifications')
       .select(['id', 'user_id'])
@@ -96,7 +91,7 @@ export async function redeemEmailVerification(db: Db, token: string): Promise<Co
       .where('used_at', 'is', null)
       .executeTakeFirst();
     if (Number(marked.numUpdatedRows) !== 1) return null;
-    await trx.updateTable('users').set({ email_verified_at: new Date() }).where('id', '=', row.user_id).execute();
+    await trx.updateTable('users').set({ email_verified_at: new Date(), verification_pending: false }).where('id', '=', row.user_id).execute();
     return { userId: row.user_id };
   });
 }
