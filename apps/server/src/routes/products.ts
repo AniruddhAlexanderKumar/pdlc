@@ -1,3 +1,4 @@
+import { denyTransfer } from './file-policy.js';
 import { Router } from 'express';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -31,6 +32,8 @@ import { productFields, taskFields } from '../lib/record-validation.js';
 import { mutate, param } from './util.js';
 
 export const productsRouter = Router();
+productsRouter.post('/:id/cad-model', denyTransfer);
+productsRouter.get('/:id/cad-model/download', denyTransfer);
 
 async function changeStage(trx: Db, ledger: XpLedger, productId: string, name: string, from: StageId, to: StageId) {
   if (from === to) return;

@@ -421,3 +421,5 @@ Migration `045_assistant_operator` adds persistent operator runs and tool-call a
 Journey previews for authenticated accounts use the configured Assistant providers and allowance when available. The separate OpenAI-compatible `AI_BASE_URL` can also be set explicitly for Journey previews. Guest demos use built-in rules. No new migration is required.
 
 Phase 7 candidates require migration 053_studio_preferences. Run the root migration command before starting the new service. The Phase 6 runbook describes the earlier 052 baseline. Do not start an older application against 053 or let an older editor rewrite multi-part models. No production release is authorized.
+
+The final/release-verification push runs CI with native experimental CAD off. The containment fixture requires a loopback test database. Legacy positive transfer assertions remain mandatory and conflict with containment. See FINAL_DEPLOYMENT_ACCEPTANCE.md before any rehearsal.

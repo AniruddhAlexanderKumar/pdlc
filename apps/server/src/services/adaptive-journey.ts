@@ -168,7 +168,7 @@ export async function draftAdaptiveJourney(
 }
 
 function journeyCompletion(actor: AuthContext) {
-  if (actor.isDemo) return undefined;
+  if (actor.isDemo || process.env.ASSISTANT_AI_ENABLED !== 'true') return undefined;
   if (assistantProviderNames().length) return (messages: AiChatMessage[]) =>
     generateAssistantReply(actor, null, messages, true, {
       noTools: true, deadlineMs: Math.min(config.AI_TIMEOUT_MS, 18_000)

@@ -1,3 +1,4 @@
+import { denyTransfer, rejectEmbeddedImage } from './file-policy.js';
 import { projectTrace, recordDesignDecision, traceInput } from '../services/project-trace.js';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -17,6 +18,7 @@ import { formatProjectBrief } from '../services/project-brief.js';
 import { param } from './util.js';
 
 export const journeyRecordsRouter = Router();
+journeyRecordsRouter.all('/projects/:projectId/records/files/:id', denyTransfer);
 const base = '/projects/:projectId/records';
 const label = shortText(200).min(1);
 const details = shortText(4000);
@@ -230,6 +232,7 @@ journeyRecordsRouter.get(base + '/release/:recordId', route(async (req, res) => 
   const result = await sql<{data: unknown}>`SELECT data FROM journey_records
     WHERE project_id=${project.id}::uuid AND id=${id}::uuid AND kind='release'`.execute(db);
   if (!result.rows.length) throw notFound('Release');
+  rejectEmbeddedImage(result.rows[0].data);
   res.attachment('release.json').json(result.rows[0].data);
 }));
 

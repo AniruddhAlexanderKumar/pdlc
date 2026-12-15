@@ -1,3 +1,4 @@
+import { denyTransfer, transferMessage, rejectEmbeddedImage } from './file-policy.js';
 import {raw} from 'express';
 import {rateLimit} from 'express-rate-limit';
 import {randomUUID} from 'node:crypto';
@@ -38,6 +39,8 @@ async function checkStorage(trx: Db, actor: AuthContext, project: string | null,
 }
 
 export const designsRouter = Router();
+designsRouter.post('/:id/external', denyTransfer);
+designsRouter.get('/:id/revisions/:revision/original', denyTransfer);
 designsRouter.route('/preferences/:projectId')
   .get(route(async(req,res)=>{
     const a=auth(req), project=parse(uuid,param(req,'projectId'));
@@ -77,6 +80,7 @@ async function lockDocument(executor: Db, actor: AuthContext, id: string) {
 async function detail(executor:Db, a:AuthContext, row:Row):Promise<DesignDetail<DiagramSource | ModelSource>> {
   const revision=await sql<{source:DiagramSource | ModelSource}>`SELECT source FROM design_revisions WHERE document_id=${row.id}::uuid AND revision=${row.head_revision}`.execute(executor);
   if (!revision.rows[0]) throw new Error('Design head revision missing');
+  rejectEmbeddedImage(revision.rows[0].source);
   return {document:toDocument(row,a),source:revision.rows[0].source};
 }
 function assertEdit(row:Row,a:AuthContext) { if (!toDocument(row,a).canEdit) throw forbidden('You do not have permission to edit this design for its current assignment'); }
@@ -104,6 +108,7 @@ designsRouter.get('/', route(async(req,res)=>{
 }));
 designsRouter.post('/',route(async(req,res)=>{
  const a=auth(req), b=parse(createInput,req.body);
+ if (b.format === 'external') throw forbidden(transferMessage);
  if (b.format && (!b.projectId || b.kind!=='diagram')) throw badRequest('Choose a project for this artifact.');
  const result=await db.transaction().execute(async trx=>{
   if(b.format && b.productId) {
@@ -153,6 +158,7 @@ designsRouter.put('/:id',route(async(req,res)=>{
   const row=await lockDocument(trx,a,id);assertEdit(row,a);if(row.head_revision!==b.expectedRevision)throw conflict('This design changed in another session. Your unsaved changes are still in this tab; copy them before reloading.');
   const current=(await detail(trx,a,row)).source;
   if ('external' in current) throw badRequest('Use Add new revision for an external design.');
+  rejectEmbeddedImage(b.source);
   const checked='screens' in current ? parse(frameSchema,b.source) : readSource(row.kind,b.source);
   const next=row.head_revision+1;
   await sql`INSERT INTO design_revisions(document_id,revision,source,author_id,summary) VALUES(${id}::uuid,${next},${JSON.stringify(checked)}::jsonb,${a.userId}::uuid,${b.summary})`.execute(trx);
@@ -167,9 +173,12 @@ designsRouter.post('/:id/revisions/:revision/restore',route(async(req,res)=>{
  const out=await db.transaction().execute(async trx=>{
   const row=await lockDocument(trx,a,id);assertEdit(row,a);if(row.head_revision!==b.expectedRevision)throw conflict('This design changed in another session. Reload before restoring.');
   const old=await sql<{source:unknown; bytes:number|null}>`SELECT source,octet_length(original_file) bytes FROM design_revisions WHERE document_id=${id}::uuid AND revision=${revision}`.execute(trx);if(!old.rows[0])throw notFound('Revision');
+  if (old.rows[0].bytes !== null) throw forbidden(transferMessage);
+  rejectEmbeddedImage(old.rows[0].source);
   // Revalidate older snapshots without converting or updating the immutable source.
   await checkStorage(trx,a,row.project_id,old.rows[0].bytes ?? 0);
   const historical=old.rows[0].source as DiagramSource;
+  if(historical.external) throw forbidden(transferMessage);
   if(historical.screens)parse(frameSchema,historical);
   else if(!historical.external)readSource(row.kind,historical);
   const next=row.head_revision+1;
@@ -202,6 +211,7 @@ async function checkedRevision(actor: AuthContext, id: string, revision: number)
     SELECT source FROM design_revisions WHERE document_id=${id}::uuid AND revision=${revision}
   `.execute(db);
   if (!version) throw notFound('Design revision');
+  rejectEmbeddedImage(version.source);
   return version;
 }
 const versionNumber = z.coerce.number().int().min(1).max(2147483647);
@@ -328,6 +338,7 @@ designsRouter.post('/:id/check-import',route(async(req,res)=>{
   const current=(await detail(db,actor,row)).source;
   if('external' in current)throw badRequest('Use Add new revision for external files.');
   const {source}=parse(z.object({source:z.unknown()}),req.body);
+  rejectEmbeddedImage(source);
   const checked='screens' in current?parse(frameSchema,source):readSource(row.kind,source);
   res.set('Cache-Control','no-store').json({source:checked});
 }));

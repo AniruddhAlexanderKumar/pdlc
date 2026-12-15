@@ -25,6 +25,7 @@ export interface AiHealthStatus {
  * 2. Models endpoint (e.g. http://127.0.0.1:8091/v1/models)
  */
 export async function checkAiHealth(): Promise<AiHealthStatus> {
+  if (process.env.ASSISTANT_AI_ENABLED !== 'true') throw new Error('AI disabled');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.min(config.AI_TIMEOUT_MS, 5_000));
 
@@ -86,6 +87,7 @@ export async function checkAiHealth(): Promise<AiHealthStatus> {
  * Fetch available models from the local model server.
  */
 export async function listAiModels(): Promise<any> {
+  if (process.env.ASSISTANT_AI_ENABLED !== 'true') throw new Error('AI disabled');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
   try {
@@ -112,6 +114,7 @@ export async function chatCompletion(
 ): Promise<string> {
   const model = options?.model || config.AI_MODEL;
   const timeoutMs = options?.timeoutMs || config.AI_TIMEOUT_MS;
+  if (process.env.ASSISTANT_AI_ENABLED !== 'true') throw new Error('AI disabled');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 

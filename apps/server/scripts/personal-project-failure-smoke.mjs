@@ -22,9 +22,9 @@ const provider = createServer(async (req, res) => {
   const profile = JSON.parse(JSON.parse(body).messages[1].content).profile;
   assert(profile.idea, 'The configured adapter should pass the actual description');
   calls++;
-  if (providerMode === 'unavailable') return res.writeHead(503).end();
+  if (providerMode === 'unavailable') return res.writeHead(503, { 'Retry-After': '5' }).end();
   if (providerMode === 'slow') await delay(200);
-  if (providerMode === 'limited') return res.writeHead(429).end();
+  if (providerMode === 'limited') return res.writeHead(429, { 'Retry-After': '5' }).end();
   if (providerMode === 'timeout') return;
   const response = providerMode === 'oversized' ? ' '.repeat(35000) + '{"name":"Too large"}'
     : providerMode === 'missing' ? '{"guidance":[{"key":"discover-work"}]}'
@@ -44,7 +44,7 @@ const origin = 'http://127.0.0.1:4019';
 const child = spawn(process.execPath, [new URL('../dist/index.js', import.meta.url).pathname], {
   env: {
     ...process.env, NODE_ENV: 'test', HOST: '127.0.0.1', PORT: '4019', APP_URL: origin,
-    PRE_LAUNCH_MODE: 'false', MIGRATIONS_ON_STARTUP: 'false', ASSISTANT_AI_ENABLED: 'false',
+    PRE_LAUNCH_MODE: 'false', MIGRATIONS_ON_STARTUP: 'false', ASSISTANT_AI_ENABLED: 'true',
     AI_BASE_URL: `http://127.0.0.1:${provider.address().port}/v1`, AI_TIMEOUT_MS: '500'
   },
   stdio: ['ignore', 'inherit', 'inherit']

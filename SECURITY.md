@@ -100,3 +100,7 @@ Orbit's 4 tool scopes (`general`, `project_workspace`, `project_dev`, `admin_ser
 Production always disables privileged host operator tools and experimental founder and native CAD switches. The public gate requires two settings to open. See [production configuration](PRODUCTION_CONFIGURATION.md) for isolation, storage limits and review requirements.
 
 Studio design level is a user preference. It cannot grant edit rights. Model placement and size, identity uniqueness and screen style and frame bounds are validated independently on the server. Orbit model actions retain the existing four-field allowlist. The CAD flag, Journey permissions, file quotas and independent review requirements remain separate.
+
+## Final verification branch
+
+Original transfers and external design references are closed without a runtime override. See routes/file-policy.ts and release-containment.mjs. Historical data stays in PostgreSQL. Treat backups as untrusted and isolate them. Native structured design data and generated exports still require independent review. AI requests through the legacy planner and chat services now require explicit ASSISTANT_AI_ENABLED=true. Keep outbound access denied by default.

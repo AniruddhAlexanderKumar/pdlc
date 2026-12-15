@@ -74,8 +74,8 @@ export function ConceptBoard({ projectId, designs }: { projectId:string; designs
           {colors.map(color => <button key={color} type="button" aria-label={color} aria-pressed={form.color===color}
             onClick={() => setForm({...form,color})} className="size-8 rounded-full border-2 border-white ring-offset-2 aria-pressed:ring-2 aria-pressed:ring-blue-600 dark:border-zinc-900" style={{backgroundColor:color}} />)}
         </div></fieldset>
-        <label className="block text-sm">Reference image (optional)<input type="file" accept="image/jpeg,image/png,image/webp"
-          className="mt-1 block max-w-full" disabled={readingImage || save.isPending} onChange={async event => {
+        <label className="block text-sm">Reference image (optional)<input type="file" disabled title="Images disabled pending security review" accept="image/jpeg,image/png,image/webp"
+          className="mt-1 block max-w-full" onChange={async event => {
             const file = event.target.files?.[0];
             if (!file) return;
             setImageError('');setReadingImage(true);

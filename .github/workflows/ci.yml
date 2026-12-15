@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, phase6/market-deployment-readiness, phase7/advanced-design-studio, phase8/ui-ux-refinement, phase8b/complete-product-experience, phase9/core-release-candidate]
+    branches: [main, phase6/market-deployment-readiness, phase7/advanced-design-studio, phase8/ui-ux-refinement, phase8b/complete-product-experience, phase9/core-release-candidate, final/release-verification]
   pull_request:
 permissions:
   contents: read
@@ -98,7 +98,7 @@ jobs:
           DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/sv_intelligence_check APP_URL=http://127.0.0.1:4011 SVI_BROWSER=true node --import tsx apps/server/scripts/sv-intelligence-smoke.mjs
       - name: API and browser integration tests
         env:
-          CAD_NATIVE_EXPERIMENTAL: 'true'
+          CAD_NATIVE_EXPERIMENTAL: ${{ github.ref != 'refs/heads/final/release-verification' && 'true' || 'false' }}
           HOST: 127.0.0.1
           MIGRATIONS_ON_STARTUP: 'false'
           DESIGN_SMOKE_URL: http://localhost:4000
@@ -124,8 +124,7 @@ jobs:
             sleep 1
           done
           node apps/web/scripts/pre-launch-smoke.mjs
-          SMOKE_URL=http://localhost:4000 node apps/server/scripts/design-artifacts-smoke.mjs
-          SMOKE_URL=http://localhost:4000 node --import tsx apps/server/scripts/studio-formats.mjs
+          SMOKE_URL=http://localhost:4000 node apps/server/scripts/release-containment.mjs
           node apps/server/scripts/release-digest.mjs > "$RUNNER_TEMP/fixture.digest"
           grep -Eq '^studio_preferences [1-9]' "$RUNNER_TEMP/fixture.digest"
           grep -Eq '^workspaces [1-9]' "$RUNNER_TEMP/fixture.digest"
@@ -136,7 +135,6 @@ jobs:
           node apps/web/scripts/studio-home-integration-smoke.mjs
           node apps/web/scripts/studio-review-smoke.mjs
           node apps/web/scripts/studio-home-browser-smoke.mjs
-          node apps/server/scripts/journey-adaptation-smoke.mjs
           WORKSPACE_SMOKE_URL=http://localhost:4000 WORKSPACE_SMOKE_DB="$DATABASE_URL" node apps/server/scripts/workspace-modes-smoke.mjs
           node --import tsx apps/server/scripts/assistant-workspace-smoke.mjs
           node apps/web/scripts/journey-ui-smoke.mjs
@@ -163,3 +161,9 @@ jobs:
           export BROWSER_EXECUTABLE="$(node -e 'console.log(require("playwright-core").chromium.executablePath())')"
           CAD_BROWSER_URL=http://localhost:5173 PLAYWRIGHT_MODULE="$STUDIO_PLAYWRIGHT_MODULE" node apps/web/scripts/cad-disabled-smoke.mjs
           CHROMIUM_PATH="$BROWSER_EXECUTABLE" SMOKE_URL=http://localhost:4000 node apps/web/scripts/studio-levels.mjs
+          # Keep original transfer assertions mandatory and report each conflict.
+          failures=0
+          SMOKE_URL=http://localhost:4000 node apps/server/scripts/design-artifacts-smoke.mjs || failures=1
+          SMOKE_URL=http://localhost:4000 node --import tsx apps/server/scripts/studio-formats.mjs || failures=1
+          node apps/server/scripts/journey-adaptation-smoke.mjs || failures=1
+          exit "$failures"

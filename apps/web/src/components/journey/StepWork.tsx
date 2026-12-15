@@ -423,7 +423,7 @@ export function StepFiles({ projectId, activity, disabled }: { projectId: string
   const available = query.data?.designs.filter(item => !linkedIds.has(item.id)) ?? [];
   const uploadInput = (name: string, recordId?: string) => <label className="block min-w-0">
     <span className="block font-medium">{name}</span>
-    <input className="block w-full text-sm" aria-label={name} type="file" disabled={upload.isPending} onChange={event => {
+    <input className="block w-full text-sm" aria-label={name} type="file" disabled onChange={event => {
       const file = event.target.files?.[0];
       if (file) upload.mutate({ file, recordId });
       event.target.value = '';
@@ -433,14 +433,14 @@ export function StepFiles({ projectId, activity, disabled }: { projectId: string
     {linked.map(design => <p key={design.id}><Link className={linkStyle} to={projectHref(designUrl(design.kind, design.id, projectId, activity.id))}>{design.label}</Link> · Version {design.revision}</p>)}
     {activity.artifacts.filter(item => !linked.some(design => design.id === item.id)).map(item => <p key={item.id}><Link className={linkStyle} to={projectHref(designUrl(item.type, item.id, projectId, activity.id))}>{item.title}</Link></p>)}
     {records.filter(record => record.kind === 'file').map(record => <div key={record.id} className={listStyle}>
-      <a className={linkStyle} href={`/api${recordsPath(projectId)}/files/${record.versions[0]?.id}`}>{record.label}</a>
+      <span>{record.label}</span>
       <details><summary className="cursor-pointer">File versions ({record.versions.length})</summary>
-        {record.versions.map((version, index) => <p key={version.id}><a className={linkStyle} href={`/api${recordsPath(projectId)}/files/${version.id}`}>Version {record.versions.length - index} · {version.filename}</a></p>)}
+        {record.versions.map((version, index) => <p key={version.id}><span>Version {record.versions.length - index} · {version.filename}</span></p>)}
         {!disabled && uploadInput('Save a new file version', record.id)}
       </details>
     </div>)}
     {!disabled && <>{uploadInput('Attach an existing file')}
-      <p className="text-xs text-zinc-500">Up to 10 MB per file.</p>
+      <p className="text-xs text-zinc-500">File uploads and downloads are disabled pending security review. Saved versions are retained.</p>
     </>}
     {!disabled && available.length > 0 && <label className="block">Link a design
       <Select value="" disabled={link.isPending} onChange={event => event.target.value && link.mutate(event.target.value)}>
@@ -491,7 +491,7 @@ function ReleaseList({ projectId, contents }: { projectId: string; contents: Rel
   return <ul className="space-y-1 py-2">
     {contents.designs.map(item => <li key={item.id}>{item.label} · Design version {item.revision}{item.kind === 'model' && <> · <a className={linkStyle} href={`/api/designs/${item.id}/revisions/${item.revision}/stl`}>Download STL</a></>}</li>)}
     {contents.records.map(item => <li key={item.id} className="break-words">{item.version
-      ? <a className={linkStyle} href={`/api${recordsPath(projectId)}/files/${item.version.id}`}>{item.version.filename} · Saved file</a>
+      ? <span>{item.version.filename} · Saved file</span>
       : item.kind === 'part' ? <><strong>{item.label}</strong><PartCost record={item} />{item.data.text ? String(item.data.text) : ''}</>
       : `${item.label} · ${item.data.text}${item.data.fix ? ' · ' + (item.data.fixed ? 'Fixed: ' : 'Open fix: ') + item.data.fix : ''}`}</li>)}
     {!contents.designs.length && !contents.records.length && <li>There are no designs, files, parts, or tests in this release.</li>}

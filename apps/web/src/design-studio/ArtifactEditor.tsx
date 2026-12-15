@@ -10,36 +10,16 @@ import {recordsKey} from '../api/journeyRecords';
 import {useProjectHref} from '../personal-workspace/context';
 import {Button,Card,Input,Textarea} from '../components/ui';
 import {ImportSource} from './ImportSource';
-import {StlViewer,parseStl} from '../cad/StlViewer';
+
 import {Wireframes} from './Wireframes';
 import {exportDraft} from './export';
 
-export function ExternalSummary({value,path}:{value:ExternalRevision;path:string}) {
-  const [preview,setPreview]=useState<ArrayBuffer>();
-  const [error,setError]=useState('');
-  return <div className="space-y-2 break-words rounded-lg bg-slate-100 p-4 text-sm dark:bg-zinc-800">
-    <strong>{value.tool || 'External design'} · {value.version || 'Waiting for the first revision'} {value.subsystem}</strong>
-    <p>{value.description}</p>
-    {value.issues && <p>Open issues · {value.issues}</p>}
-    {value.url && <a className="block underline" href={value.url} rel="noopener noreferrer" target="_blank">Open external reference · {new URL(value.url).hostname} ↗</a>}
-    {value.file ? <>
-      <a className="block underline" href={'/api'+path+'/original'} download>Download original · {value.file.name} ({value.file.bytes} bytes)</a>
-      <p className="break-all text-xs">SHA-256 · {value.file.sha256}</p>
-      {value.file.bytes<=5242880&&/\.stl$/i.test(value.file.name)&&<Button type="button" onClick={async()=>{
-        try{
-          const response=await fetch('/api'+path+'/original');
-          if(!response.ok)throw Error();
-          const bytes=await response.arrayBuffer();
-          const mesh=parseStl(bytes);
-          if(!mesh.triangleCount||!mesh.positions.every(Number.isFinite)||!mesh.normals.every(Number.isFinite)||
-            !mesh.bounds.size.every(Number.isFinite)||!mesh.bounds.size.some(n=>n>0))throw Error();
-          setPreview(bytes);
-        }catch{setError('Cannot display this STL. The original is still available.');}
-      }}>Inspect saved STL</Button>}
-      {error&&<p role="alert">{error}</p>}
-      {preview&&<><p>Mesh preview · assumes millimetres</p><StlViewer bytes={preview} inspect autoRotate={false}/></>}
-      <p>Attachment only. Inspect in a trusted viewer. Contents and engineering accuracy are unverified.</p>
-    </> : <p>Reference only. A link alone cannot complete a design step.</p>}
+export function ExternalSummary({value}:{value:ExternalRevision;path:string}) {
+  return <div className="space-y-2 break-all rounded-lg border p-4 text-sm">
+    <strong>{value.tool} · {value.version} {value.subsystem}</strong>
+    <p>{value.description}</p><p>{value.issues}</p>
+    <p>Original files and external references are disabled pending security review. Saved records are retained.</p>
+    {value.file && <p>{value.file.name} ({value.file.bytes} bytes) · SHA-256 {value.file.sha256}</p>}
   </div>;
 }
 
@@ -101,7 +81,7 @@ export function ArtifactEditor({initial}:{initial:DesignDetail}) {
     if(!save.isPending&&confirm('Leave with unsaved work? Re-select any local file when you return.')) blocker.proceed();
     else blocker.reset();
   },[blocker,save.isPending]);
-  const locked=!doc.canEdit||save.isPending||!!recovery;
+  const locked=!!ext||!doc.canEdit||save.isPending||!!recovery;
   const fields={tool:'External tool',version:'External version',subsystem:'Subsystem (optional)',url:'HTTPS reference (optional)',description:'Design description',issues:'Open issues (optional)'};
   return <div className="mx-auto max-w-6xl space-y-4 p-4">
     <h1 className="text-2xl font-semibold">{doc.title}</h1>
@@ -130,7 +110,7 @@ export function ArtifactEditor({initial}:{initial:DesignDetail}) {
               onChange={e=>setSource({...source,external:{...ext,[k]:e.target.value}})}/></label>)}
           <label className="col-span-full text-sm">Original file · up to 10 MiB
             <input ref={pick} className="block max-w-full py-2" type="file" onChange={e=>setFile(e.target.files?.[0])}/></label>
-          <p className="col-span-full text-sm">Upload a new file or save a reference only. For interface evidence use PDF, PNG, JPEG or static SVG. Physical and mechanical designs accept PDF, STL, OBJ, GLB, glTF, STEP, IGES or DXF. CSV and JSON are documentation only. Use a simple filename.</p>
+          <p className="col-span-full text-sm">Transfers are disabled. For interface evidence use PDF, PNG, JPEG or static SVG. Physical and mechanical designs accept PDF, STL, OBJ, GLB, glTF, STEP, IGES or DXF. CSV and JSON are documentation only. Use a simple filename.</p>
         </div>:<Wireframes level={level} source={source} change={setSource} disabled={locked}/>}
         <label className="block text-sm">What changed?<Input value={summary} required={!!ext} minLength={ext?3:0} maxLength={200} onChange={e=>setSummary(e.target.value)}/></label>
         <Button type="submit" disabled={!dirty}>{ext?'Add new revision':'Save screens'}</Button>
