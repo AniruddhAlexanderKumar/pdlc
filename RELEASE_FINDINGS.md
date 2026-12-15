@@ -18,3 +18,12 @@ Severity describes the consequence before mitigation. Open evidence gaps are rel
 | R12 P1 open | apps/web/src/pages/Privacy.tsx, Terms.tsx and account settings. Operator details and jurisdiction depend on launch entity. | Incomplete commercial disclosure | Added AI context, file history, conversations and draft storage disclosures. Pending mail wording corrected. | Obtain legal review of controller, age eligibility, permissions, processors, retention, deletion and export, cookies, pricing, support and complaints. No legal certification. |
 | R13 P2 open | apps/web/src/pages/auth/Auth.tsx and Studio. First Tab sampled BODY on login after cookie interaction. | Focus behavior needs human confirmation | Both widths showed labelled inputs and no overflow on four public pages. | Recheck visible focus, contrast, keyboard-only editing, touch and screen readers with participants. No confirmed keyboard trap. |
 | R14 P2 open | Dockerfile, package-lock.json and CI. Local image npm failed and offline retry exhausted safe disk headroom. | Local reproduction limited | CI built and checked the actual image using Node 22. npm audit reported zero known advisories in full and runtime checks. | Pin reviewed image digest, scan image and create third-party notices. Lock metadata includes permissive licenses, MPL-2.0 and unspecified entries needing review. |
+
+## Phase 7 delta · NO-GO remains
+
+- **Compatibility**. Migration 053 adds preferences. New optional revision fields may be rejected or lost by older writers. Keep API and client versions compatible, test populated restore and prohibit stale writes during rollback. See [upgrade evidence](DESIGN_STUDIO_ACCEPTANCE.md).
+- **Resource use**. Larger documents increase browser memory, synchronous mesh work and database history growth. Test low-end devices, sustained concurrent saves, storage alarms and recovery before raising limits.
+- **Interpretation**. Local projections, material notes and separate mesh shells can be mistaken for validated assemblies. Retain reference warnings, experimental gates, specialist review and evidence rules. Validate comprehension with actual users.
+- **Privacy**. Include project preferences and metadata shared with Orbit in the retention and privacy review. Confirm production logging, backups and access boundaries in staging.
+
+All Phase 6 external release conditions remain open unless independently evidenced. This branch authorizes no launch.
