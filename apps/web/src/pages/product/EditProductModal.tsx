@@ -22,7 +22,6 @@ export function EditProductModal({ product, onClose }: { product: Product; onClo
         name: form.name.trim(),
         category: form.category.trim(),
         description: form.description,
-        imageUrl: form.imageUrl.trim(),
         targetSellingPrice: form.price === '' ? null : Number(form.price)
       },
       { onSuccess: onClose }
@@ -67,8 +66,8 @@ export function EditProductModal({ product, onClose }: { product: Product; onClo
         <Field label="Description" htmlFor="e-desc">
           <Textarea id="e-desc" rows={3} maxLength={2000} value={form.description} onChange={set('description')} />
         </Field>
-        <Field label="Image URL" htmlFor="e-img" hint="A link to a product photo (https://…).">
-          <Input id="e-img" type="url" value={form.imageUrl} onChange={set('imageUrl')} placeholder="https://" />
+        <Field label="Image URL" htmlFor="e-img" hint="External images are disabled pending security review.">
+          <Input id="e-img" disabled type="url" value={form.imageUrl} onChange={set('imageUrl')} placeholder="https://" />
         </Field>
         <button type="submit" hidden />
       </form>

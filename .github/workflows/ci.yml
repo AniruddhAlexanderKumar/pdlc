@@ -132,15 +132,16 @@ jobs:
           unset prelaunch
           node apps/server/scripts/design-studio-smoke.mjs
           node apps/server/scripts/founders-boundary-smoke.mjs
-          node apps/web/scripts/studio-home-integration-smoke.mjs
-          node apps/web/scripts/studio-review-smoke.mjs
-          node apps/web/scripts/studio-home-browser-smoke.mjs
-          WORKSPACE_SMOKE_URL=http://localhost:4000 WORKSPACE_SMOKE_DB="$DATABASE_URL" node apps/server/scripts/workspace-modes-smoke.mjs
-          node --import tsx apps/server/scripts/assistant-workspace-smoke.mjs
-          node apps/web/scripts/journey-ui-smoke.mjs
-          node apps/web/scripts/amy-product-smoke.mjs
-          node apps/server/scripts/personal-project-failure-smoke.mjs
-          node apps/web/scripts/personal-workspace-smoke.mjs
+          failures=0
+          node apps/web/scripts/studio-home-integration-smoke.mjs || failures=1
+          node apps/web/scripts/studio-review-smoke.mjs || failures=1
+          node apps/web/scripts/studio-home-browser-smoke.mjs || failures=1
+          WORKSPACE_SMOKE_URL=http://localhost:4000 WORKSPACE_SMOKE_DB="$DATABASE_URL" node apps/server/scripts/workspace-modes-smoke.mjs || failures=1
+          node --import tsx apps/server/scripts/assistant-workspace-smoke.mjs || failures=1
+          node apps/web/scripts/journey-ui-smoke.mjs || failures=1
+          node apps/web/scripts/amy-product-smoke.mjs || failures=1
+          node apps/server/scripts/personal-project-failure-smoke.mjs || failures=1
+          node apps/web/scripts/personal-workspace-smoke.mjs || failures=1
           # The product designer is a separate HTML entry with its own frame policy.
           node --import tsx --input-type=module -e 'import {createApp} from "./apps/server/src/app.ts"; createApp().listen(4173,"127.0.0.1");' > "$RUNNER_TEMP/sv-designer.log" 2>&1 & designer=$!
           node -e 'require("http").createServer((q,r)=>{r.writeHead(200,{"Content-Type":"text/html"});r.end("<iframe src=\"http://localhost:4173/product-designer.html\" style=\"width:100%;height:900px\"></iframe>")}).listen(4174,"127.0.0.1")' > "$RUNNER_TEMP/sv-embed.log" 2>&1 & embed=$!
@@ -149,7 +150,7 @@ jobs:
             if [ "$i" -eq 20 ]; then cat "$RUNNER_TEMP/sv-designer.log" "$RUNNER_TEMP/sv-embed.log"; exit 1; fi
             sleep 1
           done
-          DESIGNER_TEST_URL=http://localhost:4173 node apps/web/scripts/product-designer-smoke.mjs
+          DESIGNER_TEST_URL=http://localhost:4173 node apps/web/scripts/product-designer-smoke.mjs || failures=1
           # Verify the default-off gate in a separate server process.
           kill "$api"; wait "$api" || true
           CAD_NATIVE_EXPERIMENTAL=false node apps/server/dist/index.js > "$RUNNER_TEMP/sv-api-disabled.log" 2>&1 & api=$!
@@ -159,10 +160,9 @@ jobs:
             sleep 1
           done
           export BROWSER_EXECUTABLE="$(node -e 'console.log(require("playwright-core").chromium.executablePath())')"
-          CAD_BROWSER_URL=http://localhost:5173 PLAYWRIGHT_MODULE="$STUDIO_PLAYWRIGHT_MODULE" node apps/web/scripts/cad-disabled-smoke.mjs
-          CHROMIUM_PATH="$BROWSER_EXECUTABLE" SMOKE_URL=http://localhost:4000 node apps/web/scripts/studio-levels.mjs
+          CAD_BROWSER_URL=http://localhost:5173 PLAYWRIGHT_MODULE="$STUDIO_PLAYWRIGHT_MODULE" node apps/web/scripts/cad-disabled-smoke.mjs || failures=1
+          CHROMIUM_PATH="$BROWSER_EXECUTABLE" SMOKE_URL=http://localhost:4000 node apps/web/scripts/studio-levels.mjs || failures=1
           # Keep original transfer assertions mandatory and report each conflict.
-          failures=0
           SMOKE_URL=http://localhost:4000 node apps/server/scripts/design-artifacts-smoke.mjs || failures=1
           SMOKE_URL=http://localhost:4000 node --import tsx apps/server/scripts/studio-formats.mjs || failures=1
           node apps/server/scripts/journey-adaptation-smoke.mjs || failures=1

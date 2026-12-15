@@ -119,7 +119,7 @@ function sanitizeKey(raw: string): string {
 }
 
 export async function processVoiceTranscript(transcript: string): Promise<VoiceProcessResult> {
-  if (process.env.ASSISTANT_AI_ENABLED !== 'true') throw new Error('AI disabled');
+  if (process.env.ASSISTANT_AI_ENABLED !== 'true') throw new HttpError(503, 'AI is disabled', 'ai_disabled');
   const trimmed = transcript.trim();
   if (!trimmed) {
     throw new Error('Transcript cannot be empty');

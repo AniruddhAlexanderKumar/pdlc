@@ -9,5 +9,12 @@ export const denyTransfer: RequestHandler = (_req, res) => {
 };
 
 export function rejectEmbeddedImage(source: unknown) {
-  if (JSON.stringify(source)?.includes('"image":')) throw forbidden(transferMessage);
+  // Walk both standalone sources and nested release snapshots.
+  const pending = [source];
+  while (pending.length) {
+    const item = pending.pop();
+    if (!item || typeof item !== 'object') continue;
+    if (Object.hasOwn(item, 'image')) throw forbidden(transferMessage);
+    for (const child of Object.values(item)) pending.push(child);
+  }
 }
