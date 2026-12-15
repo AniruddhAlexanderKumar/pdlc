@@ -71,6 +71,11 @@ try {
   assert.equal(introAnswer.status(), 201);
   await assistantTour.waitFor({ state: 'hidden' });
   await page.getByRole('log', { name: 'Messages' }).getByText('How do I create a project?').waitFor();
+  const sources = page.getByRole('log', { name: 'Messages' }).getByText('Sources:', { exact: true }).locator('..').getByRole('link');
+  for (const source of await sources.all()) {
+    const bounds = await source.boundingBox();
+    assert(bounds && bounds.width >= 24 && bounds.height >= 24, 'Orbit source link must have a usable touch target');
+  }
   await page.goto(base + '/help');
   await page.locator('summary').filter({ hasText: 'Get a quick overview' }).click();
   await page.locator('#overview').getByRole('link', { name: 'Design Studio', exact: true }).click();

@@ -1347,7 +1347,7 @@ function AssistantWorkspace() {
                     <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                       <span className="text-zinc-500">Sources:</span>
                       {displaySources.map((s, i) => (
-                        <Link key={i} to={projectHref(s.url)} className="text-blue-700 underline dark:text-blue-400">
+                        <Link key={i} to={projectHref(s.url)} className="inline-flex min-h-9 min-w-9 items-center text-blue-700 underline dark:text-blue-400">
                           {s.title}
                         </Link>
                       ))}
