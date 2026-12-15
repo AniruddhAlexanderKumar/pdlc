@@ -35,22 +35,25 @@ const fixtures={
  csv:'part,count\ncase,4\n',json:'{"parts":["case"]}'
 };
 fixtures.stp=fixtures.step;fixtures.igs=fixtures.iges;fixtures.jpeg=fixtures.jpg;
+const {document}=await api('/designs',{title:'Protected native design',projectId:project.id,productId:null});
 const large=Buffer.alloc(10485761);
 for(const [ext,data] of Object.entries(fixtures)){
  const bytes=Buffer.from(data);
  const name='sample.'+ext;
  for(const invalid of [large,Buffer.from('not a valid file'),Buffer.from('<html><script>bad()</script></html>')])
    assert.throws(()=>identify(name,invalid),undefined,ext);
- const {document}=await api('/designs',{title:name,projectId:project.id,productId:null,format:'external'});
+ assert.deepEqual(identify(name,bytes),{name,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')});
+ const denied=await api('/designs',{title:name,projectId:project.id,productId:null,format:'external'},403);
+ assert.match(denied.error,/disabled pending security review/);
  const meta={expectedRevision:1,tool:'Test suite',version:'A',description:'Attachment transport sample',issues:'',subsystem:'',url:'',summary:'First export',name};
  const path=origin+'/api/designs/'+document.id;
  const upload=await fetch(path+'/external',{method:'POST',headers:{origin,cookie,'content-type':'application/octet-stream',
    'x-design-metadata':encodeURIComponent(JSON.stringify(meta))},body:bytes});
- assert.equal(upload.status,201,ext);
- const saved=await upload.json();
- assert.equal(saved.source.external.file.sha256,createHash('sha256').update(bytes).digest('hex'));
+ assert.equal(upload.status,403,ext);
+ assert.equal((await upload.json()).code,'transfer_disabled');
  const response=await fetch(path+'/revisions/2/original',{headers:{origin,cookie}});
- assert.equal(response.status,200);
- assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes);
- console.log('PASS attachment transport and rejection checks',ext);
+ assert.equal(response.status,403);
+ assert.equal((await response.json()).code,'transfer_disabled');
+ assert.equal((await api('/designs/'+document.id)).document.headRevision,1);
+ console.log('PASS format validation and transfer denial',ext);
 }

@@ -38,24 +38,19 @@ try {
   await page.getByRole('button',{name:'Add concept'}).click();
   await page.getByRole('dialog').getByLabel('Title',{exact:true}).fill('Lamp mood');
   await page.getByRole('dialog').getByLabel('Notes',{exact:true}).fill('Use a softer palette.');
-  const png = await page.evaluate(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 32;
-    canvas.height = 20;
-    const context = canvas.getContext('2d');
-    context.fillStyle = '#2563eb';
-    context.fillRect(0,0,32,20);
-    return canvas.toDataURL('image/png').split(',')[1];
-  });
-  await page.getByLabel('Reference image (optional)').setInputFiles({name:'palette.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
-  await page.getByRole('img',{name:'Reference preview'}).waitFor();
+  assert(await page.getByLabel('Reference image (optional)').isDisabled());
+  const denied = await request(page.request,'POST',path,{...card,image:'data:image/png;base64,AAAA'},403);
+  assert.match(denied.error,/disabled pending security review/);
   await page.getByRole('dialog').getByLabel('Pin a saved design',{exact:false}).selectOption(document.id);
   await page.getByRole('button',{name:'Save concept'}).click();
   await page.getByRole('heading',{name:'Lamp mood'}).waitFor();
-  const image = page.getByRole('img',{name:'Lamp mood reference'});
-  await image.waitFor();
-  const imagePath = (await image.getAttribute('src')).replace(/^\/api/,'');
-  await request(other.request,'GET',imagePath,undefined,404);
+  assert.equal(await page.getByRole('img',{name:'Lamp mood reference'}).count(),0);
+  const concepts = await request(page.request,'GET',path,undefined,200);
+  assert.equal(concepts.length,1);
+  assert.equal(concepts[0].hasImage,false);
+  for (const client of [page.request,other.request]) {
+    assert.equal((await request(client,'GET',path+'/'+concepts[0].id+'/image',undefined,403)).code,'transfer_disabled');
+  }
   await page.getByRole('link',{name:'Layout concept · Version 2'}).click();
   await page.getByRole('img',{name:'Saved diagram'}).waitFor();
   await page.getByRole('button',{name:'Place pin'}).click();

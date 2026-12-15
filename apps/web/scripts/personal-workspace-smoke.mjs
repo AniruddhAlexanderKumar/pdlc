@@ -1,3 +1,4 @@
+import { historicalFile } from './historical-file.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
@@ -264,10 +265,15 @@ try {
   const upload = await call(outsider, `/journeys/projects/${old.id}/records/files/${oldView.stages[0].activities[0].id}?filename=fixture.txt`, {
     method: 'POST', headers: { origin: url, 'Content-Type': 'application/octet-stream' }, data: Buffer.from('isolation fixture')
   });
-  assert.equal(upload.status(), 201);
+  assert.equal(upload.status(), 403);
+  assert.equal((await upload.json()).code, 'transfer_disabled');
+  assert.equal((await read(outsider, `/journeys/projects/${old.id}/records`)).records.some(r => r.kind === 'file'), false);
+  await historicalFile(old.id, oldView.stages[0].activities[0].id, 'fixture.txt', 'isolation fixture');
+  assert.equal((await call(page, `/journeys/projects/${old.id}/records`)).status(), 404);
+  assert.equal((await read(page, `/journeys/projects/${first.id}/records`)).records.some(r => r.kind === 'file'), false);
   const evidence = (await read(outsider, `/journeys/projects/${old.id}/records`)).records.find(record => record.kind === 'file');
   for (const projectId of [old.id, first.id]) {
-    assert.equal((await call(page, `/journeys/projects/${projectId}/records/files/${evidence.versions[0].id}`)).status(), 404);
+    assert.equal((await call(page, `/journeys/projects/${projectId}/records/files/${evidence.versions[0].id}`)).status(), 403);
   }
   await open(outsider, '/workspace');
   await outsider.getByRole('link', { name: 'Continue Existing reading lamp', exact: true }).click();

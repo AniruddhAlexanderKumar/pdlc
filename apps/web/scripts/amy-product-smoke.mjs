@@ -1,3 +1,4 @@
+import { historicalFile } from './historical-file.mjs';
 // Run against a disposable local service and its PostgreSQL database.
 // Set AMY_BASELINE=true to record behavior of the original release.
 // Set AMY_REAL_ORBIT=true only with a real configured provider.
@@ -229,8 +230,14 @@ try {
   const memberReview = await open(member, project.id, review);
   assert.equal(await memberReview.getByLabel('Assign this step').count(), 0);
   await memberReview.locator('summary').filter({ hasText: 'Files and designs' }).click();
-  await memberReview.locator('input[type="file"]').setInputFiles({ name: 'prototype-evidence.txt', mimeType: 'text/plain', buffer: Buffer.from('The enclosure fits the PM sensor; bench evidence attached.') });
-  await memberReview.getByRole('link', { name: 'prototype-evidence.txt' }).waitFor();
+  assert(await memberReview.locator('input[type="file"]').isDisabled());
+  await historicalFile(project.id, review.id, 'prototype-evidence.txt', 'Synthetic prior bench evidence');
+  await member.reload();
+  await open(member, project.id, review);
+  await memberReview.locator('summary').filter({ hasText: 'Files and designs' }).click();
+  await memberReview.getByText('File versions (1)').click();
+  await memberReview.getByText('Version 1 · prototype-evidence.txt').waitFor();
+  assert.equal(await memberReview.getByRole('link', { name: 'prototype-evidence.txt' }).count(),0);
   await memberReview.getByRole('button', { name: 'Ask for approval', exact: true }).click();
   await memberReview.getByText('Waiting for approval.', { exact: true }).waitFor();
   assert.equal(await memberReview.getByRole('button', { name: 'Approve', exact: true }).count(), 0);
@@ -246,7 +253,7 @@ try {
     await owner.getByRole('button', { name: 'Prototype evidence review', exact: true }).waitFor();
   }
   await open(owner, project.id, review);
-  await ownerReview.getByLabel('Review notes').fill('The attachment documents the enclosure fit.');
+  await ownerReview.getByLabel('Review notes').fill('Reviewed the saved record and bench results.');
   await ownerReview.getByRole('button', { name: 'Approve', exact: true }).click();
   await ownerReview.getByText('Approved.', { exact: true }).waitFor();
   await open(member, project.id, review);
@@ -257,7 +264,7 @@ try {
     assert(!reviewed.blockers.some(blocker => blocker.activityId === review.id));
     assert(reviewed.blockers.some(blocker => blocker.title === 'Final design sign-off'));
   }
-  console.log(baseline ? 'BEFORE team review worked but readiness omitted the pending release review' : 'PASS assigned teammate submits file, owner approves, assignee closes; readiness clears that review and keeps remaining prerequisites');
+  console.log(baseline ? 'BEFORE team review worked but readiness omitted the pending release review' : 'PASS assigned teammate requests review with retained file metadata, owner approves, assignee closes; readiness clears that review and keeps remaining prerequisites');
 
   if (realOrbit) {
     const other = await api(owner, '/projects', { key: 'FOREIGN', name: secret, description: 'Unrelated threshold 91 ppm' });

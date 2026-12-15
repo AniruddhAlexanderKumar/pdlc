@@ -1,3 +1,4 @@
+import { accountExport } from '../services/account-export.js';
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { rateLimit } from 'express-rate-limit';
@@ -495,6 +496,14 @@ authRouter.get(
   route(async (req, res) => {
     const a = auth(req);
     res.json(await loadMe(db, a.userId, a.workspaceId));
+  })
+);
+
+authRouter.get(
+  '/export',
+  requireAuth,
+  route(async (req, res) => {
+    res.set('Cache-Control', 'private, no-store').attachment('account.json').json(await accountExport(auth(req)));
   })
 );
 

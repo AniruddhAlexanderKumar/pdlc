@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker } from 'react-router';
 import { makeModelStl } from '@sv/cad-core';
-import type { DesignDetail, DesignRevision, ModelSource, ProductCadModel } from '@sv/shared';
+import type { DesignDetail, DesignRevision, ModelSource } from '@sv/shared';
 import { get, post, put } from '../api/client';
 import { journeyKeys } from '../api/projectJourney';
 import { recordsKey } from '../api/journeyRecords';
@@ -84,14 +84,7 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
     mutationFn: (version: number) => post<DesignDetail<ModelSource>>(`${path}/revisions/${version}/restore`, { expectedRevision: document.headRevision }),
     onSuccess: next => { save.reset(); receive(next); }
   });
-  const publish = useMutation({
-    mutationFn: ({ productId, revision }: { productId: string; revision: number }) =>
-      post<{ model: ProductCadModel }>(`/products/${productId}/cad-model`, { designId: document.id, revision }),
-    onSuccess: (_, { productId }) => {
-      void qc.invalidateQueries({ queryKey: ['product-cad', productId] });
-    }
-  });
-  const busy = save.isPending || restore.isPending || publish.isPending;
+  const busy = save.isPending || restore.isPending;
   const locked = busy || !document.canEdit;
   useEffect(()=>{
     if(!dirty||locked||!geometry.bytes||save.isError)return;
@@ -212,13 +205,8 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
     </details>
     {document.productId && <Card className="space-y-2 p-4">
       <h2 className="font-semibold">Product STL</h2>
-      <p className="text-sm text-zinc-600 dark:text-zinc-400">Add this saved version to the product’s STL history and preview it in the 3D CAD tab.</p>
-      <Button variant="secondary" disabled={busy || dirty} onClick={() => {
-        if (document.productId) publish.mutate({ productId: document.productId, revision: document.headRevision });
-      }}>{publish.isPending ? 'Adding STL…' : 'Add version to product STL history'}</Button>
-      {dirty && <p className="text-sm text-zinc-600 dark:text-zinc-400">Save your changes first.</p>}
-      {publish.data && <p role="status" className="text-sm">Added STL revision {publish.data.model.headRevision} to the product.</p>}
-      {publish.error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{publish.error.message}</p>}
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">Product STL transfers are disabled pending security review. Saved model versions are retained.</p>
+      <Button variant="secondary" disabled>Add version to product STL history</Button>
     </Card>}
     <Card className="space-y-3 p-4">
       <h2 className="font-semibold">Version history</h2>

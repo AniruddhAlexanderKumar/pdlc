@@ -6,7 +6,7 @@ import { chromium } from 'playwright-core';
 
 const gated = process.env.PRE_LAUNCH_TEST_URL || 'http://localhost:4016';
 const workspace = process.env.PRE_LAUNCH_WORKSPACE_URL || 'http://localhost:4000';
-const target = Date.parse('2026-12-17T18:30:00Z');
+const target = Date.parse('2026-12-18T18:30:00Z');
 const before = target - 183_845_000;
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
@@ -65,6 +65,9 @@ try {
   assert.equal(response.headers()['cache-control'], 'no-store');
   assert(await page.getByRole('heading', { name: /Building something\? We're building something for you\./ }).isVisible());
   assert(await page.getByRole('img', { name: 'Solution Velocity' }).evaluate((image) => image.naturalWidth > 0));
+  assert.match(await page.title(), /December 19, 2026/);
+  assert.match(await page.locator('meta[name="description"]').getAttribute('content'), /December 19, 2026/);
+  assert.equal(await page.locator('time').textContent(), 'December 19, 2026');
   assert.equal(Date.parse(await page.locator('time').getAttribute('datetime')), target);
   assert.deepEqual(await numbers.allTextContents(), ['02', '03', '04', '05']);
   await page.clock.runFor(1000);

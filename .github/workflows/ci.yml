@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, phase6/market-deployment-readiness, phase7/advanced-design-studio, phase8/ui-ux-refinement, phase8b/complete-product-experience, phase9/core-release-candidate, final/release-verification]
+    branches: [main, phase6/market-deployment-readiness, phase7/advanced-design-studio, phase8/ui-ux-refinement, phase8b/complete-product-experience, phase9/core-release-candidate, final/release-verification, final/release-remediation]
   pull_request:
 permissions:
   contents: read
@@ -98,7 +98,7 @@ jobs:
           DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/sv_intelligence_check APP_URL=http://127.0.0.1:4011 SVI_BROWSER=true node --import tsx apps/server/scripts/sv-intelligence-smoke.mjs
       - name: API and browser integration tests
         env:
-          CAD_NATIVE_EXPERIMENTAL: ${{ github.ref != 'refs/heads/final/release-verification' && 'true' || 'false' }}
+          CAD_NATIVE_EXPERIMENTAL: 'false'
           HOST: 127.0.0.1
           MIGRATIONS_ON_STARTUP: 'false'
           DESIGN_SMOKE_URL: http://localhost:4000
@@ -133,7 +133,6 @@ jobs:
           node apps/server/scripts/design-studio-smoke.mjs
           node apps/server/scripts/founders-boundary-smoke.mjs
           failures=0
-          node apps/web/scripts/studio-home-integration-smoke.mjs || failures=1
           node apps/web/scripts/studio-review-smoke.mjs || failures=1
           node apps/web/scripts/studio-home-browser-smoke.mjs || failures=1
           WORKSPACE_SMOKE_URL=http://localhost:4000 WORKSPACE_SMOKE_DB="$DATABASE_URL" node apps/server/scripts/workspace-modes-smoke.mjs || failures=1
@@ -153,6 +152,11 @@ jobs:
           DESIGNER_TEST_URL=http://localhost:4173 node apps/web/scripts/product-designer-smoke.mjs || failures=1
           # Verify the default-off gate in a separate server process.
           kill "$api"; wait "$api" || true
+          # Isolate the experimental sketch regression from the closed release configuration.
+          CAD_NATIVE_EXPERIMENTAL=true node apps/server/dist/index.js > "$RUNNER_TEMP/sv-sketch.log" 2>&1 & api=$!
+          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://localhost:4000/api/health
+          node apps/web/scripts/studio-home-integration-smoke.mjs || failures=1
+          kill "$api"; wait "$api" || true
           CAD_NATIVE_EXPERIMENTAL=false node apps/server/dist/index.js > "$RUNNER_TEMP/sv-api-disabled.log" 2>&1 & api=$!
           for i in $(seq 1 40); do
             if curl -fsS http://localhost:4000/api/health >/dev/null; then break; fi
@@ -162,7 +166,7 @@ jobs:
           export BROWSER_EXECUTABLE="$(node -e 'console.log(require("playwright-core").chromium.executablePath())')"
           CAD_BROWSER_URL=http://localhost:5173 PLAYWRIGHT_MODULE="$STUDIO_PLAYWRIGHT_MODULE" node apps/web/scripts/cad-disabled-smoke.mjs || failures=1
           CHROMIUM_PATH="$BROWSER_EXECUTABLE" SMOKE_URL=http://localhost:4000 node apps/web/scripts/studio-levels.mjs || failures=1
-          # Keep original transfer assertions mandatory and report each conflict.
+          # Require transfer denial alongside native workflows.
           SMOKE_URL=http://localhost:4000 node apps/server/scripts/design-artifacts-smoke.mjs || failures=1
           SMOKE_URL=http://localhost:4000 node --import tsx apps/server/scripts/studio-formats.mjs || failures=1
           node apps/server/scripts/journey-adaptation-smoke.mjs || failures=1

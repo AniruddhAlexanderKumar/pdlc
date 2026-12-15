@@ -20,6 +20,7 @@ async function request(method, path, status, body) {
   if (status === 403) assert.match(value.error,/disabled/);
   return value;
 }
+await request('GET','/auth/export',401);
 await request('POST','/auth/register',201,{name:'Containment',email:randomUUID()+'@example.test',
   password:'Test9-'+randomUUID(),acceptedTerms:true,workspaceMode:'solo'});
 const {id:projectId}=await request('POST','/projects/personal',201,{idea:'A classroom organizer',requestId:randomUUID()});
@@ -50,3 +51,26 @@ for (const route of [files,path+'/revisions/2/original','/products/'+id+'/cad-mo
 for (const route of [files,'/products/'+id+'/cad-model','/voice/transcribe','/voice/process-audio',
   '/studio/projects/'+projectId+'/concepts']) await request('POST',route,403,{image:'fixture'});
 console.log('PASS retained metadata, native restore, historical containment, GET/HEAD and upload denial');
+
+const download = await fetch(origin+'/api/auth/export',{headers:{origin,cookie}});
+assert.equal(download.status,200);
+assert.match(download.headers.get('cache-control'),/no-store/);
+assert.match(download.headers.get('content-disposition'),/attachment/);
+const data = await download.json();
+assert.deepEqual(Object.keys(data.account).sort(),['createdAt','email','id','name','termsAcceptedAt','verifiedAt']);
+assert.equal(data.account.name,'Containment');
+assert.deepEqual(data.projects.map(p=>p.id),[projectId]);
+assert.deepEqual(data.designs.map(d=>d.id),[id]);
+assert.deepEqual(data.revisions.map(r=>r.revision).sort(),[1,2,3]);
+assert.doesNotMatch(JSON.stringify(data),/sample.txt|password|token|fixture|original_file/i);
+cookie='';
+await request('POST','/auth/register',201,{name:'Outside',email:randomUUID()+'@example.test',
+  password:'Test9-'+randomUUID(),acceptedTerms:true,workspaceMode:'team'});
+const outside = await request('GET','/auth/export',200);
+assert.equal(outside.personalWorkspace,null);
+assert.deepEqual(outside.projects,[]);
+assert.deepEqual(outside.designs,[]);
+assert.deepEqual(outside.revisions,[]);
+assert.deepEqual(outside.journeyHistory,[]);
+assert(!JSON.stringify(outside).includes(data.account.email));
+console.log('PASS scoped account export, no-store, outsider and team isolation');
