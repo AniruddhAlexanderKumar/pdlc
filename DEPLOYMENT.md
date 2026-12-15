@@ -423,3 +423,7 @@ Journey previews for authenticated accounts use the configured Assistant provide
 Phase 7 candidates require migration 053_studio_preferences. Run the root migration command before starting the new service. The Phase 6 runbook describes the earlier 052 baseline. Do not start an older application against 053 or let an older editor rewrite multi-part models. No production release is authorized.
 
 The final/release-verification push runs CI with native experimental CAD off. The containment fixture requires a loopback test database. Legacy positive transfer assertions remain mandatory and conflict with containment. See FINAL_DEPLOYMENT_ACCEPTANCE.md before any rehearsal.
+
+## SV Core release remediation
+
+See [remediation acceptance](UPDATED_OWNER_ACTIONS.md) for the closed configuration. CI runs the positive sketch smoke on its own temporary test API process. Experimental CAD stays off for release checks. Countdown expiry never changes authorization.

@@ -169,3 +169,7 @@ Migration 052 adds users.verification_pending defaulting to false for compatibil
 ## Studio presentation and geometry
 
 Migration 053 stores the current user's design level by project and user. Express checks project membership in the authenticated workspace on read and write. Preferences are presentation only. Studio and Orbit share the setting. Canonical document revisions still hold model and diagram JSON. Root model dimensions are in mm, custom screen sizes are in pixels and placement rotations are degrees. See DESIGN_STUDIO_CAPABILITIES.md.
+
+## SV Core release remediation
+
+The authenticated export route delegates to apps/server/src/services/account-export.ts for a single snapshot with an explicit projection. No persistence or migration was added. See [scope](ACCOUNT_DATA_RIGHTS.md).

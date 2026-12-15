@@ -104,3 +104,7 @@ Studio design level is a user preference. It cannot grant edit rights. Model pla
 ## Final verification branch
 
 Original transfers and external design references are closed without a runtime override. See routes/file-policy.ts and release-containment.mjs. Historical data stays in PostgreSQL. Treat backups as untrusted and isolate them. Native structured design data and generated exports still require independent review. AI requests through the legacy planner and chat services now require explicit ASSISTANT_AI_ENABLED=true. Keep outbound access denied by default.
+
+## SV Core release remediation
+
+GET /api/auth/export uses session identity and active membership, denies demo accounts, and restricts project metadata to sole-owner personal workspaces. See [rights scope](ACCOUNT_DATA_RIGHTS.md) and [original containment](FILE_SECURITY_ACCEPTANCE.md).

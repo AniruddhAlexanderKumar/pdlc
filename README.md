@@ -288,3 +288,7 @@ node --import tsx apps/server/scripts/assistant-workspace-smoke.mjs
 ```
 
 For the Phase 7 candidate, see [Studio capabilities](DESIGN_STUDIO_CAPABILITIES.md) and [acceptance evidence](DESIGN_STUDIO_ACCEPTANCE.md). After migration and startup on a disposable local stack run node apps/web/scripts/studio-levels.mjs with SMOKE_URL and CHROMIUM_PATH set as described in the handover.
+
+## SV Core release remediation
+
+See [SV Core remediation](FINAL_REMEDIATION_HANDOVER.md). Historical attachment and storage accounting fixtures require NODE_ENV=test and a disposable PostgreSQL database on 127.0.0.1 with a name ending in _test. Use the exact commands in .github/workflows/ci.yml.
