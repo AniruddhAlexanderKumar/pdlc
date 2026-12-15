@@ -165,3 +165,7 @@ Key modules across shared, server, and web workspaces:
 ## Commercial candidate
 
 Migration 052 adds users.verification_pending defaulting to false for compatibility. The new registration policy records the obligation at enrollment. Session creation checks eligibility centrally. The server serializes original file quota checks on PostgreSQL transaction locks keyed by author then workspace. See PRODUCTION_CONFIGURATION.md for the release gate and restrictions.
+
+## Studio presentation and geometry
+
+Migration 053 stores the current user's design level by project and user. Express checks project membership in the authenticated workspace on read and write. Preferences are presentation only. Studio and Orbit share the setting. Canonical document revisions still hold model and diagram JSON. Root model dimensions are in mm, custom screen sizes are in pixels and placement rotations are degrees. See DESIGN_STUDIO_CAPABILITIES.md.

@@ -83,7 +83,9 @@ async function readAssistantProjectContext(
       WHERE a.project_id=${projectId}::uuid AND a.status='pending' ORDER BY a.created_at DESC LIMIT 10`.execute(executor),
     sql<{id:string; revision:number; summary:string; createdAt:Date}>`
       SELECT * FROM (
-        SELECT d.id,r.revision,left(concat_ws(' · ',(SELECT 'Review '||e.action FROM design_review_events e WHERE e.document_id=d.id AND e.revision=r.revision ORDER BY e.id DESC LIMIT 1),CASE WHEN r.source ? 'screens' THEN jsonb_array_length(r.source->'screens')||' screens' END,
+        SELECT d.id,r.revision,left(concat_ws(' · ',(SELECT 'Review '||e.action FROM design_review_events e WHERE e.document_id=d.id AND e.revision=r.revision ORDER BY e.id DESC LIMIT 1),CASE WHEN r.source ? 'screens' THEN concat(jsonb_array_length(r.source->'screens'),' screens, first ',
+            coalesce(r.source#>>'{screens,0,width}',CASE WHEN r.source#>>'{screens,0,size}'='mobile' THEN '390' ELSE '1280' END),
+            ' × ',coalesce(r.source#>>'{screens,0,height}',CASE WHEN r.source#>>'{screens,0,size}'='mobile' THEN '844' ELSE '800' END),' px') END,
           CASE WHEN r.source ? 'profile' THEN concat(r.source->>'profile',' ',
             r.source->>'width',' × ', CASE WHEN r.source->>'profile'='circle' THEN r.source->>'width' ELSE r.source->>'depth' END,
             ' × ',r.source->>'height',' mm (main part), ',1+coalesce(jsonb_array_length(r.source->'parts'),0),' parts') END,

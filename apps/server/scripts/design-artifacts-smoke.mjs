@@ -98,6 +98,12 @@ await api('/auth/register',{name:'Team',email:randomUUID()+'@example.test',passw
 const team=cookie;
 const invite=await api('/workspace/invites',{role:'admin'});
 const teamProject=await api('/projects',{key:'TRIAL',name:'Review design'});
+const pref='/designs/preferences/'+teamProject.id;
+const setLevel=async level=>{
+  const response=await fetch(origin+'/api'+pref,{method:'PUT',headers:{cookie,origin,'content-type':'application/json'},body:JSON.stringify({level})});
+  assert.equal(response.status,200);
+};
+await setLevel('intermediate');
 const drawing=await api('/designs',{projectId:teamProject.id,title:'Drawing',productId:null});
 const events='/designs/'+drawing.document.id+'/revisions/1/events';
 const review=(action,expected=201)=>api(events,{action,reason:'Test of independent review'},expected);
@@ -106,8 +112,11 @@ await review('approve',403);
 cookie='';
 await api('/auth/register',{name:'Reviewer',email:randomUUID()+'@example.test',password:'Demo9-'+randomUUID(),inviteToken:invite.url.split('/join/')[1],acceptedTerms:true});
 const reviewer=cookie;
+assert.equal((await api(pref)).level,null);
+await setLevel('advanced');
 await review('changes');
 cookie=team;
+assert.equal((await api(pref)).level,'intermediate');
 await review('resolve');
 await review('submit');
 cookie=reviewer;

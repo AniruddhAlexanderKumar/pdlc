@@ -127,7 +127,7 @@ function DesignStudioHome() {
         </section>}
         {projectId && <div className="flex flex-wrap items-center justify-between gap-2">
           <nav className="flex max-w-full flex-wrap gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-900" aria-label="Studio views">
-            {Object.entries({ designs: 'Designs', concepts: 'Concept board', inspect: 'Inspect STL' }).map(([value, label]) => <button
+            {Object.entries({ designs: 'Designs', concepts: 'Concept board', inspect: 'Inspect STL' }).filter(([key])=>key!=='inspect'||solid||tab==='inspect').map(([value, label]) => <button
               key={value} type="button" aria-pressed={tab === value}
               className={cx('min-h-10 rounded-lg px-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-blue-500 sm:px-3 sm:text-sm',
                 tab === value ? 'bg-white text-blue-800 shadow-sm dark:bg-zinc-800 dark:text-blue-200' : 'text-zinc-600 hover:bg-white/60 dark:text-zinc-300 dark:hover:bg-zinc-800')}
@@ -203,7 +203,7 @@ function DesignStudioHome() {
                 {[...stepDesigns, ...otherDesigns].filter(matches).map(item =>
                   <DesignListItem key={item.id} item={item} projectId={projectId} returnStep={stepDesigns.includes(item) ? step?.id : undefined} />)}
               </div>
-              {records.isSuccess && designs.length === 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">Create a diagram or 3D model to see it here.</p>}
+              {records.isSuccess && designs.length === 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">Create your first design to see it here.</p>}
             </Card>
           </div>
           {step && <StudioTask key={step.id} projectId={projectId} activity={step} />}
@@ -215,7 +215,7 @@ function DesignStudioHome() {
         </section>}
         {projectId && journey.data && <StudioJourneyPlan projectId={projectId} stages={journey.data.stages} />}
         <div className="flex flex-wrap gap-4 text-sm">
-          {sketches.isSuccess && <Link to={projectHref(projectId && step ? `/designs/sketches?project=${projectId}&step=${step.id}` : '/designs/sketches')} className="font-medium text-blue-700 hover:underline dark:text-blue-300">XY sketches</Link>}
+          {solid && sketches.isSuccess && <Link to={projectHref(projectId && step ? `/designs/sketches?project=${projectId}&step=${step.id}` : '/designs/sketches')} className="font-medium text-blue-700 hover:underline dark:text-blue-300">XY sketches</Link>}
           <Link to="/designs/diagrams" className="font-medium text-blue-700 hover:underline dark:text-blue-300">Workspace diagrams</Link>
         </div>
       </div>

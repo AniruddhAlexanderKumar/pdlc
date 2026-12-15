@@ -286,3 +286,5 @@ Run the Assistant workspace integration check against a disposable local stack w
 ```sh
 node --import tsx apps/server/scripts/assistant-workspace-smoke.mjs
 ```
+
+For the Phase 7 candidate, see [Studio capabilities](DESIGN_STUDIO_CAPABILITIES.md) and [acceptance evidence](DESIGN_STUDIO_ACCEPTANCE.md). After migration and startup on a disposable local stack run node apps/web/scripts/studio-levels.mjs with SMOKE_URL and CHROMIUM_PATH set as described in the handover.

@@ -7,7 +7,7 @@ export type DiagramNode = {
 export type DiagramEdge = { id: string; from: string; to: string; label: string };
 export type DiagramSource = { entries?:{id:string;type:string;fields:{label:string;value:string}[]}[]; screens?: Screen[]; external?: ExternalRevision; schemaVersion: 1; nodes: DiagramNode[]; edges: DiagramEdge[] };
 export type ModelPart = {
-  id:string; name:string; material?:string; note?:string;
+  id:string; name:string; group?:string; tolerance?:string; material?:string; note?:string;
   x:number; y:number; z:number; rotation:number;
   profile: 'rectangle' | 'circle' | 'triangle';
   width: number;

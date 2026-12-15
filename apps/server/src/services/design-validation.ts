@@ -19,7 +19,7 @@ export const diagramSourceSchema = z.object({ schemaVersion: z.literal(1), entri
 const dimension = z.number().min(0.1).max(2000);
 const position=z.number().min(-10000).max(10000);
 export const modelPartSchema=z.object({
-  id:uuid,name:shortText(60).min(1),material:shortText(100).optional(),note:shortText(240).optional(),
+  id:uuid,name:shortText(60).min(1),group:shortText(60).optional(),tolerance:shortText(80).optional(),material:shortText(100).optional(),note:shortText(240).optional(),
   x:position,y:position,z:position,rotation:z.number().min(-360).max(360),
   profile: z.enum(['rectangle', 'circle', 'triangle']),
   width: dimension,

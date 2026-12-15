@@ -43,8 +43,11 @@ export function DiagramGuide({projectId,source,change,locked}:{projectId:string;
       <label>Record type<Select value={type} onChange={e=>{setChoice(e.target.value as Guide);setValues([]);}}>
         {Object.keys(guides).map(k=><option key={k}>{k}</option>)}</Select></label>
       <div className="grid gap-2 sm:grid-cols-3">
-        {labels.map((label,i)=><label key={label}>{label}<Input value={values[i]??''} maxLength={120}
-          onChange={e=>{const v=[...values];v[i]=e.target.value;setValues(v);}}/></label>)}
+        {labels.map((label,i)=>{
+          const field=<label key={label}>{label}<Input value={values[i]??''} maxLength={120}
+            onChange={e=>{const v=[...values];v[i]=e.target.value;setValues(v);}}/></label>;
+          return i<2?field:<details key={label} open={level==='advanced'||(level==='intermediate'&&i<4)}><summary>{label} details</summary>{field}</details>;
+        })}
       </div>
       <Button disabled={docs.length>=40||!values[0]?.trim()||!values[1]?.trim()||source.nodes.length>=100}
         onClick={()=>{

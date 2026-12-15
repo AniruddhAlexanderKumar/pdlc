@@ -1,3 +1,5 @@
+import {formatMoney,materialLineCost,type JourneyPartQuote} from '@sv/shared';
+import {useJourneyRecords} from '../api/journeyRecords';
 import {PartDrawing,display,factors,type Unit} from './PartDrawing';
 import {useDesignLevel} from './Level';
 import type {ModelPart} from '@sv/shared';
@@ -23,6 +25,8 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
   const [saved,setSaved]=useState(initial);
   const [baseline,setBaseline]=useState(()=>unpack(initial.source));
   const [state,setState]=useState(baseline);
+  const parts=useJourneyRecords(initial.document.projectId).data?.records.filter(r=>r.kind==='part')??[];
+  const [solo,focus]=useState(false);
   const [selected,select]=useState('');
   const [undo,back]=useState<Assembly[]>([]),[redo,forward]=useState<Assembly[]>([]);
   const {level}=useDesignLevel(initial.document.projectId);
@@ -52,9 +56,10 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
   const geometry=useMemo(()=>{
     try{
       if(list.some(p=>!p.name.trim()))throw Error('Name each part before saving.');
-      return {bytes:makeModelStl(draft)};
+      const all=makeModelStl(draft);
+      return {bytes:solo&&list.length>1?makeModelStl(part):all};
     }catch(e){return {problem:e instanceof Error?e.message:'Could not build this model.'};}
-  },[state]);
+  },[state,part,solo]);
   function receive(next: DesignDetail<ModelSource>) {
     setSaved(next);
     const received=unpack(next.source);
@@ -133,6 +138,7 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
     </header>
     <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
       <Card className="min-w-0 overflow-hidden p-3">
+        {list.length>1&&<label><input type="checkbox" checked={solo} onChange={e=>focus(e.target.checked)}/> Show selected part only in preview</label>}
         <h2 className="mb-2 font-semibold">3D preview</h2>
         {geometry.bytes&&<PartDrawing part={part} unit={unit} revision={document.headRevision} dirty={dirty} title={document.title} source={draft}/>}
         {list.length>1&&<p className="text-sm">Separate solids. Overlaps are not merged. Drawings show the selected part in local coordinates.</p>}
@@ -149,7 +155,7 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
             <label className="block">Display units<Select value={unit} onChange={e=>update({...state,unit:e.target.value as Unit})}>
               {Object.keys(factors).map(u=><option key={u}>{u}</option>)}</Select></label>
             <label className="block">Selected part<Select value={part.id} onChange={e=>select(e.target.value)}>
-              {list.map((p,i)=><option value={p.id} key={p.id}>{i+1} · {p.name}</option>)}</Select></label>
+              {list.map((p,i)=><option value={p.id} key={p.id}>{i+1} · {p.group?p.group+' / ':''}{p.name}</option>)}</Select></label>
             <label className="block text-sm">Shape<Select aria-label="Shape" value={profile} onChange={event =>patch({profile:event.target.value as ModelPart['profile']})}>
               <option value="rectangle">Box</option><option value="circle">Cylinder</option><option value="triangle">Triangular prism</option>
             </Select></label>
@@ -161,6 +167,8 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
             <details open={level!=='beginner'}><summary>Parts and materials</summary>
               <label>Part name<Input value={part.name} maxLength={60} onChange={e=>patch({name:e.target.value})}/></label>
               <label>Material<Input value={part.material??''} maxLength={100} onChange={e=>patch({material:e.target.value})}/></label>
+              <label>Group<Input value={part.group??''} maxLength={60} onChange={e=>patch({group:e.target.value})}/></label>
+              <label>Intended tolerance (include units)<Input value={part.tolerance??''} maxLength={80} onChange={e=>patch({tolerance:e.target.value})}/></label>
               <label>Drawing note<Input value={part.note??''} maxLength={240} onChange={e=>patch({note:e.target.value})}/></label>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" disabled={list.length>=32} onClick={()=>add(false)}>Add part</Button>
@@ -172,6 +180,7 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
               {(['x','y','z','rotation'] as const).map(k=><label key={k}>{k==='rotation'?'Rotation (°)':k.toUpperCase()+' ('+unit+')'}
                 <Input type="number" step="any" value={k==='rotation'?part.rotation:display(part[k],unit)}
                   onChange={e=>patch({[k]:Number((+e.target.value*(k==='rotation'?1:factors[unit])).toPrecision(12))})}/></label>)}
+              {list.filter(p=>p!==part).map(p=><p key={p.id} className="text-xs">Origin distance to {p.name} · {display(Math.hypot(p.x-part.x,p.y-part.y,p.z-part.z),unit)} {unit}</p>)}
               <p className="text-xs">Rotate around the part origin on the Z axis, then translate.</p>
             </details>
             <Button type="button" disabled={!undo.length} onClick={()=>{forward([...redo,state]);setState(undo[undo.length-1]);back(undo.slice(0,-1));}}>Undo</Button>
@@ -183,6 +192,17 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
         {(geometry.problem || save.error || restore.error) && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{geometry.problem || save.error?.message || restore.error?.message}</p>}
       </Card>
     </div>
+    <details className="rounded border p-3 text-sm" open={level==='advanced'}>
+      <summary>Parts list · {list.length} model objects</summary>
+      <p>One row per drawn object. Check materials, quantities and fit independently.</p>
+      {list.map(p=><p key={p.id} className="break-words">{p.group||'Ungrouped'} / {p.name} · {p.material||'No material recorded'} · {display(p.width,unit)} × {display(p.profile==='circle'?p.width:p.depth,unit)} × {display(p.height,unit)} {unit}</p>)}
+      {parts.length>0&&<h3 className="mt-2 font-semibold">Journey bill of materials · recorded separately</h3>}
+      {parts.map(record=>{
+        const q=record.data.quote as JourneyPartQuote|undefined;
+        const quantity=Number(record.data.quantity);
+        return <p key={record.id}>{record.label} · {quantity} {q&&<>{q.unit} · {q.supplierName} · estimated {formatMoney(materialLineCost(quantity,q.unitPrice),q.currency)}</>}</p>;
+      })}
+    </details>
     {document.productId && <Card className="space-y-2 p-4">
       <h2 className="font-semibold">Product STL</h2>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">Add this saved version to the product’s STL history and preview it in the 3D CAD tab.</p>

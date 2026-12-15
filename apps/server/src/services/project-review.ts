@@ -23,7 +23,7 @@ function possibleConflict(requirement: string, decision: string) {
 
 function designHelp(context:Context) {
   const advice=studioAdvice[context.profile?.category??'other'];
-  if(context.designLevel==='advanced')return 'Review revision links, interface changes and open evidence before handoff.';
+  if(context.designLevel==='advanced')return advice+' Check revision links, interface changes and open evidence.';
   if(context.designLevel==='intermediate')return advice+' Compare properties and check the linked requirements before submitting.';
   return 'Start here · '+advice+' Save a version, then link it to the Journey task so you can return to it.';
 }

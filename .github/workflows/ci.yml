@@ -158,3 +158,4 @@ jobs:
           done
           export BROWSER_EXECUTABLE="$(node -e 'console.log(require("playwright-core").chromium.executablePath())')"
           CAD_BROWSER_URL=http://localhost:5173 PLAYWRIGHT_MODULE="$STUDIO_PLAYWRIGHT_MODULE" node apps/web/scripts/cad-disabled-smoke.mjs
+          CHROMIUM_PATH="$BROWSER_EXECUTABLE" SMOKE_URL=http://localhost:4000 node apps/web/scripts/studio-levels.mjs

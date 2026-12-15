@@ -98,3 +98,5 @@ Orbit's 4 tool scopes (`general`, `project_workspace`, `project_dev`, `admin_ser
 ## Commercial release controls
 
 Production always disables privileged host operator tools and experimental founder and native CAD switches. The public gate requires two settings to open. See [production configuration](PRODUCTION_CONFIGURATION.md) for isolation, storage limits and review requirements.
+
+Studio design level is a user preference. It cannot grant edit rights. Model placement and size, identity uniqueness and screen style and frame bounds are validated independently on the server. Orbit model actions retain the existing four-field allowlist. The CAD flag, Journey permissions, file quotas and independent review requirements remain separate.
