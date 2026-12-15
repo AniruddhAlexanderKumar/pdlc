@@ -218,12 +218,13 @@ function AssistantWorkspace() {
   const guide = useWalkthrough();
   const thread = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
+  const [showLatest, setShowLatest] = useState(false);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [designId, setDesignId] = useState(() => params.get('design'));
   const [activityId, setActivityId] = useState(() => params.get('step'));
   const [downloadError, setDownloadError] = useState('');
   const [id, setId] = useState<string | null>(null);
-  useEffect(() => { followLatest.current = true; }, [id]);
+  useEffect(() => { followLatest.current = true; setShowLatest(false); }, [id]);
   const [projectId, setProjectId] = useState(() => {
     const paramProject = scope?.id ?? params.get('project');
     if (paramProject) {
@@ -1203,6 +1204,7 @@ function AssistantWorkspace() {
 
         <div ref={thread} onScroll={({ currentTarget: el }) => {
           followLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+          setShowLatest(!followLatest.current);
         }} tabIndex={0} className="flex h-[clamp(16rem,46dvh,34rem)] flex-col gap-4 overflow-y-auto sm:h-[47dvh] sm:min-h-52 bg-zinc-50/80 p-4 sm:p-5 dark:bg-zinc-950/50" role="log" aria-label="Messages">
           {!id && (
             <div className="max-w-[88%] self-start rounded-2xl rounded-tl-sm border border-zinc-200 bg-white p-4 text-sm leading-6 dark:border-zinc-800 dark:bg-zinc-900">
@@ -1553,6 +1555,16 @@ function AssistantWorkspace() {
           </div>
         )}
 
+        {showLatest && <div className="flex justify-center py-1">
+          <Button size="sm" variant="secondary" onClick={() => {
+            const log = thread.current;
+            if (!log) return;
+            followLatest.current = true;
+            log.scrollTop = log.scrollHeight;
+            log.focus({ preventScroll: true });
+            setShowLatest(false);
+          }}>Latest messages</Button>
+        </div>}
         <form onSubmit={submit} className="border-t border-zinc-200 p-3 sm:p-4 dark:border-zinc-800">
           <div className="flex items-end gap-2">
             <label htmlFor="assistant-message" className="sr-only">
@@ -1583,7 +1595,7 @@ function AssistantWorkspace() {
             </Button>
           </div>
           <p className="mt-2 text-xs leading-5 text-zinc-500">
-            Check replies before using them. Avoid sharing passwords or sensitive information.
+            <span className="hidden sm:inline">Enter sends. Shift + Enter adds a line. </span>Check replies before using them. Avoid sharing passwords or sensitive information.
           </p>
         </form>
       </section>

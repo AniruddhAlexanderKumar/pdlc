@@ -156,15 +156,20 @@ export function ReviewActions({path,current}:{path:string;current:boolean}){
   const events=useQuery({queryKey:['decisions',me.workspace.id,path],queryFn:()=>get<{action:string;reason:string;actor:string}[]>(path+'/events')});
   const save=useMutation({mutationFn:(action:string)=>post(path+'/events',{action,reason}),onSuccess:()=>{setReason('');void events.refetch();}});
   const last=events.data?.[0];
+  const labels: Record<string, string> = {
+    submit: 'submitted for review', approve: 'approved', changes: 'changes requested', resolve: 'resolution recorded'
+  };
   const actions=!last||last.action==='resolve'?{submit:'Submit for review'}:last.action==='changes'?{resolve:'Record resolution'}:
     last.action==='submit'&&me.workspace.role!=='member'&&last.actor!==me.user.id?{approve:'Approve revision',changes:'Request changes'}:{};
-  return <details className="space-y-2 text-sm"><summary>Design review · {last?.action??'No decision'}</summary>
+  return <details className="space-y-2 text-sm"><summary>Design review · {events.isLoading ? 'Loading…' : events.isError ? 'Status unavailable' : last ? labels[last.action] ?? last.action : 'No decision'}</summary>
     <p>Only an independent administrator can decide. Journey approvals remain separate.</p>
-    {current&&Object.keys(actions).length>0&&<>
+    {!current && <p>This is an earlier version. Open the latest version to take action.</p>}
+    {current&&events.isSuccess&&Object.keys(actions).length>0&&<>
+      <p className="text-xs">Explain your request or decision in at least 3 characters.</p>
       <Textarea aria-label="Review reason" maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/>
       {Object.entries(actions).map(([key,label])=><Button key={key} disabled={save.isPending||reason.trim().length<3} onClick={()=>save.mutate(key)}>{label}</Button>)}
     </>}
     {(save.error||events.error)&&<p role="alert">{(save.error??events.error)?.message}</p>}
-    {events.data?.map((e,i)=><p key={i}>{e.action} · {e.reason}</p>)}
+    {events.data?.map((e,i)=><p key={i} className="break-words border-t py-2"><strong>{labels[e.action] ?? e.action}</strong> · {e.reason}</p>)}
   </details>;
 }
