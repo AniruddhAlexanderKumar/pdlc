@@ -7,7 +7,7 @@ import { api, ApiError, patch } from '../api/client';
 import { useSession } from '../api/hooks';
 import { useProjectJourney } from '../api/projectJourney';
 import { stageTitles } from '../components/journey/stepLabels';
-import { Button, Card, cx, Input, Modal, Spinner, Textarea, useConfirm } from '../components/ui';
+import { Button, Card, cx, Input, Modal, ProgressBar, Spinner, Textarea, useConfirm } from '../components/ui';
 import { personalProjectKey, personalProjectsKey, personalProjectsPath, projectPath, resumePath, usePersonalProjects } from './context';
 
 const primary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#16598d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#124c79] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500';
@@ -84,11 +84,16 @@ function ProjectCard({ project }: { project: PersonalProject }) {
         <h3 className="break-words font-semibold">{project.name}</h3>
         {!project.archivedAt && <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
           {stage ? stageTitles[stage.name] ?? stage.name : summary?.percent === 100 ? 'Journey complete' : 'Journey'}
-          {summary && ` · ${summary.percent}% complete`}
         </p>}
       </div>
     </div>
     {!project.archivedAt && <>
+      {summary && <div className="space-y-1">
+        <div className="flex items-center justify-between gap-3 text-xs text-zinc-600 dark:text-zinc-400">
+          <span>Journey progress</span><span className="font-semibold tabular-nums">{summary.percent}%</span>
+        </div>
+        <ProgressBar value={summary.percent} ariaLabel={`${summary.percent}% of the Journey complete`} />
+      </div>}
       {summary?.nextAction && <p className="break-words text-sm"><span className="font-medium">Next step</span> · {summary.nextAction.title}</p>}
       {journey.isError && <p className="text-sm text-zinc-600 dark:text-zinc-400">Progress is temporarily unavailable.</p>}
       <p className="text-xs text-zinc-500">{project.resume ? 'Last opened' : 'Created'} {new Date(project.resume?.accessedAt ?? project.createdAt).toLocaleDateString()}</p>

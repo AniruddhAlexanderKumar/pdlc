@@ -48,8 +48,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || loading}
       className={cx(
-        'inline-flex items-center justify-center gap-2 rounded-md font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-60',
-        size === 'sm' ? 'min-h-8 px-3 py-1.5 text-xs' : 'min-h-10 px-4 py-2 text-sm',
+        'inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-60',
+        size === 'sm' ? 'min-h-9 px-3 py-1.5 text-xs' : 'min-h-10 px-4 py-2 text-sm',
         variants[variant],
         className
       )}
@@ -177,7 +177,7 @@ export function CommitInput({
 // ── Surfaces ───────────────────────────────────────────────────────────────
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cx('rounded-lg border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,36,60,0.03)] dark:border-zinc-800 dark:bg-zinc-900/60', className)}>{children}</div>;
+  return <div className={cx('rounded-xl border border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/60', className)}>{children}</div>;
 }
 
 export function CardHeader({ title, subtitle, action, icon }: { title: ReactNode; subtitle?: ReactNode; action?: ReactNode; icon?: ReactNode }) {
@@ -197,7 +197,7 @@ export function CardHeader({ title, subtitle, action, icon }: { title: ReactNode
 
 export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="flex flex-col gap-4 border-b border-slate-200 bg-white px-5 py-6 sm:flex-row sm:items-center sm:justify-between md:px-8 dark:border-zinc-800 dark:bg-zinc-900/40">
+    <div className="flex flex-col gap-4 border-b border-slate-200 bg-white px-5 py-5 sm:flex-row sm:items-center sm:justify-between md:px-8 md:py-6 dark:border-zinc-800 dark:bg-zinc-900/40">
       <div className="min-w-0">
         <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-zinc-100">{title}</h1>
         {subtitle && <p className="mt-0.5 text-sm text-zinc-500">{subtitle}</p>}
@@ -227,12 +227,13 @@ export function Spinner({ label = 'Loading' }: { label?: string }) {
   );
 }
 
-export function ProgressBar({ value, className, tone = 'indigo' }: { value: number; className?: string; tone?: 'indigo' | 'emerald' | 'amber' | 'rose' }) {
+export function ProgressBar({ value, className, tone = 'indigo', ariaLabel = 'Progress' }: { value: number; className?: string; tone?: 'indigo' | 'emerald' | 'amber' | 'rose'; ariaLabel?: string }) {
   const color = { indigo: 'bg-blue-500', emerald: 'bg-emerald-500', amber: 'bg-amber-500', rose: 'bg-rose-500' }[tone];
   return (
     <div
       className={cx('h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800', className)}
       role="progressbar"
+      aria-label={ariaLabel}
       aria-valuenow={Math.round(value)}
       aria-valuemin={0}
       aria-valuemax={100}

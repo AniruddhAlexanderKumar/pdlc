@@ -26,6 +26,12 @@ async function open(path) {
 }
 const button=name=>page.getByRole('button',{name,exact:true});
 const level=page.getByLabel('Design level',{exact:true});
+const viewports=[
+  {width:390,height:844},
+  {width:768,height:1024},
+  {width:1280,height:800},
+  {width:1440,height:900}
+];
 async function switchTo(value){
   const done=page.waitForResponse(r=>r.url().includes('/designs/preferences/')&&r.request().method()==='PUT');
   await level.selectOption(value);
@@ -53,13 +59,17 @@ try{
     await api(preference,{level:'advanced'},'PUT',404,outsider);
     await open('/projects/'+id+'/design');
     await page.getByText('How would you like to design?',{exact:true}).waitFor();
+    await page.getByText(/Guided instructions, simpler properties and starter templates/).waitFor();
+    await page.getByText(/dimensions, materials, layers and component or screen properties/).waitFor();
+    await page.getByText(/placement, organisation, styling, spacing and documentation controls/).waitFor();
+    await page.getByText('A good place to start',{exact:true}).waitFor();
     await button(category==='other'?'Skip for now':'Beginner — Guide me').click();
     await level.waitFor();
     for(const value of ['beginner','intermediate','advanced']){
       if(value!=='beginner')await switchTo(value);
       assert.equal((await api(preference)).level,value);
-      for(const width of [1280,390]){
-        await page.setViewportSize({width,height:844});
+      for(const {width,height} of viewports){
+        await page.setViewportSize({width,height});
         await page.locator('[data-kit="'+category+'"]').waitFor();
         assert.equal(await button('Create 3D model').isVisible(),model,category);
         assert.equal(await button('Create wireframe').isVisible(),frame,category);
@@ -67,6 +77,7 @@ try{
         assert(await button('Use an external design tool').isVisible());
         assert.equal(await level.inputValue(),value);
         const box=await level.boundingBox();assert(box.x>=0&&box.x+box.width<=width+1);
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),`${category} overflows at ${width}px`);
       }
     }
     await page.reload();await level.waitFor();assert.equal(await level.inputValue(),'advanced');

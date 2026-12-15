@@ -227,9 +227,9 @@ function DesignListItem({ item, projectId, returnStep }: { item: ProjectDesign; 
   const projectHref = useProjectHref();
   const kind = item.format==='external'?'External design':item.format==='wireframe'?'Wireframe':item.kind === 'model' ? '3D model' : item.kind === 'sketch' ? 'Sketch' : 'Diagram';
   const Icon = item.kind === 'model' ? Box : item.kind === 'sketch' ? PencilRuler : Network;
-  return <article className="min-w-0 overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-700">
-    <div className="grid min-h-20 place-items-center bg-gradient-to-br from-blue-50 to-slate-100 text-blue-800 dark:from-blue-950 dark:to-zinc-800 dark:text-blue-200">
-      <Icon className="size-9" aria-hidden="true" />
+  return <article className="min-w-0 overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900/60">
+    <div className="grid min-h-16 place-items-center border-b border-zinc-100 bg-zinc-50 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+      <Icon className="size-7" aria-hidden="true" />
     </div>
     <div className="space-y-1 p-3">
       <p className="text-xs text-zinc-600 dark:text-zinc-300">{kind} · Version {item.revision}{returnStep ? ' · Linked to this step' : ''}</p>
