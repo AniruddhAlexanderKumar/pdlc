@@ -1,5 +1,7 @@
 # Release decision checklist
 
+See the [Phase 9 gate register](FINAL_RELEASE_BLOCKERS.md) for current decisions. The checks below preserve historical evidence.
+
 14 December 2026 · **NO-GO**. Checked items refer to isolated evidence. Unchecked items require named owners, evidence links and dated approval. No weighted score can substitute for a gate.
 
 - [x] A · Core flows passed API and browser regression on disposable projects.

@@ -1,5 +1,7 @@
 # Backup and recovery
 
+The [Phase 9 rehearsal](CORE_ACCEPTANCE_REPORT.md) covers migration 053. The physical example below documents Phase 6. For the current digest script use an isolated loopback database with test in its name. Compare before enabling any writers and follow the [compatibility checklist](STAGING_ACCEPTANCE_CHECKLIST.md).
+
 The infrastructure owner must assign a primary and backup operator. Proposed pilot targets are at most 24 hours of lost work and four hours to restore. These targets need owner approval and timed drills at real volume. Schedule daily encrypted snapshots, retain 14 daily and four weekly copies subject to approved deletion policy, keep an independent offsite copy and test a restore monthly and before migration. For a tighter recovery point use monitored continuous WAL archiving with base backups. Alert on missed backup, failed checksums and low disk space.
 
 ## Portable production procedure
