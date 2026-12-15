@@ -4,7 +4,9 @@ import {z} from 'zod';
 import {frameControls} from '@sv/shared';
 import {badRequest,shortText,uuid} from '../lib/http.js';
 
+const color=z.string().regex(/^#[a-f0-9]{6}$/i).optional();
 const control = z.object({
+  fill:color,ink:color,bold:z.boolean().optional(),fontSize:z.int().min(8).max(96).optional(),radius:z.int().min(0).max(128).optional(),
   id:uuid,type:z.enum(frameControls),label:shortText(120).min(1),target:uuid.optional(),
   x:z.int().min(0),y:z.int().min(0),width:z.int().min(16),height:z.int().min(16),
   image:z.string().max(60000).regex(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/)
@@ -16,11 +18,11 @@ const control = z.object({
 export const frameSchema = z.object({
   schemaVersion:z.literal(1),nodes:z.array(z.never()).max(0),edges:z.array(z.never()).max(0),
   screens:z.array(z.object({id:uuid,name:shortText(60).min(1),size:z.enum(['desktop','mobile']),
-    elements:z.array(control).max(80)}).strict()).min(1).max(20)
+    width:z.int().min(160).max(4096).optional(),height:z.int().min(160).max(4096).optional(),elements:z.array(control).max(80)}).strict()).min(1).max(20)
 }).strict().refine(({screens})=>{
   const ids = new Set(screens.map(s=>s.id));
   return ids.size===screens.length && screens.every(s=>{
-    const [width,height]=s.size==='mobile'?[390,844]:[1280,800];
+    const width=s.width??(s.size==='mobile'?390:1280),height=s.height??(s.size==='mobile'?844:800);
     return new Set(s.elements.map(e=>e.id)).size===s.elements.length && s.elements.every(e=>
       e.x+e.width<=width && e.y+e.height<=height && (!e.target || ids.has(e.target)) && (!e.image || e.type==='Image'));
   });

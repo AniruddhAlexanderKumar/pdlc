@@ -37,6 +37,9 @@ async function readAssistantProjectContext(
   viewer?: JourneyViewer
 ) {
   const view = await readJourneyView(workspaceId, projectId, executor, viewer);
+  const preference=viewer?await sql<{level:string}>`SELECT level FROM studio_preferences
+    WHERE project_id=${projectId} AND user_id=${viewer.userId}`.execute(executor):null;
+  const designLevel=preference?.rows[0]?.level??'beginner';
   const stages = view.stages.map((stage) => ({
     name: stage.name,
     state: stage.state,
@@ -81,6 +84,9 @@ async function readAssistantProjectContext(
     sql<{id:string; revision:number; summary:string; createdAt:Date}>`
       SELECT * FROM (
         SELECT d.id,r.revision,left(concat_ws(' · ',(SELECT 'Review '||e.action FROM design_review_events e WHERE e.document_id=d.id AND e.revision=r.revision ORDER BY e.id DESC LIMIT 1),CASE WHEN r.source ? 'screens' THEN jsonb_array_length(r.source->'screens')||' screens' END,
+          CASE WHEN r.source ? 'profile' THEN concat(r.source->>'profile',' ',
+            r.source->>'width',' × ', CASE WHEN r.source->>'profile'='circle' THEN r.source->>'width' ELSE r.source->>'depth' END,
+            ' × ',r.source->>'height',' mm (main part), ',1+coalesce(jsonb_array_length(r.source->'parts'),0),' parts') END,
           r.summary,r.source#>>'{external,tool}',r.source#>>'{external,version}',
           r.source#>>'{external,subsystem}',r.source#>>'{external,file,name}',r.source#>>'{external,issues}',
           CASE WHEN r.source ? 'external' AND r.original_file IS NULL THEN 'Reference only' END),350) AS summary,r.created_at AS "createdAt"
@@ -115,6 +121,7 @@ async function readAssistantProjectContext(
   });
   const next = view.summary.nextAction;
   return {
+    designLevel,
     profile: view.journey.adaptiveProfile ?? null,
     template: view.journey.templateLabel,
     percent: view.summary.percent,

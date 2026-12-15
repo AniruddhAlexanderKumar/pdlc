@@ -1,9 +1,14 @@
+import {studioKits} from '@sv/shared';
+import {useDesignLevel} from './Level';
 import {useState} from 'react';
 import type {DiagramSource} from '@sv/shared';
 import {Button,Input,Select} from '../components/ui';
 import {useProjectJourney} from '../api/projectJourney';
 
 const guides={
+  other:['Concept','Purpose','Inputs','Output','Uncertainty'],
+  digital:['System','Data source','Access boundary','Processing','Failure response'],
+  marketplace:['Participant','Request','Matching rule','Fulfilment','Dispute handling'],
   electronics:['Component','Input / output','Signal or interface','Firmware responsibility','Enclosure reference'],
   service:['Customer action','Visible response','Internal handoff','Responsible person','Decision or exception'],
   research:['Research question','Variable','Measurement method','Data source','Analysis and limitations'],
@@ -16,12 +21,22 @@ type Guide=keyof typeof guides;
 export function DiagramGuide({projectId,source,change,locked}:{projectId:string;source:DiagramSource;change:(s:DiagramSource)=>void;locked:boolean}){
   const profile=useProjectJourney(projectId).data?.journey.adaptiveProfile;
   const [choice,setChoice]=useState<Guide>();
-  const suggested=profile?.category==='marketplace'?'service':profile?.category==='digital'?'software':profile?.category;
-  const type=choice??(suggested&&suggested!=='other'?suggested:'physical');
+  const type=choice??profile?.category??'other';
+  const {level}=useDesignLevel(projectId);
+  const [name,...steps]=studioKits[type];
+  function start(){
+    const nodes=steps.map((label,i)=>({id:crypto.randomUUID(),label,x:40+i*250,y:100}));
+    change({...source,nodes,edges:nodes.slice(1).map((n,i)=>({id:crypto.randomUUID(),from:nodes[i].id,to:n.id,label:''}))});
+  }
   const [values,setValues]=useState<string[]>([]);
   const labels=guides[type];
   const docs=source.entries??[];
-  return <details className="rounded-lg border p-3 text-sm">
+  return <>
+    {level==='beginner'&&<p className="text-sm">Add a box for each step. Connect them to show what happens next. Open the record below to explain a decision.</p>}
+    {!source.nodes.length&&<Button disabled={locked} onClick={start}>Start {name}</Button>}
+    {level!=='beginner'&&<p>{source.nodes.length} boxes · {source.edges.length} connections · {docs.length} records</p>}
+    {level==='advanced'&&<p>{docs.filter(d=>!source.nodes.some(n=>n.id===d.id)).length} records without linked boxes</p>}
+    <details className="rounded-lg border p-3 text-sm">
     <summary>Document {type} work · {docs.length} records</summary>
     <p className="py-2">Planning notes only. Record actual results and professional reviews in Journey.</p>
     <fieldset disabled={locked} className="space-y-2">
@@ -46,5 +61,5 @@ export function DiagramGuide({projectId,source,change,locked}:{projectId:string;
           {...d,fields:d.fields.map(f=>f===field?{...f,value:e.target.value}:f)}:d)})}/></label>)}
       <Button disabled={locked} variant="secondary" onClick={()=>change({...source,entries:docs.filter(d=>d!==record)})}>Remove record</Button>
     </article>)}
-  </details>;
+  </details></>;
 }

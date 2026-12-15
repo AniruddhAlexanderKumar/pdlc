@@ -38,6 +38,24 @@ async function checkStorage(trx: Db, actor: AuthContext, project: string | null,
 }
 
 export const designsRouter = Router();
+designsRouter.route('/preferences/:projectId')
+  .get(route(async(req,res)=>{
+    const a=auth(req), project=parse(uuid,param(req,'projectId'));
+    const {rows:[setting]}=await sql<{level:string|null}>`SELECT s.level FROM projects p
+      LEFT JOIN studio_preferences s ON s.project_id=p.id AND s.user_id=${a.userId}
+      WHERE p.id=${project} AND p.workspace_id=${a.workspaceId}`.execute(db);
+    if(!setting)throw notFound('Project');
+    res.set('Cache-Control','no-store').json(setting);
+  }))
+  .put(route(async(req,res)=>{
+    const a=auth(req), project=parse(uuid,param(req,'projectId'));
+    const {level}=parse(z.object({level:z.enum(['beginner','intermediate','advanced'])}).strict(),req.body);
+    const result=await sql`INSERT INTO studio_preferences(project_id,user_id,level)
+      SELECT id,${a.userId},${level} FROM projects WHERE id=${project} AND workspace_id=${a.workspaceId}
+      ON CONFLICT(project_id,user_id) DO UPDATE SET level=excluded.level RETURNING level`.execute(db);
+    if(!result.rows.length)throw notFound('Project');
+    res.json({level});
+  }));
 type Row = { id:string; title:string; kind:DesignKind; owner_id:string|null; owner_name:string|null; assignee_id:string|null; project_id:string|null; product_id:string|null; journey_activity_id:string|null; head_revision:number; created_at:Date; updated_at:Date };
 function toDocument(row:Row, a:AuthContext):DesignDocument {
   return { id:row.id, title:row.title, kind:row.kind, ownerId:row.owner_id, ownerName:row.owner_name, projectId:row.project_id, productId:row.product_id, journeyActivityId:row.journey_activity_id, headRevision:row.head_revision, createdAt:row.created_at.toISOString(), updatedAt:row.updated_at.toISOString(), canEdit:canEditJourneyDesign(a,row) };

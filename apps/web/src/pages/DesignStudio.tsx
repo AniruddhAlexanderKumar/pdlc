@@ -1,3 +1,4 @@
+import {DesignLevelBar} from '../design-studio/Level';
 import { DiagramShape } from '../design-studio/DiagramShape';
 import { alignNodes, connectorBounds, DIAGRAM_COLORS, nodeFill } from '../design-studio/diagramGeometry';
 import { DIAGRAM_SHAPES, type DiagramNode } from '@sv/shared';
@@ -49,7 +50,7 @@ export function DesignEditorPage(){
  if(detail.isError||!detail.data)return <p role="alert" className="p-6">{detail.error?.message??'Could not load design.'}</p>;
  const projectId = detail.data.document.projectId;
  const step = params.get('step') ?? detail.data.document.journeyActivityId;
- const review = <div className="px-4 pt-2 md:px-6"><Link className="text-sm font-semibold text-blue-700 underline dark:text-blue-300" to={projectHref(`/designs/${id}/review`)}>Review saved versions</Link></div>;
+ const review = <div className="px-4 pt-2 md:px-6">{projectId&&<DesignLevelBar project={projectId}/>}<Link className="text-sm font-semibold text-blue-700 underline dark:text-blue-300" to={projectHref(`/designs/${id}/review`)}>Review saved versions</Link></div>;
  if ('external' in detail.data.source || 'screens' in detail.data.source) return <>
    <DesignProjectBar projectId={projectId} stepId={step} designId={id}/>{review}
    <ArtifactEditor key={me.user.id+id} initial={{document:detail.data.document,source:detail.data.source}}/>

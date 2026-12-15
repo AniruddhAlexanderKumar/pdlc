@@ -1,3 +1,5 @@
+import {DesignLevelBar,useDesignLevel} from '../design-studio/Level';
+import {studioKits} from '@sv/shared';
 import {studioAdvice} from '@sv/shared';
 import { ProjectTrace } from '../components/journey/ProjectTrace';
 import { Box, Network, PencilRuler } from 'lucide-react';
@@ -70,7 +72,10 @@ function DesignStudioHome() {
   const [filter, setFilter] = useState('');
   const view = params.get('view');
   const tab = view === 'concepts' || view === 'inspect' ? view : 'designs';
-  const category=journey.data?.journey.adaptiveProfile?.category;
+  const category=journey.data?.journey.adaptiveProfile?.category??'other';
+  const {level}=useDesignLevel(projectId);
+  const solid=['mechanical','physical','hybrid','other'].includes(category);
+  const screens=['software','digital','marketplace','hybrid','other'].includes(category);
   const matches = (item:ProjectDesign) => (!filter || (item.format??item.kind) === filter) && item.label.toLowerCase().includes(search.trim().toLowerCase());
   const createdPath = useRef<string | null>(null);
   const create = useMutation({
@@ -109,6 +114,7 @@ function DesignStudioHome() {
         </div>
       </header>
       <div className="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-8">
+        {projectId&&<DesignLevelBar project={projectId}/>}
         {!active && <WorkspaceWalkthrough guide={guide} surface="design" projectId={projectId ?? undefined} />}
         {!active && projects.isLoading && <Spinner label="Loading projects" />}
         {!active && projects.isError && <Button variant="secondary" onClick={() => void projects.refetch()}>Retry loading projects</Button>}
@@ -157,21 +163,23 @@ function DesignStudioHome() {
                 <Link className="underline" to={projectHref(`/assistant?project=${projectId}&step=${step.id}`)}>Get help with this design</Link>
               </div>}
               {!canLink && <p className="text-sm">Only the person assigned to this step can attach work. Choose Project only to save a design without adding it to this step.</p>}
-              <p className="text-sm"><strong>Design in SV</strong> · {studioAdvice[category??'other']}</p>
+              <div data-kit={category} className="text-sm"><strong>Design in SV</strong> · {studioKits[category][0]}
+              {level==='beginner'?<p>{studioAdvice[category]} Name your design below. Try the starter inside the editor.</p>:
+                <p>{solid?'Dimensions and component placement · ':''}{screens?'Screen sizes and layers · ':''}Diagram records{level==='advanced'?' · Revision comparison and exports':''}</p>}</div>
               <form className="space-y-3"  onSubmit={event => {
                 event.preventDefault();
                 if (!title.trim() || create.isPending || journey.isLoading || !canLink) return;
                 const submitter = (event.nativeEvent as SubmitEvent).submitter;
                 const choice=submitter instanceof HTMLButtonElement?submitter.value:'';
                 const format=['external','wireframe'].includes(choice)?choice:undefined;
-                const kind = choice==='diagram'||format ? 'diagram' : 'model';
+                const kind = (!choice&&!solid)||choice==='diagram'||format ? 'diagram' : 'model';
                 create.mutate({ name: title, projectId, activityId: step?.id, kind, format });
               }}>
                 <label className="block text-sm">Design name<Input className="mt-1" required maxLength={120} value={title} onChange={event => setTitle(event.target.value)} /></label>
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" type="submit" loading={create.isPending} disabled={journey.isLoading || !canLink || !title.trim()}>Create 3D model</Button>
+                  {solid&&<Button size="sm" type="submit" loading={create.isPending} disabled={journey.isLoading || !canLink || !title.trim()}>Create 3D model</Button>}
                   <Button size="sm" type="submit" value="diagram" variant="secondary" disabled={create.isPending || journey.isLoading || !canLink || !title.trim()}>Create diagram</Button>
-                  <Button size="sm" type="submit" value="wireframe" disabled={create.isPending||!canLink||!title.trim()}>Create wireframe</Button>
+                  {screens&&<Button size="sm" type="submit" value="wireframe" disabled={create.isPending||!canLink||!title.trim()}>Create wireframe</Button>}
                   <Button size="sm" type="submit" value="external" variant="secondary" disabled={create.isPending||!canLink||!title.trim()}>Use an external design tool</Button>
                 </div>
               </form>

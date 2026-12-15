@@ -6,12 +6,16 @@ export type DiagramNode = {
 };
 export type DiagramEdge = { id: string; from: string; to: string; label: string };
 export type DiagramSource = { entries?:{id:string;type:string;fields:{label:string;value:string}[]}[]; screens?: Screen[]; external?: ExternalRevision; schemaVersion: 1; nodes: DiagramNode[]; edges: DiagramEdge[] };
-export type ModelSource = {
-  schemaVersion: 1;
+export type ModelPart = {
+  id:string; name:string; material?:string; note?:string;
+  x:number; y:number; z:number; rotation:number;
   profile: 'rectangle' | 'circle' | 'triangle';
   width: number;
   depth: number;
   height: number;
+};
+export type ModelSource = Pick<ModelPart,'width'|'depth'|'height'|'profile'> & Partial<Omit<ModelPart,'width'|'depth'|'height'|'profile'>> & {
+  schemaVersion:1; parts?:ModelPart[]; unit?:'mm'|'cm'|'m'|'in';
 };
 export type DesignKind = 'diagram' | 'model';
 export type DesignDocument = {
@@ -28,9 +32,9 @@ export type DesignRevision = { revision: number; summary: string; authorName: st
 export const frameControls = ['Text','Button','Input','Card','Rectangle','Image'] as const;
 export type FrameControl = {
   id:string; type:typeof frameControls[number]; label:string; x:number; y:number; width:number; height:number;
-  target?:string; image?:string;
+  target?:string; image?:string; fill?:string; ink?:string; fontSize?:number; radius?:number; bold?:boolean;
 };
-export type Screen = {id:string; name:string; size:'mobile'|'desktop'; elements:FrameControl[]};
+export type Screen = {id:string; name:string; size:'mobile'|'desktop'; width?:number;height?:number; elements:FrameControl[]};
 export type ExternalRevision = {
   tool:string; version:string; subsystem:string; url:string; description:string; issues:string;
   file?:{name:string; bytes:number; sha256:string};
@@ -47,3 +51,17 @@ export const studioAdvice = {
   service:'Start a service blueprint with customer actions and staff handoffs.',
   other:'Map a possible experience in a concept diagram.'
 } satisfies Record<import('./adaptiveJourney.js').AdaptiveCategory,string>;
+
+export type DesignLevel='beginner'|'intermediate'|'advanced';
+export const studioKits={
+  physical:['Product layout','Purpose','Parts','Fit check'],
+  mechanical:['Assembly plan','Base','Moving part','Clearance check'],
+  electronics:['Functional blocks','Input','Controller','Output'],
+  software:['User flow','Start','Main action','Confirmation'],
+  digital:['Data flow','User input','Processing','Result'],
+  marketplace:['Matching flow','Request','Match','Fulfilment'],
+  service:['Service blueprint','Customer action','Staff response','Follow-up'],
+  research:['Study plan','Question','Observations','Analysis'],
+  hybrid:['Interface map','Device','Interface','Companion app'],
+  other:['Concept map','Problem','Possible approach','Open question']
+} satisfies Record<import('./adaptiveJourney.js').AdaptiveCategory,string[]>;

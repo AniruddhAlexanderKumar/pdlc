@@ -21,18 +21,24 @@ function possibleConflict(requirement: string, decision: string) {
   }
 }
 
+function designHelp(context:Context) {
+  const advice=studioAdvice[context.profile?.category??'other'];
+  if(context.designLevel==='advanced')return 'Review revision links, interface changes and open evidence before handoff.';
+  if(context.designLevel==='intermediate')return advice+' Compare properties and check the linked requirements before submitting.';
+  return 'Start here · '+advice+' Save a version, then link it to the Journey task so you can return to it.';
+}
 export function focusedDesignRecord(context:Context) {
   const design=context.focusedDesign;
   if(!design)return '';
   const record=context.designHistory.find(r=>r.id===design.id && r.revision===design.revision);
   return 'Saved '+(design.format??design.kind)+' · version '+design.revision+
     (record?' · Recorded details '+quote(record.summary):'')+
-    '. This summary uses metadata. File contents and geometry have not been inspected.';
+    '. This summary uses metadata. File contents and geometry have not been inspected. '+designHelp(context);
 }
 
 export function projectReview(context: Context, question: string) {
   const review = /product type|subsystems?|integration issues?|project review|review my project|progress summary/i.test(question);
-  const designs = /\b(?:designs|revisions?|external (?:tool|design|application)|studio tool|saved screens?|wireframes?|design activity|design tool)\b|requirements?|decisions?|contradict|design (?:reflect|match|change)|revisit|traceability/i.test(question);
+  const designs = /design dimensions|design guidance|design level|\b(?:designs|revisions?|external (?:tool|design|application)|studio tool|saved screens?|wireframes?|design activity|design tool)\b|requirements?|decisions?|contradict|design (?:reflect|match|change)|revisit|traceability/i.test(question);
   const change = /audience|budget|resources?|adaptation|pending changes|affected work/i.test(question);
   const evidence = /missing evidence|evidence.*missing|preventing|blocking|blockers|unresolved/i.test(question);
   if (!review && !designs && !change && !evidence) return null;
@@ -40,7 +46,7 @@ export function projectReview(context: Context, question: string) {
   if (context.profile?.category) {
     const p = context.profile;
     lines.push('Product type (' + (p.provenance?.category ?? 'recorded') + ') · ' + p.category);
-    if (designs && p.category) lines.push('Suggested approach · ' + studioAdvice[p.category]);
+    if (designs && p.category) lines.push('Suggested approach · ' + designHelp(context));
     if (p.subsystems?.length) lines.push('Planned interfaces · ' + p.subsystems.join(', ') +
       '. Check handoffs and recovery against recorded integration results before assuming compatibility.');
   }
