@@ -1,3 +1,6 @@
+import {PartDrawing,display,factors,type Unit} from './PartDrawing';
+import {useDesignLevel} from './Level';
+import type {ModelPart} from '@sv/shared';
 import {Recovery} from './Recovery';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,12 +14,32 @@ import { StlViewer } from '../cad/StlViewer';
 import { Button, Card, Input, Select } from '../components/ui';
 
 const dimensions = ['width', 'depth', 'height'] as const;
-const inputValues = (source: ModelSource) => ({ width: String(source.width), depth: String(source.depth), height: String(source.height) });
+type Assembly={list:ModelPart[];unit:Unit};
+function unpack({schemaVersion,parts,unit,...main}:ModelSource):Assembly{
+  return {unit:unit??'mm',list:[{id:crypto.randomUUID(),name:'Base',x:0,y:0,z:0,rotation:0,...main},...parts??[]]};
+}
 
 export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<ModelSource>; workspaceId: string }) {
-  const [saved, setSaved] = useState(initial);
-  const [profile, setProfile] = useState(initial.source.profile);
-  const [values, setValues] = useState(() => inputValues(initial.source));
+  const [saved,setSaved]=useState(initial);
+  const [baseline,setBaseline]=useState(()=>unpack(initial.source));
+  const [state,setState]=useState(baseline);
+  const [selected,select]=useState('');
+  const [undo,back]=useState<Assembly[]>([]),[redo,forward]=useState<Assembly[]>([]);
+  const {level}=useDesignLevel(initial.document.projectId);
+  const {unit,list}=state;
+  const part=list.find(p=>p.id===selected)??list[0];
+  const {profile}=part;
+  function update(next:Assembly){
+    back([...undo.slice(-29),state]);forward([]);setState(next);
+  }
+  function patch(change:Partial<ModelPart>){
+    update({...state,list:list.map(p=>p===part?{...p,...change}:p)});
+  }
+  function add(copy:boolean){
+    const item:ModelPart={...(copy?part:{profile:'rectangle',width:20,height:20,depth:20,rotation:0,y:0,z:0}),
+      id:crypto.randomUUID(),name:'Part '+(list.length+1),x:Math.min(10000,part.x+part.width+5)};
+    update({...state,list:[...list,item]});select(item.id);
+  }
   const [summary, setSummary] = useState('');
   const qc = useQueryClient();
   const { document } = saved;
@@ -24,19 +47,18 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
   const historyKey = ['design-revisions', workspaceId, document.id];
   const history = useQuery({ queryKey: historyKey, queryFn: () => get<DesignRevision[]>(path + '/revisions') });
 
-  const draft: ModelSource = {
-    schemaVersion: 1, profile, width: Number(values.width), depth: Number(values.depth), height: Number(values.height)
-  };
-  const dirty = dimensions.some(key => draft[key] !== saved.source[key]) || profile !== saved.source.profile;
-  const geometry = useMemo(() => {
-    try { return { bytes: makeModelStl(draft) }; }
-    catch (error) { return { problem: error instanceof Error ? error.message : 'Could not build this shape.' }; }
-  }, [profile, values]);
-
+  const draft:ModelSource={schemaVersion:1,...list[0],unit,parts:list.slice(1)};
+  const dirty=JSON.stringify(state)!==JSON.stringify(baseline);
+  const geometry=useMemo(()=>{
+    try{
+      if(list.some(p=>!p.name.trim()))throw Error('Name each part before saving.');
+      return {bytes:makeModelStl(draft)};
+    }catch(e){return {problem:e instanceof Error?e.message:'Could not build this model.'};}
+  },[state]);
   function receive(next: DesignDetail<ModelSource>) {
     setSaved(next);
-    setProfile(next.source.profile);
-    setValues(inputValues(next.source));
+    const received=unpack(next.source);
+    setBaseline(received);setState(received);back([]);forward([]);
     setSummary('');
     qc.setQueryData(['design', workspaceId, document.id], next);
     void qc.invalidateQueries({ queryKey: historyKey });
@@ -70,7 +92,7 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
     if(!dirty||locked||!geometry.bytes||save.isError)return;
     const timer=setTimeout(()=>save.mutate(),5000);
     return ()=>clearTimeout(timer);
-  },[profile,values,summary,locked,dirty,save.isError]);
+  },[state,summary,locked,dirty,save.isError]);
   const blocker = useBlocker(({ currentLocation, nextLocation }) =>
     (dirty || busy) && currentLocation.pathname !== nextLocation.pathname
   );
@@ -95,7 +117,14 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
   }, [dirty, busy]);
 
   return <div className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
-    <Recovery doc={document} dirty={dirty} draft={{profile,values,summary}} apply={v=>{setProfile(v.profile);setValues(v.values);setSummary(v.summary);}}/>
+    <Recovery doc={document} dirty={dirty} draft={{state,summary}} apply={v=>{
+      if(v.state)update(v.state);
+      else {
+        const old=v as unknown as {profile:ModelPart['profile'];values:Record<typeof dimensions[number],string>};
+        patch({profile:old.profile,width:+old.values.width,depth:+old.values.depth,height:+old.values.height});
+      }
+      setSummary(v.summary);
+    }}/>
     <header>
       {document.productId && <Link className="mb-2 inline-block text-sm font-medium text-blue-700 underline dark:text-blue-300"
         to={`/products/${document.productId}/cad?mode=studio`}>Back to product models</Link>}
@@ -105,18 +134,8 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
     <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
       <Card className="min-w-0 overflow-hidden p-3">
         <h2 className="mb-2 font-semibold">3D preview</h2>
-        {geometry.bytes&&<details className="mb-2 text-sm"><summary>Dimensioned projections · mm</summary>
-          <div className="grid gap-2 sm:grid-cols-3">{['Top','Front','Side'].map((view,index)=>{
-            const depth=profile==='circle'?draft.width:draft.depth;
-            const w=index===2?depth:draft.width,h=index===0?depth:draft.height;
-            const scale=130/Math.max(w,h),x=w*scale,y=h*scale;
-            return <figure key={view}><svg aria-label={view+' projection'} viewBox="0 0 160 160" fill="#c7e2f8" stroke="#155e97">
-              <g transform={`translate(${(160-x)/2} ${(160-y)/2})`}>
-              {!index&&profile==='circle'?<circle cx={x/2} cy={y/2} r={x/2}/>:!index&&profile==='triangle'?
-                <polygon points={`0,${y} ${x},${y} ${x/2},0`}/>:<rect width={x} height={y}/>}
-              {index===1&&profile==='triangle'&&<line x1={x/2} x2={x/2} y2={y}/>}</g>
-            </svg><figcaption>{view} · {w} × {h} mm</figcaption></figure>;
-          })}</div><p>Reference views of this primitive. Check manufacturing details independently.</p></details>}
+        {geometry.bytes&&<PartDrawing part={part} unit={unit} revision={document.headRevision} dirty={dirty} title={document.title} source={draft}/>}
+        {list.length>1&&<p className="text-sm">Separate solids. Overlaps are not merged. Drawings show the selected part in local coordinates.</p>}
         {geometry.bytes ? <StlViewer bytes={geometry.bytes} autoRotate={false} /> : <p className="p-3 text-sm">Enter the model dimensions to see a preview.</p>}
       </Card>
       <Card className="space-y-3 p-4">
@@ -126,15 +145,37 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
           if (!locked && dirty && geometry.bytes) save.mutate();
         }}>
           <fieldset disabled={locked} className="space-y-3">
-            <label className="block text-sm">Shape<Select aria-label="Shape" value={profile} onChange={event => setProfile(event.target.value as ModelSource['profile'])}>
+            {level==='beginner'&&<p className="text-sm">Choose a shape and enter its real size. The preview changes as you edit. Use Parts to add another shape.</p>}
+            <label className="block">Display units<Select value={unit} onChange={e=>update({...state,unit:e.target.value as Unit})}>
+              {Object.keys(factors).map(u=><option key={u}>{u}</option>)}</Select></label>
+            <label className="block">Selected part<Select value={part.id} onChange={e=>select(e.target.value)}>
+              {list.map((p,i)=><option value={p.id} key={p.id}>{i+1} · {p.name}</option>)}</Select></label>
+            <label className="block text-sm">Shape<Select aria-label="Shape" value={profile} onChange={event =>patch({profile:event.target.value as ModelPart['profile']})}>
               <option value="rectangle">Box</option><option value="circle">Cylinder</option><option value="triangle">Triangular prism</option>
             </Select></label>
-            {dimensions.filter(key => profile !== 'circle' || key !== 'depth').map(key => {
-              const label = key === 'width' && profile === 'circle' ? 'Diameter' : key.charAt(0).toUpperCase() + key.slice(1);
-              return <label className="block text-sm" key={key}>{label} (mm)
-                <Input required type="number" min={0.1} max={2000} step="any" value={values[key]} onChange={event => setValues(previous => ({ ...previous, [key]: event.target.value }))} />
-              </label>;
+            {dimensions.filter(key=>profile!=='circle'||key!=='depth').map(key=>{
+              const label=key==='width'&&profile==='circle'?'Diameter':key.charAt(0).toUpperCase()+key.slice(1);
+              return <label className="block text-sm" key={key}>{label} ({unit})
+                <Input required type="number" step="any" value={display(part[key],unit)} onChange={e=>patch({[key]:Number((+e.target.value*factors[unit]).toPrecision(12))})}/></label>;
             })}
+            <details open={level!=='beginner'}><summary>Parts and materials</summary>
+              <label>Part name<Input value={part.name} maxLength={60} onChange={e=>patch({name:e.target.value})}/></label>
+              <label>Material<Input value={part.material??''} maxLength={100} onChange={e=>patch({material:e.target.value})}/></label>
+              <label>Drawing note<Input value={part.note??''} maxLength={240} onChange={e=>patch({note:e.target.value})}/></label>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" disabled={list.length>=32} onClick={()=>add(false)}>Add part</Button>
+                <Button type="button" disabled={list.length>=32} onClick={()=>add(true)}>Duplicate part</Button>
+                <Button type="button" disabled={list.length===1} onClick={()=>update({...state,list:list.filter(p=>p!==part)})}>Remove part</Button>
+              </div>
+            </details>
+            <details open={level==='advanced'}><summary>Position and rotation</summary>
+              {(['x','y','z','rotation'] as const).map(k=><label key={k}>{k==='rotation'?'Rotation (°)':k.toUpperCase()+' ('+unit+')'}
+                <Input type="number" step="any" value={k==='rotation'?part.rotation:display(part[k],unit)}
+                  onChange={e=>patch({[k]:Number((+e.target.value*(k==='rotation'?1:factors[unit])).toPrecision(12))})}/></label>)}
+              <p className="text-xs">Rotate around the part origin on the Z axis, then translate.</p>
+            </details>
+            <Button type="button" disabled={!undo.length} onClick={()=>{forward([...redo,state]);setState(undo[undo.length-1]);back(undo.slice(0,-1));}}>Undo</Button>
+            <Button type="button" disabled={!redo.length} onClick={()=>{back([...undo,state]);setState(redo[redo.length-1]);forward(redo.slice(0,-1));}}>Redo</Button>
             <label className="block text-sm">What changed? (optional)<Input value={summary} maxLength={200} onChange={event => setSummary(event.target.value)} /></label>
             <Button type="submit" disabled={!dirty || !geometry.bytes}>Save a version</Button>
           </fieldset>

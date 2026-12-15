@@ -1,3 +1,4 @@
+import {useDesignLevel} from './Level';
 import {useEffect,useRef,useState} from 'react';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import {Link,useBlocker} from 'react-router';
@@ -45,6 +46,7 @@ export function ExternalSummary({value,path}:{value:ExternalRevision;path:string
 export function ArtifactEditor({initial}:{initial:DesignDetail}) {
   const [saved,setSaved]=useState(initial);
   const doc=saved.document;
+  const {level}=useDesignLevel(doc.projectId);
   const path='/designs/'+doc.id;
   const qc=useQueryClient();
   const href=useProjectHref();
@@ -124,7 +126,7 @@ export function ArtifactEditor({initial}:{initial:DesignDetail}) {
           <label className="col-span-full text-sm">Original file · up to 10 MiB
             <input ref={pick} className="block max-w-full py-2" type="file" onChange={e=>setFile(e.target.files?.[0])}/></label>
           <p className="col-span-full text-sm">Upload a new file or save a reference only. For interface evidence use PDF, PNG, JPEG or static SVG. Physical and mechanical designs accept PDF, STL, OBJ, GLB, glTF, STEP, IGES or DXF. CSV and JSON are documentation only. Use a simple filename.</p>
-        </div>:<Wireframes source={source} change={setSource} disabled={locked}/>}
+        </div>:<Wireframes level={level} source={source} change={setSource} disabled={locked}/>}
         <label className="block text-sm">What changed?<Input value={summary} required={!!ext} minLength={ext?3:0} maxLength={200} onChange={e=>setSummary(e.target.value)}/></label>
         <Button type="submit" disabled={!dirty}>{ext?'Add new revision':'Save screens'}</Button>
       </fieldset>

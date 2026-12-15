@@ -4,13 +4,41 @@ import { tessellatePlanar } from './kernel/tessellation.js';
 import { cross3, normalize3, sub3, type Vec2, type Vec3 } from './math.js';
 
 /** Extrude a closed profile from millimetre dimensions and write a binary STL in millimetres. */
-export function makeModelStl({ profile, width, depth, height }: {
-  profile: 'rectangle' | 'circle' | 'triangle'; width: number; depth: number; height: number;
-}): ArrayBuffer {
+type Solid = {
+  profile: 'rectangle' | 'circle' | 'triangle'; width:number; depth:number; height:number;
+  x?:number; y?:number; z?:number; rotation?:number;
+};
+
+// Independent shells. Rotate about the profile origin around Z, then translate.
+// No Boolean merge or assumption of manufacturability.
+export function makeModelStl(source:Solid & {parts?:Solid[]}):ArrayBuffer {
+  const objects=[source,...(source.parts??[])];
+  if(objects.length>32)throw Error('Use at most 32 parts.');
+  const triangles:Triangle[]=[];
+  for(const object of objects){
+    const {x=0,y=0,z=0,rotation=0}=object;
+    if(![x,y,z].every(n=>Number.isFinite(n)&&Math.abs(n)<=10000)||!Number.isFinite(rotation)||Math.abs(rotation)>360)
+      throw Error('Positions must be within ±10,000 mm and rotation within ±360°.');
+    const angle=rotation*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle);
+    const rotate=([u,v,w]:Vec3):Vec3=>[c*u-s*v,s*u+c*v,w];
+    const move=(p:Vec3):Vec3=>{
+      const [u,v,w]=rotate(p);
+      return [u+x/1000,v+y/1000,w+z/1000];
+    };
+    for(const t of primitive(object)){
+      const [a,b,d]=t.points;
+      triangles.push({normal:rotate(t.normal),points:[move(a),move(b),move(d)]});
+    }
+  }
+  return writeStl(triangles);
+}
+
+function primitive({profile,width,depth,height}:Solid):readonly Triangle[] {
+  if(!['rectangle','circle','triangle'].includes(profile))throw Error('Unknown profile.');
   if (![width, depth, height].every(value => Number.isFinite(value) && value >= 0.1 && value <= 2000)) {
     throw new Error('Enter dimensions from 0.1 to 2000 mm.');
   }
-  if (profile === 'circle') return writeStl(cylinder(width / 2000, height / 1000));
+  if (profile === 'circle') return cylinder(width / 2000, height / 1000);
   const w = width / 1000;
   const d = depth / 1000;
   const points: Vec2[] = profile === 'triangle'
@@ -29,7 +57,7 @@ export function makeModelStl({ profile, width, depth, height }: {
   const mesh = tessellatePlanar(result.value.solid);
   if (!mesh.ok) throw new Error(mesh.diagnostics[0].message);
 
-  return writeStl(mesh.value.triangles);
+  return mesh.value.triangles;
 }
 
 type Triangle = { normal: Vec3; points: readonly [Vec3, Vec3, Vec3] };

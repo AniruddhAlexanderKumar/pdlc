@@ -74,7 +74,7 @@ function DesignStudioHome() {
   const tab = view === 'concepts' || view === 'inspect' ? view : 'designs';
   const category=journey.data?.journey.adaptiveProfile?.category??'other';
   const {level}=useDesignLevel(projectId);
-  const solid=['mechanical','physical','hybrid','other'].includes(category);
+  const solid=['mechanical','physical','electronics','hybrid','other'].includes(category);
   const screens=['software','digital','marketplace','hybrid','other'].includes(category);
   const matches = (item:ProjectDesign) => (!filter || (item.format??item.kind) === filter) && item.label.toLowerCase().includes(search.trim().toLowerCase());
   const createdPath = useRef<string | null>(null);
