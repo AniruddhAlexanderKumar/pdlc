@@ -1,3 +1,4 @@
+import { historicalFile } from './historical-file.mjs';
 // Run with the built-in planner on a disposable localhost stack.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -82,7 +83,17 @@ for (const [category, idea] of cases) {
           method:'POST',headers:{origin,cookie,'content-type':'application/octet-stream'},
           body:'Disposable study fixture. No observed difference between groups. Limited sample.'
         });
-        assert.equal(file.status,201);
+        assert.equal(file.status,403);
+        assert.equal((await file.json()).code,'transfer_disabled');
+        const blocked = await fetch(origin+'/api/journeys/activities/'+step.id,{
+          method:'PATCH',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify({status:'completed'})
+        });
+        assert.equal(blocked.status,400);
+        const pending = (await api(root)).stages.flatMap(s=>s.activities).find(a=>a.id===step.id);
+        assert.notEqual(pending.state,'completed');
+        assert.ok(pending.missingEvidence.length);
+        // A distinct historical state exercises existing evidence without enabling uploads.
+        await historicalFile(project.id,step.id,'observations.txt','Synthetic prior study. No observed difference between groups. Limited sample.');
       } else {
         const text = 'Disposable review of study groups, sampling limits and differences.';
         await api(root+'/records',{activityId:step.id,kind:evidence,label:'Study record',text,

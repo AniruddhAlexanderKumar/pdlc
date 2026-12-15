@@ -50,7 +50,7 @@ export function ConceptBoard({ projectId, designs }: { projectId:string; designs
           {items.length === 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">No concepts yet.</p>}
           {items.map(card => <article key={card.id} className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-950">
             <div className="h-2" style={{backgroundColor:card.color}} />
-            {card.hasImage && <img loading="lazy" alt={card.title + ' reference'} src={`/api${path}/${card.id}/image`} className="aspect-[3/2] w-full object-contain bg-zinc-100 dark:bg-zinc-900" />}
+            {card.hasImage && <p>Saved reference image unavailable pending security review.</p>}
             <div className="space-y-2 p-3">
               <h4 className="break-words font-semibold">{card.title}</h4>
               {card.notes && <p className="whitespace-pre-wrap break-words text-sm">{card.notes}</p>}

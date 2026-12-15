@@ -1,4 +1,4 @@
-import { historicalFile } from './historical-file.mjs';
+import { historicalFile } from '../../server/scripts/historical-file.mjs';
 // Run against a disposable local stack with Chromium installed.
 // CHROMIUM_PATH=/usr/bin/chromium node apps/web/scripts/journey-ui-smoke.mjs
 import assert from 'node:assert/strict';

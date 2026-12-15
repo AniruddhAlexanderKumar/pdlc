@@ -1,4 +1,4 @@
-import { historicalFile } from './historical-file.mjs';
+import { historicalFile } from '../../server/scripts/historical-file.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
@@ -282,8 +282,16 @@ try {
   assert.equal((await read(outsider, `/projects/personal/${old.id}`)).productId, null);
 
   const personalWorkspaceId = (await read(outsider, '/auth/me')).workspace.id;
+  const personalExport = await read(outsider, '/auth/export');
+  assert.equal(personalExport.personalWorkspace.id, personalWorkspaceId);
+  assert(personalExport.projects.some(p => p.id === old.id));
+  assert(!personalExport.projects.some(p => p.id === first.id));
+  assert(!JSON.stringify(personalExport).includes('fixture.txt'));
   const teamSetup = await call(outsider, '/workspace/workspaces', { method: 'POST', data: { name: 'Team fixture', mode: 'team' } });
   assert.equal(teamSetup.status(), 201);
+  const teamExport = await read(outsider, '/auth/export');
+  assert.equal(teamExport.personalWorkspace, null);
+  assert.deepEqual(teamExport.projects, []);
   assert.equal((await call(outsider, '/projects/personal')).status(), 403);
   assert.equal((await call(outsider, `/journeys/projects/${old.id}`)).status(), 404);
   await open(outsider, '/workspace-entry');

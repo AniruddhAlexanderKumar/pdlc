@@ -1,4 +1,4 @@
-import { historicalFile } from './historical-file.mjs';
+import { historicalFile } from '../../server/scripts/historical-file.mjs';
 // Run against a disposable local service and its PostgreSQL database.
 // Set AMY_BASELINE=true to record behavior of the original release.
 // Set AMY_REAL_ORBIT=true only with a real configured provider.
