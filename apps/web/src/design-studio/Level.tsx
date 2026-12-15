@@ -76,7 +76,7 @@ export function DesignLevelBar({ project }: { project: string }) {
             <button type="button" className="min-h-10 rounded-md px-2 font-medium text-blue-700 underline underline-offset-2 hover:text-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 dark:text-blue-300" onClick={() => save.mutate('beginner')}>
               Skip for now
             </button>
-            <span className="text-xs text-zinc-500">Beginner is the default. Your level only changes which controls and guidance are shown.</span>
+            <span className="text-xs text-zinc-600 dark:text-zinc-400">Beginner is the default. Your level only changes which controls and guidance are shown.</span>
           </div>
         </fieldset>
       ) : (

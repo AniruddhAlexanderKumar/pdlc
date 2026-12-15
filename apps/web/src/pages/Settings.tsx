@@ -32,7 +32,7 @@ function CopyLink({ url, note, onClose }: { url: string; note: string; onClose: 
           Copy
         </Button>
       </div>
-      <p className="mt-3 text-xs text-zinc-500">This link is shown only once and works a single time.</p>
+      <p className="mt-3 text-xs text-zinc-600 dark:text-zinc-400">This link is shown only once and works a single time.</p>
     </Modal>
   );
 }
@@ -104,19 +104,19 @@ function WorkspaceAccess() {
     onError: (e: Error) => toast.error(e.message),
   });
   return <Card><div className="space-y-4 p-4">
-    <div><h2 className="font-semibold">Your workspaces</h2><p className="mt-1 text-sm text-zinc-500">Personal and team workspaces are separate. Their projects and products are not shared.</p></div>
+    <div><h2 className="font-semibold">Your workspaces</h2><p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">Personal and team workspaces are separate. Their projects and products are not shared.</p></div>
     <label className="block max-w-md text-sm font-medium">Current workspace
       <Select aria-label="Current workspace" className="mt-1" value={me.workspace.id} disabled={change.isPending || create.isPending} onChange={(e) => change.mutate(e.target.value)}>
         {me.workspaces.map((w) => <option value={w.id} key={w.id}>{w.name} · {w.mode === 'solo' ? 'Personal' : 'Team'} · {w.role}</option>)}
       </Select>
     </label>
-    <p className="text-xs text-zinc-500">{me.workspace.mode === 'solo' ? 'Personal: only you can be a member. System administrators retain their existing access.' : 'Team: owners and admins can invite members and manage roles.'}</p>
+    <p className="text-xs text-zinc-600 dark:text-zinc-400">{me.workspace.mode === 'solo' ? 'Personal: only you can be a member. System administrators retain their existing access.' : 'Team: owners and admins can invite members and manage roles.'}</p>
     <details className="rounded-md border border-zinc-200 p-3 dark:border-zinc-700">
       <summary className="cursor-pointer text-sm font-semibold">Create a separate workspace</summary>
       <form className="mt-3 space-y-3" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(); }}>
         <Field label="Workspace name" htmlFor="new-workspace-name"><Input id="new-workspace-name" maxLength={80} required value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <label className="block text-sm font-medium">Workspace type<Select aria-label="New workspace type" className="mt-1" value={mode} onChange={(e) => setMode(e.target.value as 'solo' | 'team')}><option value="solo">Personal — only me</option><option value="team">Team — invite members</option></Select></label>
-        <p className="text-xs text-zinc-500">The type cannot be changed later. The new workspace starts empty and uses {me.workspace.currency}.</p>
+        <p className="text-xs text-zinc-600 dark:text-zinc-400">The type cannot be changed later. The new workspace starts empty and uses {me.workspace.currency}.</p>
         <Button type="submit" loading={create.isPending} disabled={!name.trim() || change.isPending}>Create and switch</Button>
       </form>
     </details>
@@ -351,9 +351,9 @@ function PrivacyAndCookies() {
         <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-3.5 dark:border-zinc-800 dark:bg-zinc-800/40">
           <div className="flex items-center justify-between text-xs font-medium">
             <span className="flex items-center gap-1.5 text-zinc-900 dark:text-zinc-100">
-              <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> Essential Cookies
+              <ShieldCheck className="h-4 w-4 text-emerald-800 dark:text-emerald-400" /> Essential Cookies
             </span>
-            <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+            <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-400">
               Active
             </span>
           </div>
@@ -372,7 +372,7 @@ function PrivacyAndCookies() {
                 'rounded-full px-2 py-0.5 text-[10px] font-semibold',
                 analyticsActive
                   ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
-                  : 'bg-zinc-200 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-400'
+                  : 'bg-zinc-200 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-200'
               )}
             >
               {analyticsActive ? 'Enabled' : 'Disabled'}
@@ -454,18 +454,18 @@ export function SettingsPage() {
               <div className="flex flex-wrap items-center justify-between gap-3 p-4">
                 <div>
                   <h2 className="font-semibold">Dashboard personalization</h2>
-                  <p className="mt-1 text-sm text-zinc-500">Choose a template and arrange your dashboard widgets.</p>
+                  <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">Choose a template and arrange your dashboard widgets.</p>
                 </div>
                 <Link to="/settings?section=dashboard" className="inline-flex min-h-10 items-center rounded-md border border-zinc-200 bg-white px-4 text-sm font-semibold text-blue-700 hover:bg-blue-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-blue-400 dark:hover:bg-zinc-800">
                   Customize dashboard
                 </Link>
               </div>
             </Card>
-            {me.demo ? <Card><div className="p-4"><h2 className="font-semibold">Temporary demo workspace</h2><p className="mt-1 text-sm text-zinc-500">Account, workspace and team management are unavailable in the demo. Exit the demo to log in or create your own account.</p></div></Card> : <>
+            {me.demo ? <Card><div className="p-4"><h2 className="font-semibold">Temporary demo workspace</h2><p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">Account, workspace and team management are unavailable in the demo. Exit the demo to log in or create your own account.</p></div></Card> : <>
               <WorkspaceAccess />
               <WorkspaceSettings />
-              <Card><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><h2 className="font-semibold">Workspace setup</h2><p className="mt-1 text-sm text-zinc-500">Describe your work and prioritise existing navigation tools for this workspace.</p></div><Link to="/workspace-setup" className="inline-flex min-h-10 items-center rounded-md border border-zinc-200 px-4 text-sm font-semibold text-blue-700 dark:border-zinc-700 dark:text-blue-400">Open workspace setup</Link></div></Card>
-              {me.workspace.mode === 'team' ? <Team /> : <Card><div className="p-4"><h2 className="font-semibold">Personal workspace</h2><p className="mt-1 text-sm text-zinc-500">Invitations are disabled here. Create a separate team workspace above to collaborate.</p></div></Card>}
+              <Card><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><h2 className="font-semibold">Workspace setup</h2><p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">Describe your work and prioritise existing navigation tools for this workspace.</p></div><Link to="/workspace-setup" className="inline-flex min-h-10 items-center rounded-md border border-zinc-200 px-4 text-sm font-semibold text-blue-700 dark:border-zinc-700 dark:text-blue-400">Open workspace setup</Link></div></Card>
+              {me.workspace.mode === 'team' ? <Team /> : <Card><div className="p-4"><h2 className="font-semibold">Personal workspace</h2><p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">Invitations are disabled here. Create a separate team workspace above to collaborate.</p></div></Card>}
               <Account />
             </>}
             <PrivacyAndCookies />

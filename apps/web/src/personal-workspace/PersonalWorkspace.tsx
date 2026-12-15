@@ -97,8 +97,11 @@ function ProjectCard({ project }: { project: PersonalProject }) {
       </div>}
       {summary?.nextAction && <p className="break-words text-sm"><span className="font-medium">Next step</span> · {summary.nextAction.title}</p>}
       {journey.isError && <p className="text-sm text-zinc-600 dark:text-zinc-400">Progress is temporarily unavailable. <button className="underline" onClick={() => void journey.refetch()}>Retry</button></p>}
-      <p className="text-xs text-zinc-500">{project.resume ? 'Last opened' : 'Created'} {new Date(project.resume?.accessedAt ?? project.createdAt).toLocaleDateString()}</p>
-      <Link to={resumePath(project)} className={cx(secondary, 'mt-auto self-start')} aria-label={`Continue ${project.name}`}>Continue project · {project.resume?.destination === 'design' ? 'Design Studio' : project.resume?.destination === 'orbit' ? 'Orbit' : 'Journey'} <ArrowRight className="size-4" aria-hidden="true" /></Link>
+      <p className="text-xs text-zinc-600 dark:text-zinc-400">{project.resume ? 'Last opened' : 'Created'} {new Date(project.resume?.accessedAt ?? project.createdAt).toLocaleDateString()}</p>
+      <div className="mt-auto flex flex-wrap items-center gap-2">
+        <Link to={resumePath(project)} className={secondary} aria-label={`Continue ${project.name}`}>Continue <ArrowRight className="size-4" aria-hidden="true" /></Link>
+        <span className="text-sm text-zinc-600 dark:text-zinc-400">Opens {project.resume?.destination === 'design' ? 'Design Studio' : project.resume?.destination === 'orbit' ? 'Orbit' : 'Journey'}</span>
+      </div>
     </>}
     {editable && <details>
       <summary className="cursor-pointer text-sm text-zinc-700 dark:text-zinc-300">Project settings</summary>

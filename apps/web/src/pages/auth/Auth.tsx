@@ -169,7 +169,7 @@ function StepIndicator({ currentStep }: { currentStep: 1 | 2 }) {
                       ? 'text-blue-600 dark:text-blue-400 font-semibold'
                       : isDone
                         ? 'text-zinc-700 dark:text-zinc-300'
-                        : 'text-zinc-400 dark:text-zinc-500'
+                        : 'text-zinc-600 dark:text-zinc-400'
                   }`}
                 >
                   {s.label}
@@ -558,7 +558,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
                       className={`flex items-center gap-1 ${
                         passwordStrength.hasMinLength
                           ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-zinc-400 dark:text-zinc-500'
+                          : 'text-zinc-600 dark:text-zinc-400'
                       }`}
                     >
                       <span
@@ -572,7 +572,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
                       className={`flex items-center gap-1 ${
                         passwordStrength.hasBoth
                           ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-zinc-400 dark:text-zinc-500'
+                          : 'text-zinc-600 dark:text-zinc-400'
                       }`}
                     >
                       <span

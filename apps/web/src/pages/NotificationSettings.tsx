@@ -59,7 +59,7 @@ export function NotificationSettings() {
               <li key={o.key} className="flex items-start justify-between gap-4 px-4 py-3.5">
                 <div className="min-w-0">
                   <p className="text-sm font-medium">{o.label}</p>
-                  <p className="mt-0.5 text-xs leading-5 text-zinc-500">{o.hint}</p>
+                  <p className="mt-0.5 text-xs leading-5 text-zinc-600 dark:text-zinc-400">{o.hint}</p>
                 </div>
                 <label className="flex min-h-11 shrink-0 cursor-pointer items-center gap-2">
                   <input
@@ -71,7 +71,7 @@ export function NotificationSettings() {
                     disabled={save.isPending}
                     onChange={(e) => save.mutate({ [o.key]: e.target.checked })}
                   />
-                  <span className="w-7 text-[11px] tabular-nums text-zinc-500">{data[o.key] ? 'On' : 'Off'}</span>
+                  <span className="w-7 text-[11px] tabular-nums text-zinc-600 dark:text-zinc-400">{data[o.key] ? 'On' : 'Off'}</span>
                 </label>
               </li>
             ))}
@@ -79,7 +79,7 @@ export function NotificationSettings() {
         )}
       </Card>
 
-      <p className="mt-4 flex items-start gap-2 rounded-xl border border-zinc-200 bg-white p-3.5 text-xs leading-5 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/60">
+      <p className="mt-4 flex items-start gap-2 rounded-xl border border-zinc-200 bg-white p-3.5 text-xs leading-5 text-zinc-600 dark:text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900/60">
         <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" aria-hidden="true" />
         <span>
           These settings are yours alone and apply everywhere in this workspace. You are never notified about your own

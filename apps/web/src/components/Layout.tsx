@@ -110,7 +110,7 @@ function WorkspaceMenu() {
 
   const initials = me.user.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
   return (
-    <HeaderMenu label="Account and workspace menu" title={me.user.name} trigger={
+    <HeaderMenu label={`${initials} · Account and workspace menu`} title={me.user.name} trigger={
       <span className="grid size-8 shrink-0 place-items-center rounded-full bg-blue-50 text-xs font-semibold text-blue-800 dark:bg-blue-950 dark:text-blue-200" aria-hidden="true">{initials}</span>
     }>
       {close => <>

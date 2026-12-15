@@ -894,7 +894,7 @@ function AssistantWorkspace() {
               className="order-3 max-w-full min-w-0 sm:order-none"
               icon={activeProject
                 ? <FolderKanban className="size-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-                : <Globe className="size-4 shrink-0 text-zinc-500" aria-hidden="true" />}
+                : <Globe className="size-4 shrink-0 text-zinc-600 dark:text-zinc-400" aria-hidden="true" />}
               onClick={() => {
                 setProjectSwitchError('');
                 setShowChooseProject(true);
@@ -903,7 +903,7 @@ function AssistantWorkspace() {
               title={activeProject ? `Switch project from ${activeProject.name}` : 'Choose a project for this chat'}
             >
               <span className="truncate">{activeProject ? `${activeProject.key} · ${activeProject.name}` : 'General chat'}</span>
-              <ChevronDown className="size-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
+              <ChevronDown className="size-3.5 shrink-0 text-zinc-600 dark:text-zinc-400" aria-hidden="true" />
             </Button>}
           </div>
 
@@ -1012,7 +1012,7 @@ function AssistantWorkspace() {
               )}
             </div>
 
-            <div className="flex items-center gap-3 text-[11px] text-zinc-500">
+            <div className="flex items-center gap-3 text-[11px] text-zinc-600 dark:text-zinc-400">
               {capabilities && (
                 <span>
                   {capabilities.tools?.length ?? 0} tools · {capabilities.mcpServers?.filter((s) => s.connected).length ?? 0} MCP
@@ -1037,7 +1037,7 @@ function AssistantWorkspace() {
                 onChange={(e) => setSearch(e.target.value)}
               />
             </label>
-            <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-zinc-500">Recent conversations</p>
+            <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">Recent conversations</p>
             {conversations.isError && (
               <p role="alert" className="mt-2 text-sm text-rose-700">
                 Could not load conversations.
@@ -1070,7 +1070,7 @@ function AssistantWorkspace() {
                     {c.title}
                   </button>
                   <div className="flex items-center justify-between gap-2">
-                    <p className="truncate text-xs text-zinc-500">
+                    <p className="truncate text-xs text-zinc-600 dark:text-zinc-400">
                       {c.project_name
                         ? `${c.project_key ? `${c.project_key} · ` : ''}${c.project_name}`
                         : 'General mode'}
@@ -1114,10 +1114,10 @@ function AssistantWorkspace() {
                   Clear conversation
                 </Button>
               )}
-              <p className="mt-2 text-xs leading-5 text-zinc-500">
+              <p className="mt-2 text-xs leading-5 text-zinc-600 dark:text-zinc-400">
                 Orbit may send your question and selected project details to the configured AI service. Keep passwords and sensitive information out of chat. Conversations are private to your account within this workspace.
               </p>
-              <p className="mt-1 text-xs text-zinc-500">
+              <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
                 {usage.isError
                   ? 'Usage status unavailable'
                   : usage.data
@@ -1130,12 +1130,12 @@ function AssistantWorkspace() {
                 · Quick Journey summaries use saved project data.
               </p>
               {isAdmin && usage.data?.providers?.length ? (
-                <p className="mt-1 text-xs text-zinc-500">
+                <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
                   AI providers in order: {usage.data.providers.join(' → ')}. Requests may fall back if an earlier provider is unavailable.
                 </p>
               ) : null}
               {isAdmin && usage.data?.history.length ? (
-                <details className="mt-2 text-xs text-zinc-500">
+                <details className="mt-2 text-xs text-zinc-600 dark:text-zinc-400">
                   <summary className="cursor-pointer">Recent AI usage</summary>
                   <ul className="mt-1 space-y-1">
                     {usage.data.history.map((u, i) => (
@@ -1318,7 +1318,7 @@ function AssistantWorkspace() {
               <div key={m.id} className="flex flex-col gap-2">
                 {linkedRun && <OperatorRunTrace run={linkedRun} isAdmin={isAdmin} />}
                 <article className={`min-w-0 max-w-[90%] sm:max-w-[82%] ${m.role === 'user' ? 'self-end' : 'self-start'}`}>
-                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
                     {m.role === 'user' ? 'You' : ASSISTANT_PRODUCT_NAME}
                   </p>
                   <div
@@ -1594,7 +1594,7 @@ function AssistantWorkspace() {
               Send
             </Button>
           </div>
-          <p className="mt-2 text-xs leading-5 text-zinc-500">
+          <p className="mt-2 text-xs leading-5 text-zinc-600 dark:text-zinc-400">
             <span className="hidden sm:inline">Enter sends. Shift + Enter adds a line. </span>Check replies before using them. Avoid sharing passwords or sensitive information.
           </p>
         </form>

@@ -105,7 +105,7 @@ export function Field({ label, hint, error, children, htmlFor }: { label: string
         {label}
       </label>
       {children}
-      {error ? <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p> : hint ? <p className="text-xs text-zinc-500">{hint}</p> : null}
+      {error ? <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p> : hint ? <p className="text-xs text-zinc-600 dark:text-zinc-400">{hint}</p> : null}
     </div>
   );
 }
@@ -188,7 +188,7 @@ export function CardHeader({ title, subtitle, action, icon }: { title: ReactNode
         {icon && <div className="mt-0.5 text-zinc-400">{icon}</div>}
         <div className="min-w-0">
           <h3 className="text-sm font-semibold">{title}</h3>
-          {subtitle && <p className="mt-0.5 text-xs text-zinc-500">{subtitle}</p>}
+          {subtitle && <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">{subtitle}</p>}
         </div>
       </div>
       {action}
@@ -201,7 +201,7 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
     <div className="flex flex-col gap-4 border-b border-slate-200 bg-white px-5 py-5 sm:flex-row sm:items-center sm:justify-between md:px-8 md:py-6 dark:border-zinc-800 dark:bg-zinc-900/40">
       <div className="min-w-0">
         <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-zinc-100">{title}</h1>
-        {subtitle && <p className="mt-0.5 text-sm text-zinc-500">{subtitle}</p>}
+        {subtitle && <p className="mt-0.5 text-sm text-zinc-600 dark:text-zinc-400">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -213,7 +213,7 @@ export function EmptyState({ icon, title, body, action }: { icon: ReactNode; tit
     <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white/70 px-6 py-12 dark:bg-zinc-900/30 text-center dark:border-zinc-700">
       <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">{icon}</div>
       <h3 className="font-semibold">{title}</h3>
-      <p className="mt-1 max-w-sm text-sm text-zinc-500">{body}</p>
+      <p className="mt-1 max-w-sm text-sm text-zinc-600 dark:text-zinc-400">{body}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
@@ -221,7 +221,7 @@ export function EmptyState({ icon, title, body, action }: { icon: ReactNode; tit
 
 export function Spinner({ label = 'Loading' }: { label?: string }) {
   return (
-    <div className="flex h-full min-h-[200px] items-center justify-center gap-2 text-sm text-zinc-500" role="status">
+    <div className="flex h-full min-h-[200px] items-center justify-center gap-2 text-sm text-zinc-600 dark:text-zinc-400" role="status">
       <Loader2 className="h-5 w-5 animate-spin" />
       {label}…
     </div>
@@ -351,7 +351,7 @@ export function Modal({
             <h2 id={id} className="font-semibold">
               {title}
             </h2>
-            {subtitle && <p className="mt-0.5 text-sm text-zinc-500">{subtitle}</p>}
+            {subtitle && <p className="mt-0.5 text-sm text-zinc-600 dark:text-zinc-400">{subtitle}</p>}
           </div>
           <IconButton label="Close" data-close onClick={onClose}>
             <X className="h-4 w-4" />
