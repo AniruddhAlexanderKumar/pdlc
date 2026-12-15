@@ -7,7 +7,7 @@ Applies to the root Dockerfile, apps/server and apps/web only. No production con
 | NODE_ENV, APP_URL | production and the single canonical HTTPS origin. Exact browser write origin including port. Redirect aliases at the edge. No origin means a nonbrowser client must also lack Fetch Metadata. |
 | PRE_LAUNCH_MODE, PUBLIC_RELEASE_AUTHORIZED | Keep true and false respectively. Production opens only with explicit false, true and HTTPS. Countdown expiry has no authority. Use an isolated staging environment with separate secrets. |
 | DATABASE_URL, DATABASE_POOL_MAX | Private PostgreSQL, verified TLS when remote. Use separate migration credentials, restrict runtime privileges. Default pool 10 per instance. Reserve administrative capacity. |
-| MIGRATIONS_ON_STARTUP | Use false after a single controlled migration through 052. Startup checks exact history. Legacy default true. |
+| MIGRATIONS_ON_STARTUP | Use false after a single controlled migration through 053. Startup checks exact history. Legacy default true. |
 | TRUST_PROXY | Default zero in app, Compose defaults to one hop. Set to observed trusted topology, overwrite inbound forwarding headers at the edge and deny direct backend access. |
 | ACCESS_POLICY, ALLOW_SIGNUP | Confirm effective policy via auth/config on private staging. Prefer invite-only for pilot. ALLOW_SIGNUP=false preserves invite-only semantics with default policy. Bootstrap first owner under private access. |
 | REQUIRE_EMAIL_VERIFICATION | Explicitly enable for verified enrollment after mail acceptance tests. Default false. Compose forwards the setting. Pending accounts retain their obligation across restarts and policy changes. |

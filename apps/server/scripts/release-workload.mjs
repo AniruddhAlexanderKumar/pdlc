@@ -1,4 +1,4 @@
-// Run on a disposable, provider-free local instance only. Creates 85 accounts.
+// Run on a disposable, provider-free local instance only. Creates 85 accounts by default or 120 with --sustained.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import pg from 'pg';
@@ -14,7 +14,11 @@ async function size(){
   return (await db.query('SELECT pg_database_size(current_database())::text bytes, (SELECT coalesce(sum(octet_length(original_file)),0) FROM design_revisions) originals')).rows[0];
 }
 let failed=0;
-for(const users of [10,25,50]){
+// Pace repeated ten-client cohorts so slower runs do not overlap.
+const sustained=process.argv.includes('--sustained');
+const cohorts=sustained?Array(12).fill(10):[10,25,50];
+for(const [index,users] of cohorts.entries()){
+  if(sustained && index) await new Promise(resolve=>setTimeout(resolve,8000));
   const samples={}, before=await size();
   let peak=0, errors=0;
   const timer=setInterval(async()=>{
@@ -68,7 +72,7 @@ for(const users of [10,25,50]){
     values.sort((a,b)=>a-b);
     return [0.5,0.95].map(p=>Math.round(values[Math.ceil(values.length*p)-1]));
   }
-  console.log(JSON.stringify({users,errors,count:all.length,seconds:+seconds.toFixed(2),rps:+(all.length/seconds).toFixed(1),
+  console.log(JSON.stringify({cohort:index+1,users,errors,count:all.length,seconds:+seconds.toFixed(2),rps:+(all.length/seconds).toFixed(1),
     peak,before,after:await size(),overall:stats(all),ms:Object.fromEntries(Object.entries(samples).map(([k,v])=>[k,stats(v)]))}));
   failed+=errors;
   if(errors)break;

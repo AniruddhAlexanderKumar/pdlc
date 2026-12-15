@@ -8,11 +8,15 @@ const client=new pg.Client({connectionString:url.href});
 await client.connect();
 try {
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-  for(const table of ['kysely_migration','users','memberships','projects','journey_activities','journey_records',
-    'design_documents','design_revisions','design_review_events']){
+  // Include all public data, including file versions, trace links and preferences.
+  // Keep the check usable against pre-053 databases during upgrade rehearsals.
+  const {rows: tables}=await client.query(`SELECT tablename FROM pg_tables
+    WHERE schemaname='public' ORDER BY tablename COLLATE "C"`);
+  for(const {tablename: table} of tables){
+    const qualified='public.'+pg.escapeIdentifier(table);
     const {rows:[result]}=await client.query(`SELECT count(*) n,
       encode(sha256(convert_to(string_agg(h,'' ORDER BY h),'UTF8')),'hex') digest
-      FROM (SELECT encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') h FROM ${table} t) s`);
+      FROM (SELECT encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') h FROM ${qualified} t) s`);
     console.log(table,result.n,result.digest);
   }
   const {rows:[files]}=await client.query(`SELECT count(*) n,sum(octet_length(original_file)) bytes,

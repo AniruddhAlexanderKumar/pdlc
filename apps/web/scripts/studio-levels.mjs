@@ -81,13 +81,17 @@ try{
       }
     }
     await page.reload();await level.waitFor();assert.equal(await level.inputValue(),'advanced');
-    console.log('PASS levels and visibility at both widths',category);
+    console.log('PASS levels and visibility at all four widths',category);
   }
   await page.setViewportSize({width:1280,height:900});
   await open('/projects/'+projects.mechanical+'/design');
   await page.getByLabel('Design name').fill('Stand');
   await button('Create 3D model').click();
   await page.getByLabel('Width (mm)').fill('25.4');
+  for(const [unit,width] of [['cm','2.54'],['m','0.0254'],['mm','25.4']]){
+    await page.getByLabel('Display units').selectOption(unit);
+    assert.equal(await page.getByLabel(`Width (${unit})`).inputValue(),width);
+  }
   await page.getByLabel('Display units').selectOption('in');
   assert.equal(await page.getByLabel('Width (in)').inputValue(),'1');
   await page.getByLabel('Part name').fill('Foot');

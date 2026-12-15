@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, phase6/market-deployment-readiness, phase7/advanced-design-studio, phase8/ui-ux-refinement, phase8b/complete-product-experience]
+    branches: [main, phase6/market-deployment-readiness, phase7/advanced-design-studio, phase8/ui-ux-refinement, phase8b/complete-product-experience, phase9/core-release-candidate]
   pull_request:
 permissions:
   contents: read
@@ -126,6 +126,9 @@ jobs:
           node apps/web/scripts/pre-launch-smoke.mjs
           SMOKE_URL=http://localhost:4000 node apps/server/scripts/design-artifacts-smoke.mjs
           SMOKE_URL=http://localhost:4000 node --import tsx apps/server/scripts/studio-formats.mjs
+          node apps/server/scripts/release-digest.mjs > "$RUNNER_TEMP/fixture.digest"
+          grep -Eq '^studio_preferences [1-9]' "$RUNNER_TEMP/fixture.digest"
+          grep -Eq '^workspaces [1-9]' "$RUNNER_TEMP/fixture.digest"
           kill "$prelaunch"; wait "$prelaunch" || true
           unset prelaunch
           node apps/server/scripts/design-studio-smoke.mjs
@@ -134,6 +137,7 @@ jobs:
           node apps/web/scripts/studio-review-smoke.mjs
           node apps/web/scripts/studio-home-browser-smoke.mjs
           node apps/server/scripts/journey-adaptation-smoke.mjs
+          WORKSPACE_SMOKE_URL=http://localhost:4000 WORKSPACE_SMOKE_DB="$DATABASE_URL" node apps/server/scripts/workspace-modes-smoke.mjs
           node --import tsx apps/server/scripts/assistant-workspace-smoke.mjs
           node apps/web/scripts/journey-ui-smoke.mjs
           node apps/web/scripts/amy-product-smoke.mjs

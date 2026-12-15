@@ -1,5 +1,6 @@
 // No outbound delivery. Bind a minimal test mail sink to loopback only.
 import assert from 'node:assert/strict';
+import pg from 'pg';
 import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
@@ -9,6 +10,16 @@ const db=new URL(process.env.DATABASE_URL);
 assert.equal(db.hostname,'127.0.0.1');
 assert.match(db.pathname,/test/);
 let delivery=false, message='';
+// Age only the synthetic account's records, never the test server's clock.
+async function expire(table) {
+  const client=new pg.Client({connectionString:db.href});
+  await client.connect();
+  try {
+    const aged=await client.query(`UPDATE ${pg.escapeIdentifier(table)} SET expires_at=now()-interval '1 minute'
+      WHERE user_id=(SELECT id FROM users WHERE email=$1)`,[credentials.email]);
+    assert(aged.rowCount>0);
+  } finally {await client.end();}
+}
 const sink=createServer(socket=>{
   socket.setEncoding('utf8');
   socket.on('error',()=>{});
@@ -57,6 +68,10 @@ try{
       assert.equal((await post('login',credentials)).status,403);
       delivery=true;
       assert.equal((await post('login',credentials)).status,403);
+      const expired=token();
+      await expire('email_verifications');
+      assert.equal((await post('verify-email',{token:expired})).status,410);
+      assert.equal((await post('login',credentials)).status,403);
       const verify={token:token()};
       const verified=await Promise.all([post('verify-email',verify),post('verify-email',verify)]);
       assert.deepEqual(verified.map(r=>r.status).sort(),[200,410]);
@@ -64,12 +79,21 @@ try{
       assert.equal(login.status,200);
       const cookie=login.headers.get('set-cookie').split(';')[0];
       assert.equal((await post('forgot-password',{email:credentials.email})).status,202);
+      const stale=token();
+      await expire('password_resets');
+      assert.equal((await post('reset',{token:stale,newPassword:'Unused9-'+randomUUID()})).status,410);
+      assert.equal((await post('forgot-password',{email:credentials.email})).status,202);
       const reset={token:token(),newPassword:'New9-'+randomUUID()};
       const replies=await Promise.all([post('reset',reset),post('reset',reset)]);
       assert.deepEqual(replies.map(r=>r.status).sort(),[200,410]);
       assert.equal((await fetch(origin+'/api/auth/me',{headers:{cookie}})).status,401);
       assert.equal((await post('login',{...credentials,password:reset.newPassword})).status,200);
-      console.log('PASS absent transport, rejected mail, pending login, resend, single-use verification and reset, session revocation');
+      const active=await post('login',{...credentials,password:reset.newPassword});
+      assert.equal(active.status,200);
+      const latest=active.headers.get('set-cookie').split(';')[0];
+      await expire('sessions');
+      assert.equal((await fetch(origin+'/api/auth/me',{headers:{cookie:latest}})).status,401);
+      console.log('PASS token and session expiry, absent transport, rejected mail, pending login, resend, single-use verification and reset, session revocation');
     }finally{if(child.exitCode===null){child.kill();await once(child,'exit');}}
   }
 }finally{sink.close();}
