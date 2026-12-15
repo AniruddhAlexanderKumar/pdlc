@@ -101,7 +101,7 @@ try{
   await page.reload();await level.waitFor();
   assert.equal(await level.inputValue(),'intermediate');
   assert.deepEqual(await api(model),before);
-  await page.getByLabel('Selected part').selectOption(before.source.parts[0].id);
+  await page.getByRole('combobox',{name:'Selected part',exact:true}).selectOption(before.source.parts[0].id);
   await button('Remove part').click();await button('Undo').click();
   assert.equal(await page.getByLabel('Part name').inputValue(),'Plate');
   const chat=await api('/assistant/conversations',{projectId:projects.mechanical});

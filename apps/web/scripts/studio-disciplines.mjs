@@ -42,7 +42,7 @@ try {
     await page.getByLabel('Design name').fill('Design record');
     await page.getByRole('button',{name:'Create diagram',exact:true}).click();
     const guide=page.locator('details').filter({has:page.locator('summary',{hasText:'Document '+type+' work'})});
-    await guide.locator('summary').click();
+    await guide.locator(':scope > summary').click();
     await guide.getByLabel(label,{exact:true}).fill(name);
     await guide.getByLabel(second,{exact:true}).fill(detail);
     await guide.getByRole('button',{name:'Add record and box'}).click();
