@@ -17,10 +17,11 @@
 
 - The public site was unavailable from this environment (`ERR_NAME_NOT_RESOLVED`); before/after production screenshots and production-console inspection could not be performed.
 - Authentication, Journey approvals/progression, file review/download, Orbit permission boundaries, and workspace isolation were not rerun as an end-to-end Phase 1–7 suite in this Phase 8 session. Preference isolation is covered in the Design Studio browser test. Existing automated CI includes broader Phase 1–7 regression coverage.
-- CI has not yet run against the Phase 8 technical commit. Push the branch and record the workflow result before treating CI as passing.
+- GitHub Actions was triggered for technical commit `f1790c3caac04e4cac5bbbb7b89e290d3368b1f9`, but run [49536705515](https://github.com/AniruddhAlexanderKumar/pdlc/actions/runs/49536705515) completed as `action_required` with zero jobs. CI therefore has not executed; repository-side approval/action is required. Do not treat CI as passing.
 - No complete responsive audit of every route, assistive-technology test, contrast evaluation, real-device test, or user study was performed. The four viewport matrix applies to the Studio landing/selection and existing Studio behavior in its script, not every UI.
 - No browser screenshots are committed. The network restriction prevented screenshots of the public website.
 - No production configuration, data, launch gate or live environment was accessed or changed.
+- The repository secret-scanning API returned 403 (not authorized for this integration). A local pattern scan of all changed files and `git diff --check` completed without findings; this is not equivalent to GitHub secret scanning.
 
 ## Release status
 

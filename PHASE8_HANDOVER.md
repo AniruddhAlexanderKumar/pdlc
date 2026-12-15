@@ -27,9 +27,10 @@ No new dependency was added. Existing preference persistence, level-aware editor
 - `npm run build` — passed. Existing Vite large-chunk and Tailwind sourcemap warnings remain.
 - `apps/web/scripts/studio-levels.mjs` — passed against a disposable PostgreSQL 17 database for all 10 categories, 3 levels and 4 viewports; persisted level, dimensions, wireframe behavior and preference isolation checks passed.
 - API health returned `ok` for the isolated local server. Public website navigation failed DNS resolution.
-- GitHub Actions result: pending until the technical commit is pushed and the run completes. Do not describe CI as passed before then.
+- Technical commit `f1790c3caac04e4cac5bbbb7b89e290d3368b1f9` is pushed. GitHub Actions run [49536705515](https://github.com/AniruddhAlexanderKumar/pdlc/actions/runs/49536705515) exists for that exact SHA but concluded `action_required` with zero jobs; repository approval is needed before CI can execute. No Actions test result is claimed.
+- GitHub secret-scanning API returned 403 for this integration. A local pattern scan and whitespace check found no matches; GitHub secret scanning remains unverified.
 
-Exact CI-tested SHA and workflow URL should be recorded here after that run. Documentation-only changes can be committed separately.
+The branch tip may receive a separate documentation-only update after this report. The SHA above is the exact technical commit associated with the current CI run.
 
 ## Outstanding scope and release gates
 
