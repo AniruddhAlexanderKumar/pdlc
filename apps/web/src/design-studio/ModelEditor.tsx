@@ -136,10 +136,16 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
       <h1 className="text-2xl font-semibold">{document.title}</h1>
       <p role="status" className="text-sm text-zinc-500">Version {document.headRevision} · {busy ? 'Saving…' : dirty ? 'Unsaved changes' : document.canEdit ? 'Saved' : 'Read only'}</p>
     </header>
-    <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
-      <Card className="min-w-0 overflow-hidden p-3">
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
+      <Card className="min-w-0 overflow-hidden p-3 lg:sticky lg:top-4 lg:max-h-[85dvh] lg:self-start lg:overflow-y-auto">
         {list.length>1&&<label><input type="checkbox" checked={solo} onChange={e=>focus(e.target.checked)}/> Show selected part only in preview</label>}
         <h2 className="mb-2 font-semibold">3D preview</h2>
+        <p className="mb-3 break-words rounded-lg bg-blue-50 p-3 text-sm text-blue-950 dark:bg-blue-950 dark:text-blue-100">
+          <strong>{part.name}</strong> · {profile==='circle' ? 'Diameter × height' : 'Width × depth × height'}
+          <span className="block text-base font-semibold tabular-nums">
+            {display(part.width,unit)} × {profile!=='circle' && <>{display(part.depth,unit)} × </>}{display(part.height,unit)} {unit}
+          </span>
+        </p>
         {geometry.bytes&&<PartDrawing part={part} unit={unit} revision={document.headRevision} dirty={dirty} title={document.title} source={draft}/>}
         {list.length>1&&<p className="text-sm">Separate solids. Overlaps are not merged. Drawings show the selected part in local coordinates.</p>}
         {geometry.bytes ? <StlViewer bytes={geometry.bytes} autoRotate={false} /> : <p className="p-3 text-sm">Enter the model dimensions to see a preview.</p>}
@@ -152,6 +158,7 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
         }}>
           <fieldset disabled={locked} className="space-y-3">
             {level==='beginner'&&<p className="text-sm">Choose a shape and enter its real size. The preview changes as you edit. Use Parts to add another shape.</p>}
+            <p className="text-xs leading-5">Changing units keeps the same physical size. Dimensions apply to the selected part.</p>
             <label className="block">Display units<Select value={unit} onChange={e=>update({...state,unit:e.target.value as Unit})}>
               {Object.keys(factors).map(u=><option key={u}>{u}</option>)}</Select></label>
             <label className="block">Selected part<Select value={part.id} onChange={e=>select(e.target.value)}>
@@ -183,8 +190,8 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
               {list.filter(p=>p!==part).map(p=><p key={p.id} className="text-xs">Origin distance to {p.name} · {display(Math.hypot(p.x-part.x,p.y-part.y,p.z-part.z),unit)} {unit}</p>)}
               <p className="text-xs">Rotate around the part origin on the Z axis, then translate.</p>
             </details>
-            <Button type="button" disabled={!undo.length} onClick={()=>{forward([...redo,state]);setState(undo[undo.length-1]);back(undo.slice(0,-1));}}>Undo</Button>
-            <Button type="button" disabled={!redo.length} onClick={()=>{back([...undo,state]);setState(redo[redo.length-1]);forward(redo.slice(0,-1));}}>Redo</Button>
+            <div className="flex flex-wrap gap-2"><Button variant="secondary" type="button" disabled={!undo.length} onClick={()=>{forward([...redo,state]);setState(undo[undo.length-1]);back(undo.slice(0,-1));}}>Undo</Button>
+            <Button type="button" disabled={!redo.length} onClick={()=>{back([...undo,state]);setState(redo[redo.length-1]);forward(redo.slice(0,-1));}}>Redo</Button></div>
             <label className="block text-sm">What changed? (optional)<Input value={summary} maxLength={200} onChange={event => setSummary(event.target.value)} /></label>
             <Button type="submit" disabled={!dirty || !geometry.bytes}>Save a version</Button>
           </fieldset>
@@ -215,6 +222,7 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
     </Card>}
     <Card className="space-y-3 p-4">
       <h2 className="font-semibold">Version history</h2>
+      {history.isLoading && <p role="status">Loading versions…</p>}
       {history.error && <p role="alert">{history.error.message}</p>}
       {history.data?.map(version => <div key={version.revision} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-zinc-200 pt-2 text-sm dark:border-zinc-800">
         <span>Version {version.revision}{version.summary ? ` · ${version.summary}` : ''}</span>

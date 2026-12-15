@@ -88,7 +88,10 @@ export function DashboardPage() {
           <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
           <p className="break-words text-sm text-zinc-600 dark:text-zinc-400">{me.workspace.name} · {preset ? PRESETS[preset].label : 'Custom layout'}</p>
         </div>
-        <div className="flex flex-wrap gap-2"><Link to="/settings?section=dashboard" className="inline-flex min-h-10 items-center gap-2 rounded-md border border-zinc-200 bg-white px-4 text-sm font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900"><Settings2 className="h-4 w-4" /> Choose layout</Link><Button variant="ghost" loading={save.isPending} onClick={async () => { if (await confirm({ title: 'Reset your dashboard?', body: 'Your personal layout will return to the default for your role. Shared data will not change.', confirmLabel: 'Reset layout' })) save.mutate({ preset: me.workspace.role === 'member' ? 'personal' : 'executive' }); }}>Reset layout</Button></div>
+        <details className="text-sm">
+          <summary>Dashboard layout</summary>
+          <div className="flex flex-wrap gap-2"><Link to="/settings?section=dashboard" className="inline-flex min-h-10 items-center gap-2 rounded-md border border-zinc-200 bg-white px-4 text-sm font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900"><Settings2 className="h-4 w-4" /> Choose layout</Link><Button variant="ghost" loading={save.isPending} onClick={async () => { if (await confirm({ title: 'Reset your dashboard?', body: 'Your personal layout will return to the default for your role. Shared data will not change.', confirmLabel: 'Reset layout' })) save.mutate({ preset: me.workspace.role === 'member' ? 'personal' : 'executive' }); }}>Reset layout</Button></div>
+        </details>
       </div>
 
       {!me.demo && !me.onboarding && (

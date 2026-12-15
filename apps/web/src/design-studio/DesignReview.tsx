@@ -157,12 +157,12 @@ function RevisionComparison({current,previous,revision,compare}: {current:Source
          ['Removed','',previous.nodes.filter(p=>!current.nodes.some(n=>p.id===n.id)).map(p=>p.label).join(', ')],
          ...current.nodes.flatMap(n=>{const old=previous.nodes.find(p=>p.id===n.id);return old&&old.label!==n.label?[['Label',n.label,old.label]]:[];})]
       : [];
-  return <table className="w-full text-left text-sm">
+  return <div tabIndex={0} role="region" aria-label="Version comparison" className="overflow-auto"><table className="w-full text-left text-sm [overflow-wrap:anywhere]">
     <thead><tr><th scope="col">Property</th><th scope="col">Version {revision}</th><th scope="col">Version {compare}</th></tr></thead>
     <tbody>{rows.map(([label,value,old]) => <tr key={label} className="border-t border-zinc-200 dark:border-zinc-700">
       <th className="py-1 font-medium" scope="row">{label}</th><td>{value}</td><td>{old}</td>
     </tr>)}</tbody>
-  </table>;
+  </table></div>;
 }
 
 function DiagramSnapshot({source}: {source:DiagramSource}) {

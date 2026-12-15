@@ -62,3 +62,22 @@ body {
 .graph-workspace { --graph-node-bg: #fff; --graph-text: #18181b; }
 .dark .graph-workspace { --graph-node-bg: #18181b; --graph-text: #fafafa; }
 .graph-workspace:fullscreen { overflow: auto; }
+
+/* Keep native controls usable in dense editors and on touch screens. */
+@layer base {
+  summary {
+    cursor: pointer;
+    padding-block: .5rem;
+    font-weight: 500;
+  }
+  :where(h1, h2, h3, [role="alert"]) { overflow-wrap: anywhere; }
+  :where(input, select, textarea, fieldset) { min-width: 0; }
+  input[type="number"] { font-variant-numeric: tabular-nums; }
+  @media (pointer: coarse) {
+    :where(summary, button, select) { min-height: 44px; }
+  }
+}
+.dark :focus-visible { outline-color: #93c5fd; }
+@media (max-width: 640px) {
+  :is(input, textarea, select):focus { font-size: 16px; }
+}

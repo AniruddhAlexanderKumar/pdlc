@@ -33,12 +33,13 @@ export function DiagramGuide({projectId,source,change,locked}:{projectId:string;
   const docs=source.entries??[];
   return <>
     {level==='beginner'&&<p className="text-sm">Add a box for each step. Connect them to show what happens next. Open the record below to explain a decision.</p>}
+    {type==='electronics' && <p className="text-sm">Document signals and components here. Electrical simulation requires a separate tool.</p>}
     {!source.nodes.length&&<Button disabled={locked} onClick={start}>Start {name}</Button>}
     {level!=='beginner'&&<p>{source.nodes.length} boxes · {source.edges.length} connections · {docs.length} records</p>}
     {level==='advanced'&&<p>{docs.filter(d=>!source.nodes.some(n=>n.id===d.id)).length} records without linked boxes</p>}
     <details className="rounded-lg border p-3 text-sm">
     <summary>Document {type} work · {docs.length} records</summary>
-    <p className="py-2">Planning notes only. Record actual results and professional reviews in Journey.</p>
+    <p className="py-2">Record {labels.slice(0,3).join(' · ')}. Planning notes only. Record actual results and professional reviews in Journey.</p>
     <fieldset disabled={locked} className="space-y-2">
       <label>Record type<Select value={type} onChange={e=>{setChoice(e.target.value as Guide);setValues([]);}}>
         {Object.keys(guides).map(k=><option key={k}>{k}</option>)}</Select></label>

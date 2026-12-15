@@ -86,7 +86,7 @@ export function Wireframes({source,change,disabled=false,level='beginner'}:{leve
       <label>Screen<Select aria-label="Screen" value={screen.id} onChange={e=>{selectScreen(e.target.value);select('');}}>
         {screens.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</Select></label>
       {change&&<Button type="button" variant="secondary" onClick={()=>setPreview(!preview)}>{preview?'Edit screens':'Play prototype'}</Button>}
-      <label>Zoom<input type="range" min=".25" max="2" step=".25" value={zoom} onChange={e=>setZoom(+e.target.value)}/></label>
+      <label className="flex items-center gap-2">Zoom <span className="tabular-nums">{Math.round(zoom*100)}%</span><input aria-label="Zoom" type="range" min=".25" max="2" step=".25" value={zoom} onChange={e=>setZoom(+e.target.value)}/></label>
       <Button type="button" variant="secondary" onClick={exportScreen}>Export screen SVG</Button>
       <Button type="button" variant="secondary" onClick={()=>exportDraft(source,'screens')}>Export JSON</Button>
     </div>
@@ -116,7 +116,7 @@ export function Wireframes({source,change,disabled=false,level='beginner'}:{leve
     </>}
     {error&&<p role="alert">{error}</p>}
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
-      <div className="max-h-[65vh] overflow-auto rounded-lg bg-slate-200 p-4">
+      <div tabIndex={0} role="region" aria-label="Screen viewport" className="min-w-0 max-h-[65vh] overflow-auto rounded-lg bg-slate-200 p-4">
         <svg ref={svg} role="group" aria-label="Screen canvas" className="mx-auto shadow" width={w*zoom} height={h*zoom} viewBox={`0 0 ${w} ${h}`}
           onPointerMove={e=>{
             const d=drag.current;if(!d||disabled||preview)return;
@@ -128,9 +128,9 @@ export function Wireframes({source,change,disabled=false,level='beginner'}:{leve
           {screen.elements.map(el=>{
             const {width,height}=el;
             function activate(){if(preview){if(el.target)selectScreen(el.target);}else select(el.id);}
-            return <g key={el.id} role="button" tabIndex={0} aria-label={el.label} transform={`translate(${el.x} ${el.y})`}
+            return <g key={el.id} role="button" aria-pressed={preview ? undefined : el===item} tabIndex={0} aria-label={el.label} transform={`translate(${el.x} ${el.y})`}
               style={{touchAction:preview?'auto':'none',cursor:preview?'pointer':'move'}}
-              onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();activate();}}}
+              onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate();}}}
               onPointerDown={e=>{if(preview||disabled)return;select(el.id);e.currentTarget.setPointerCapture(e.pointerId);drag.current={item:el,x:e.clientX,y:e.clientY,record:true};}}
               onClick={activate}>
               <rect width={width} height={height} rx={el.radius??(el.type==='Card'?14:5)}
@@ -146,6 +146,9 @@ export function Wireframes({source,change,disabled=false,level='beginner'}:{leve
         </svg>
       </div>
       {!preview?<div className="space-y-2">
+        <p className="break-words rounded-md bg-blue-50 p-2 dark:bg-blue-950">
+          {item ? <><strong>{item.type}</strong> · {item.width} × {item.height} px · X {item.x}, Y {item.y}</> : 'Select a control on the canvas or choose one below to edit it.'}
+        </p>
         <label>Element<Select value={selected} onChange={e=>select(e.target.value)}><option value="">Choose element</option>
           {screen.elements.map(e=><option key={e.id} value={e.id}>{e.type} · {e.label}</option>)}</Select></label>
         {item&&<>
@@ -158,7 +161,7 @@ export function Wireframes({source,change,disabled=false,level='beginner'}:{leve
               if(!image.startsWith('data:image/png;base64,iVBORw0KGgo')||bytes.length<33||view.getUint32(16)>1024||view.getUint32(20)>1024){setError('Use PNG up to 1024 × 1024.');return;}
               patch({image});};reader.readAsDataURL(file);
           }}/>}
-          <details open={level!=='beginner'}><summary>Size and position</summary><div className="grid grid-cols-2 gap-2">{(['x','y','width','height'] as const).map(k=><label key={k}>{k}<Input type="number" value={item[k]} onChange={e=>patch({[k]:Number(e.target.value)})}/></label>)}</div>
+          <details open={level!=='beginner'}><summary>Size and position</summary><p className="py-2 text-xs">Pixels from the top left of the screen. X moves right and Y moves down.</p><div className="grid grid-cols-2 gap-2">{(['x','y','width','height'] as const).map(k=><label key={k}>{k}<Input type="number" value={item[k]} onChange={e=>patch({[k]:Number(e.target.value)})}/></label>)}</div>
           </details><label>Navigate to<Select value={item.target??''} onChange={e=>patch({target:e.target.value||undefined})}><option value="">No link</option>
             {screens.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</Select></label>
           <details open={level!=='beginner'}><summary>Appearance and layers</summary>

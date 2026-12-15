@@ -165,7 +165,7 @@ function Team() {
       <CardHeader
         icon={<Users className="h-4 w-4" />}
         title="Team"
-        subtitle="Everyone here shares products, materials and suppliers."
+        subtitle="Everyone here shares products, materials and suppliers. Check the role before sharing an invite link."
         action={
           isAdmin && (
             <div className="flex gap-2">
@@ -180,7 +180,7 @@ function Team() {
           )
         }
       />
-      {members.isLoading ? (
+      {members.isError ? <div role="alert" className="p-4 text-sm">Couldn’t load team members. <Button variant="secondary" onClick={() => void members.refetch()}>Retry</Button></div> : members.isLoading ? (
         <Spinner />
       ) : (
         <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -193,7 +193,7 @@ function Team() {
                   <p className="truncate text-sm font-medium">
                     {m.name} {self && <span className="text-xs text-zinc-400">(you)</span>}
                   </p>
-                  <p className="truncate text-xs text-zinc-500">{m.email}</p>
+                  <p className="break-all text-xs text-zinc-600 dark:text-zinc-300">{m.email}</p>
                 </div>
                 <div className="flex items-center gap-1">
                   {canManage ? (

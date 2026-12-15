@@ -105,7 +105,7 @@ export function ArtifactEditor({initial}:{initial:DesignDetail}) {
   const fields={tool:'External tool',version:'External version',subsystem:'Subsystem (optional)',url:'HTTPS reference (optional)',description:'Design description',issues:'Open issues (optional)'};
   return <div className="mx-auto max-w-6xl space-y-4 p-4">
     <h1 className="text-2xl font-semibold">{doc.title}</h1>
-    <p role="status">Version {doc.headRevision} · {save.isPending?'Saving…':save.isError?'Save paused':dirty?'Unsaved changes':'Saved'}</p>
+    <p role="status" className="text-sm font-medium">Version {doc.headRevision} · {save.isPending?'Saving…':save.isError?'Save paused':dirty?'Unsaved changes':'Saved'}</p>
     {problem&&<p role="alert">{problem}</p>}
     {save.isError&&<p role="alert">{save.error.message} Your draft remains here. Check saved versions before retrying.</p>}
     {recovery&&<Card className="space-y-2 p-4">
@@ -118,7 +118,12 @@ export function ArtifactEditor({initial}:{initial:DesignDetail}) {
     {!ext&&<ImportSource id={doc.id} disabled={locked||dirty} apply={setSource}/>}
     <form onSubmit={event=>{event.preventDefault();if(!locked&&dirty)save.mutate(undefined);}}>
       <fieldset disabled={locked} className="min-w-0 space-y-3">
-        {ext?<div className="grid gap-3 sm:grid-cols-2">
+        {ext?<div className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2">
+          <div className="col-span-full space-y-1">
+            <h2 className="font-semibold">External design revision</h2>
+            <p className="text-sm">Edit the original in your design app. SV keeps the revisions you add here. Changes in that app won’t sync automatically.</p>
+            <p className="text-sm">Enter the tool, version and a description of at least 15 characters. Add a change summary of at least 3 characters below.</p>
+          </div>
           {(Object.keys(fields) as (keyof typeof fields)[]).map(k=><label key={k} className="text-sm">{fields[k]}
             <Input value={ext[k]} required={['tool','version','description'].includes(k)} minLength={k==='description'?15:1}
               maxLength={{tool:80,version:80,subsystem:100,url:1200,description:600,issues:400}[k]}
@@ -133,7 +138,9 @@ export function ArtifactEditor({initial}:{initial:DesignDetail}) {
     </form>
     {dirty&&<Button variant="secondary" onClick={()=>exportDraft(source,doc.title)}>Download draft JSON</Button>}
     <h2 className="font-semibold">Version history</h2>
-    {history.data?.map(v=><div className="flex flex-wrap items-center gap-3 text-sm" key={v.revision}>
+    {history.isLoading && <p role="status">Loading versions…</p>}
+    {history.isError && <p role="alert">Couldn’t load versions. <button className="underline" onClick={() => void history.refetch()}>Retry</button></p>}
+    {history.data?.map(v=><div className="flex flex-wrap items-center gap-3 border-t py-3 text-sm [overflow-wrap:anywhere]" key={v.revision}>
       <Link className="underline" to={href(path+'/review?version='+v.revision)}>Review version {v.revision}</Link>
       <span>{v.summary} · {v.authorName} · {new Date(v.createdAt).toLocaleString()}</span>
       {v.revision!==doc.headRevision&&doc.canEdit&&<Button size="sm" disabled={locked||dirty} onClick={()=>{

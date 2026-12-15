@@ -33,7 +33,7 @@ const OPTIONS: { key: keyof NotificationPreference; label: string; hint: string 
  * toggle it, so there is nothing to submit and nothing to forget.
  */
 export function NotificationSettings() {
-  const { data, isLoading } = useNotificationPreferences();
+  const { data, isLoading, isError, refetch } = useNotificationPreferences();
   const save = useSaveNotificationPreferences();
 
   return (
@@ -50,7 +50,8 @@ export function NotificationSettings() {
           title="What you are told about"
           subtitle={save.isPending ? 'Saving…' : 'Changes save automatically.'}
         />
-        {isLoading || !data ? (
+        {save.isError && <p role="alert" className="p-4 text-sm">Couldn’t save your preference. Check the switch and try again.</p>}
+        {isError ? <p role="alert" className="p-4 text-sm">Preferences unavailable. <button className="underline" onClick={() => void refetch()}>Try again</button></p> : isLoading || !data ? (
           <Spinner />
         ) : (
           <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -60,7 +61,7 @@ export function NotificationSettings() {
                   <p className="text-sm font-medium">{o.label}</p>
                   <p className="mt-0.5 text-xs leading-5 text-zinc-500">{o.hint}</p>
                 </div>
-                <label className="flex shrink-0 cursor-pointer items-center gap-2">
+                <label className="flex min-h-11 shrink-0 cursor-pointer items-center gap-2">
                   <input
                     type="checkbox"
                     role="switch"

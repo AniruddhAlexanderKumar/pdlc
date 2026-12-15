@@ -327,6 +327,20 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
         </Card>
         <ProjectTrace key={projectId} projectId={projectId} inJourney />
         <JourneyAdaptation projectId={projectId} adaptive={adaptive} />
+        {stages.length > 1 && <label className="block text-sm font-medium lg:hidden">
+          Jump to a stage
+          <select className="mt-1 block min-h-11 w-full rounded-lg border bg-white px-3 dark:bg-zinc-900"
+            value="" onChange={event => {
+              const heading = document.getElementById(`stage-title-${event.target.value}`);
+              heading?.focus({ preventScroll: true });
+              heading?.scrollIntoView({ block: 'center' });
+            }}>
+            <option disabled value="">Choose from {stages.length} stages</option>
+            {stages.map(stage => <option key={stage.id} value={stage.id}>
+              {stageTitle(stage)}{stage.state === 'completed' ? ' · Complete' : stage.id === current?.id ? ' · Current' : ''}
+            </option>)}
+          </select>
+        </label>}
         <section aria-labelledby="journey-stages" className="space-y-3">
           <h2 id="journey-stages" className="text-lg font-semibold">Project stages</h2>
           {stages.map((stage) => {
@@ -336,7 +350,7 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
               : stage.state === 'completed' ? 'Complete' : active ? 'Current stage'
               : stage.totalUnits === 0 ? 'No steps yet' : 'Upcoming';
             const legacyLocked = !adaptive && Boolean(current && stage.position > current.position);
-            return <section key={stage.id} id={stage.id} className={cx("scroll-m-4 rounded-xl border bg-white dark:bg-zinc-900", active ? "border-blue-300 dark:border-blue-800" : "border-zinc-200 dark:border-zinc-800")} aria-labelledby={`stage-title-${stage.id}`}>
+            return <section key={stage.id} id={stage.id} className={cx("scroll-m-4 rounded-xl border bg-white dark:bg-zinc-900", active ? "border-blue-300 dark:border-blue-800" : "border-zinc-200 dark:border-zinc-800")} aria-current={active ? 'step' : undefined} aria-labelledby={`stage-title-${stage.id}`}>
               <div className={cx('flex flex-wrap items-center justify-between gap-2 rounded-t-xl border-b border-zinc-100 px-4 py-3 dark:border-zinc-800', active && 'bg-blue-50/60 dark:bg-blue-950/40')}>
                 <h3 id={`stage-title-${stage.id}`} tabIndex={-1} className="min-w-0 break-words text-base font-semibold">{title}</h3>
                 <p className={cx('text-xs', active ? 'font-semibold text-blue-700 dark:text-blue-300' : 'text-zinc-600 dark:text-zinc-400')}>{state}</p>

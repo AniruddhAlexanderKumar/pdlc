@@ -417,7 +417,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                className="absolute right-0 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-md text-zinc-600 dark:text-zinc-300 hover:text-zinc-600 dark:hover:text-zinc-200"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -521,7 +521,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                  className="absolute right-0 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-md text-zinc-600 dark:text-zinc-300 hover:text-zinc-600 dark:hover:text-zinc-200"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -603,7 +603,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
                   type="button"
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                   aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                  className="absolute right-0 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-md text-zinc-600 dark:text-zinc-300 hover:text-zinc-600 dark:hover:text-zinc-200"
                 >
                   {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -829,6 +829,7 @@ export function ResetPage() {
   const signedIn = useSignedIn();
   const navigate = useNavigate();
   const [password, setPassword] = useState('');
+  const [visible, setVisible] = useState(false);
   useEffect(() => {
     if (token) { try { sessionStorage.setItem('sv_reset_token', token); } catch { /* Storage can be blocked. */ } }
     if (window.location.hash) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
@@ -866,7 +867,13 @@ export function ResetPage() {
         }}
       >
         <Field label="New password" htmlFor="np" hint="At least 10 characters, mixing letters with numbers or symbols.">
-          <Input id="np" type="password" autoComplete="new-password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <div className="relative">
+            <Input id="np" className="pr-12" type={visible ? 'text' : 'password'} autoComplete="new-password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <button type="button" className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-md"
+              aria-label={visible ? 'Hide password' : 'Show password'} onClick={() => setVisible(!visible)}>
+              {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
+          </div>
         </Field>
         <ErrorText error={submit.error} />
         <Button type="submit" className="w-full" loading={submit.isPending}>
@@ -889,7 +896,7 @@ export function ForgotPasswordPage() {
   if (sent) {
     return (
       <Shell hideAside>
-        <h1 className="text-2xl font-semibold tracking-tight">Check your email</h1>
+        <h1 aria-live="polite" className="text-2xl font-semibold tracking-tight">Check your email</h1>
         <p className="mt-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">
           {request.data?.message ?? 'If an account exists for that address, a reset link is on its way.'} The link expires in two hours and can be used once.
         </p>

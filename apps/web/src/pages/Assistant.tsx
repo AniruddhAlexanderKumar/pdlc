@@ -217,11 +217,13 @@ function AssistantWorkspace() {
   const [projectSwitchError, setProjectSwitchError] = useState('');
   const guide = useWalkthrough();
   const thread = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [designId, setDesignId] = useState(() => params.get('design'));
   const [activityId, setActivityId] = useState(() => params.get('step'));
   const [downloadError, setDownloadError] = useState('');
   const [id, setId] = useState<string | null>(null);
+  useEffect(() => { followLatest.current = true; }, [id]);
   const [projectId, setProjectId] = useState(() => {
     const paramProject = scope?.id ?? params.get('project');
     if (paramProject) {
@@ -764,7 +766,7 @@ function AssistantWorkspace() {
       : unlinkedRuns.find((r) => r.status === 'running' || r.status === 'awaiting_approval') ?? null;
 
   useEffect(() => {
-    if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
+    if (thread.current && followLatest.current) thread.current.scrollTop = thread.current.scrollHeight;
   }, [
     selected.data?.messages.length,
     selected.data?.runs?.length,
@@ -878,7 +880,7 @@ function AssistantWorkspace() {
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
                 {isAdmin && activeMode === 'operator' ? <Terminal className="size-5" aria-hidden="true" /> : <Sparkles className="size-5" aria-hidden="true" />}
               </span>
-              <h1 className="min-w-0 break-words text-lg font-semibold sm:text-xl">{ASSISTANT_PRODUCT_NAME}{scope ? ` [${scope.name}]` : ''}</h1>
+              <h1 aria-label={scope ? `${ASSISTANT_PRODUCT_NAME} [${scope.name}]` : undefined} className="min-w-0 break-words text-lg font-semibold sm:text-xl">{ASSISTANT_PRODUCT_NAME}{scope && <span className="block text-sm font-medium text-zinc-600 dark:text-zinc-300">Project · {scope.name}</span>}</h1>
               {isAdmin && operatorAvailable && activeMode === 'operator' && (
                 <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300">
                   Server Operator · {policyLabel(activePolicy)}
@@ -1199,7 +1201,9 @@ function AssistantWorkspace() {
           )}
         </div>
 
-        <div ref={thread} className="flex h-[clamp(11rem,calc(100dvh-31rem),34rem)] flex-col gap-4 overflow-y-auto sm:h-[47dvh] sm:min-h-52 bg-zinc-50/80 p-4 sm:p-5 dark:bg-zinc-950/50" role="log" aria-label="Messages">
+        <div ref={thread} onScroll={({ currentTarget: el }) => {
+          followLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+        }} tabIndex={0} className="flex h-[clamp(16rem,46dvh,34rem)] flex-col gap-4 overflow-y-auto sm:h-[47dvh] sm:min-h-52 bg-zinc-50/80 p-4 sm:p-5 dark:bg-zinc-950/50" role="log" aria-label="Messages">
           {!id && (
             <div className="max-w-[88%] self-start rounded-2xl rounded-tl-sm border border-zinc-200 bg-white p-4 text-sm leading-6 dark:border-zinc-800 dark:bg-zinc-900">
               {isAdmin && activeMode === 'operator' ? (
@@ -1328,10 +1332,10 @@ function AssistantWorkspace() {
                       components={{
                         a: ({ children }) => <span>{children}</span>,
                         img: () => null,
-                        pre: ({ children }) => <pre className="overflow-x-auto rounded bg-zinc-200 p-3 text-xs dark:bg-zinc-950">{children}</pre>,
-                        table: ({ children }) => <table className="my-2 border-collapse text-left">{children}</table>,
+                        pre: ({ children }) => <pre tabIndex={0} aria-label="Code" className="overflow-x-auto rounded bg-zinc-200 p-3 text-xs leading-5 dark:bg-zinc-950">{children}</pre>,
+                        table: ({ children }) => <div role="region" aria-label="Response table" tabIndex={0} className="my-2 overflow-x-auto"><table className="border-collapse text-left">{children}</table></div>,
                         td: ({ children }) => <td className="border px-2 py-1">{children}</td>,
-                        th: ({ children }) => <th className="border px-2 py-1">{children}</th>
+                        th: ({ children }) => <th scope="col" className="border bg-zinc-100 px-2 py-2 dark:bg-zinc-800">{children}</th>
                       }}
                     >
                       {m.content}

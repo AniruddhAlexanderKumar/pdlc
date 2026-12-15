@@ -14,7 +14,7 @@ export function PartDrawing({part:p,unit,revision,title,dirty,source}:{part:Mode
   const depth=p.profile==='circle'?p.width:p.depth;
   const scale=160/Math.max(depth,p.height,p.width);
   return <details className="mb-2 text-sm"><summary>Dimensioned projections · {unit}</summary>
-    <div className="overflow-auto"><svg ref={drawing} xmlns="http://www.w3.org/2000/svg" width="810" height="380" viewBox="0 0 810 380" fill="#123456" fontSize="13" fontFamily="sans-serif">
+    <div className="overflow-auto rounded bg-white" role="region" aria-label="Part projections" tabIndex={0}><svg ref={drawing} xmlns="http://www.w3.org/2000/svg" width="810" height="380" viewBox="0 0 810 380" fill="#123456" fontSize="13" fontFamily="sans-serif">
       <rect width="810" height="380" fill="white"/>
       <text x="12" y="21">{title.slice(0,45)} · {p.name.slice(0,30)} · {dirty?'Draft from ':''}Version {revision}</text>
       {['Top','Front','Side'].map((view,i)=>{

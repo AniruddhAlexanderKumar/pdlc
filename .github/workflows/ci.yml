@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, phase6/market-deployment-readiness, phase7/advanced-design-studio, phase8/ui-ux-refinement]
+    branches: [main, phase6/market-deployment-readiness, phase7/advanced-design-studio, phase8/ui-ux-refinement, phase8b/complete-product-experience]
   pull_request:
 permissions:
   contents: read

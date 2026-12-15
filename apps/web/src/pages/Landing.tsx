@@ -31,6 +31,9 @@ function SiteHeader() {
           <Link to="/signup" className="inline-flex min-h-10 items-center whitespace-nowrap rounded-lg bg-[#113c55] px-3 text-sm font-semibold text-white hover:bg-[#0a2b40] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1b7185] max-[360px]:px-2 max-[360px]:text-xs sm:px-4">Get Started</Link>
         </div>
       </div>
+      <nav aria-label="Explore" className="flex gap-4 overflow-x-auto text-sm text-slate-700 lg:hidden">
+        {navLinks.map(([href, label]) => <a key={href} href={href} className="shrink-0 py-3">{label}</a>)}
+      </nav>
     </div>
   </header>;
 }

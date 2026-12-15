@@ -144,10 +144,10 @@ export function StepWork({ projectId, activity, locked = false, onContinue, defa
         {canWrite && !policy && <RecordForm kind="change" pending={save.isPending} onSave={(body, done) => save.mutate(body, { onSuccess: done })} />}
       </details>}
       {reviewRequired && <div className="space-y-2">
-        <p className="font-medium">{reviewStatusText[activity.reviewState]}</p>
-        {activity.reviewNote && <p className="whitespace-pre-wrap break-words">{activity.reviewNote}</p>}
+        <p className="font-medium" role="status">{reviewStatusText[activity.reviewState]}</p>
+        {activity.reviewNote && <p className="whitespace-pre-wrap break-words border-l-2 border-blue-500 pl-3"><strong>Review feedback</strong><br />{activity.reviewNote}</p>}
         {!completed && !hold && activity.reviewState !== 'approved' && (pendingReview ? canReview && (!team || Boolean(activity.assigneeId)) : !denied) && <>
-          <label className="block">Review notes <Textarea maxLength={1000} value={reviewNote} onChange={event => setReviewNote(event.target.value)} /></label>
+          <label className="block">Review notes {pendingReview && <span className="text-xs">(required to request changes)</span>} <Textarea maxLength={1000} value={reviewNote} onChange={event => setReviewNote(event.target.value)} /></label>
           <div className="flex flex-wrap gap-2">
             {pendingReview ? <>
               <Button loading={review.isPending} onClick={() => handleReview('approve')}>Approve</Button>

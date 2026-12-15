@@ -163,7 +163,7 @@ function DesignStudioHome() {
                 <Link className="underline" to={projectHref(`/assistant?project=${projectId}&step=${step.id}`)}>Get help with this design</Link>
               </div>}
               {!canLink && <p className="text-sm">Only the person assigned to this step can attach work. Choose Project only to save a design without adding it to this step.</p>}
-              <div data-kit={category} className="text-sm"><strong>Design in SV</strong> · {studioKits[category][0]}
+              <div data-kit={category} className="space-y-1 border-l-2 border-blue-500 pl-3 text-sm leading-6"><strong>Design in SV</strong> · {studioKits[category][0]}
               {level==='beginner'?<p>{studioAdvice[category]} Name your design below. Try the starter inside the editor.</p>:
                 <p>{solid?'Dimensions and component placement · ':''}{screens?'Screen sizes and layers · ':''}Diagram records{level==='advanced'?' · Revision comparison and exports':''}</p>}</div>
               <form className="space-y-3"  onSubmit={event => {
@@ -176,12 +176,14 @@ function DesignStudioHome() {
                 create.mutate({ name: title, projectId, activityId: step?.id, kind, format });
               }}>
                 <label className="block text-sm">Design name<Input className="mt-1" required maxLength={120} value={title} onChange={event => setTitle(event.target.value)} /></label>
-                <div className="flex flex-wrap gap-2">
+                <p className="text-sm font-medium">Choose how to start</p>
+                <div className="grid gap-2 sm:grid-cols-2">
                   {solid&&<Button size="sm" type="submit" loading={create.isPending} disabled={journey.isLoading || !canLink || !title.trim()}>Create 3D model</Button>}
                   <Button size="sm" type="submit" value="diagram" variant="secondary" disabled={create.isPending || journey.isLoading || !canLink || !title.trim()}>Create diagram</Button>
                   {screens&&<Button size="sm" type="submit" value="wireframe" disabled={create.isPending||!canLink||!title.trim()}>Create wireframe</Button>}
                   <Button size="sm" type="submit" value="external" variant="secondary" disabled={create.isPending||!canLink||!title.trim()}>Use an external design tool</Button>
                 </div>
+                <p className="text-xs leading-5 text-zinc-600 dark:text-zinc-300">Working in another app? Choose the external option to register a file or link. Add each revision manually.</p>
               </form>
               {(create.error || journey.error) && <p role="alert" className="text-sm text-rose-700 dark:text-rose-400">{(create.error || journey.error)?.message}</p>}
             </Card>

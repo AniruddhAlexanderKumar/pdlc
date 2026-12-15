@@ -44,6 +44,7 @@ export function PersonalWorkspacePage() {
     </Card>}
     {active.length > 0 && <section id="my-projects" className="space-y-4">
       <h2 className="text-xl font-semibold">My Projects</h2>
+      <p className="text-sm text-zinc-600 dark:text-zinc-300">{active.length} active · Continue where you left off, or open Project settings to manage a product.</p>
       <div className="grid gap-4 md:grid-cols-2">
         {active.slice(0, limit).map(project => <ProjectCard key={project.id} project={project} />)}
       </div>
@@ -95,9 +96,9 @@ function ProjectCard({ project }: { project: PersonalProject }) {
         <ProgressBar value={summary.percent} ariaLabel={`${summary.percent}% of the Journey complete`} />
       </div>}
       {summary?.nextAction && <p className="break-words text-sm"><span className="font-medium">Next step</span> · {summary.nextAction.title}</p>}
-      {journey.isError && <p className="text-sm text-zinc-600 dark:text-zinc-400">Progress is temporarily unavailable.</p>}
+      {journey.isError && <p className="text-sm text-zinc-600 dark:text-zinc-400">Progress is temporarily unavailable. <button className="underline" onClick={() => void journey.refetch()}>Retry</button></p>}
       <p className="text-xs text-zinc-500">{project.resume ? 'Last opened' : 'Created'} {new Date(project.resume?.accessedAt ?? project.createdAt).toLocaleDateString()}</p>
-      <Link to={resumePath(project)} className={cx(secondary, 'mt-auto self-start')} aria-label={`Continue ${project.name}`}>Continue project <ArrowRight className="size-4" aria-hidden="true" /></Link>
+      <Link to={resumePath(project)} className={cx(secondary, 'mt-auto self-start')} aria-label={`Continue ${project.name}`}>Continue project · {project.resume?.destination === 'design' ? 'Design Studio' : project.resume?.destination === 'orbit' ? 'Orbit' : 'Journey'} <ArrowRight className="size-4" aria-hidden="true" /></Link>
     </>}
     {editable && <details>
       <summary className="cursor-pointer text-sm text-zinc-700 dark:text-zinc-300">Project settings</summary>
@@ -187,10 +188,11 @@ function NewPersonalProject({ storageKey }: { storageKey: string }) {
     <h1 className="mt-5 text-3xl font-semibold tracking-tight">Create new product</h1>
     <form className="mt-7 space-y-4" onSubmit={submit}>
       <label htmlFor="personal-project-idea" className="block text-lg font-semibold">What do you want to build?</label>
-      <p id="personal-project-hint" className="text-sm leading-6 text-zinc-600 dark:text-zinc-400">Describe your product idea in a few lines. We'll organize your development journey for you.</p>
+      <p id="personal-project-hint" className="text-sm leading-6 text-zinc-600 dark:text-zinc-400">Describe who will use it and what problem it solves. Check the suggested product type or choose your own. We'll use it to plan your Journey.</p>
       <Textarea id="personal-project-idea" aria-describedby="personal-project-hint" rows={5} required maxLength={2000} disabled={working}
         value={draft.idea} readOnly={Boolean(draft.requestId)} onChange={event => remember({ ...draft, idea: event.target.value })}
         placeholder="I want to build a reusable smart water bottle that reminds people to stay hydrated and tracks their daily water consumption." />
+      <p className="text-right text-xs tabular-nums">{draft.idea.length} / 2,000 characters</p>
       {draft.idea.trim() && <label className="block text-sm">
         {draft.category ? 'Your product type' : inferred ? 'Suggested product type' : 'What will people use or receive?'}
         <select aria-label="Product type" className="mt-1 block w-full rounded-lg border bg-transparent p-2"
