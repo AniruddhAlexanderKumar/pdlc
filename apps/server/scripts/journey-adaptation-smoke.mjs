@@ -177,8 +177,8 @@ await owner('PATCH', activity(prototypeTask), { status: 'in_progress' }, 400);
 await owner('POST', `${activity(designTask)}/skip`, { reason: 'Try to skip the design' }, 400);
 await addRecord(designTask, { kind: 'part', label: 'Test tablet', quantity: 1, text: 'Borrow for usability tests' });
 const denied = await owner('POST', `${adaptiveRoot}/records/files/${designTask.id}?filename=external-design.txt`,
-  'Sample drawing notes', 403, 'application/octet-stream');
-assert.equal(denied.data.code, 'transfer_disabled');
+  'Sample drawing notes', 400, 'application/octet-stream');
+assert.equal(denied.data.code, 'bad_request', 'unsupported .txt is rejected by format validation');
 assert.equal((await owner('GET', adaptiveRoot + '/records', undefined, 200)).data.records.some(r => r.kind === 'file'), false);
 await complete(designTask, 400);
 const { data: diagram } = await owner('POST', '/designs', { title: 'Tool screen', projectId: adaptive.id, productId: null }, 201);

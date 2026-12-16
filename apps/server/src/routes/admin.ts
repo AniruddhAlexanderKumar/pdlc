@@ -16,6 +16,8 @@ import {
   type StageId
 } from '@sv/shared';
 import { hashPassword } from '../auth/crypto.js';
+import { config } from '../config.js';
+import { completeAccountDeletion } from '../services/account-deletion.js';
 import { auth, requireAdmin } from '../auth/session.js';
 import { db } from '../db/index.js';
 import { badRequest, conflict, forbidden, notFound, parse, route, shortText, uuid } from '../lib/http.js';
@@ -735,5 +737,34 @@ adminRouter.delete(
 
     await db.deleteFrom('products').where('id', '=', prodId).execute();
     res.status(204).end();
+  })
+);
+
+// ── Account deletion review ────────────────────────────────────────────────
+// Completion stays unavailable until DELETION_COMPLETION_ENABLED=true (the
+// operator's approved retention policy). No retention period is assumed here.
+
+adminRouter.get(
+  '/deletion-requests',
+  route(async (_req, res) => {
+    const rows = await sql`
+      SELECT u.id, u.email, u.name, d.state, d.requested_at, d.completed_at
+      FROM deletion_requests d JOIN users u ON u.id = d.user_id
+      ORDER BY d.requested_at DESC LIMIT 200`.execute(db);
+    res.set('Cache-Control', 'no-store').json({
+      completionEnabled: config.DELETION_COMPLETION_ENABLED,
+      requests: rows.rows
+    });
+  })
+);
+
+adminRouter.post(
+  '/deletion-requests/:userId/complete',
+  route(async (req, res) => {
+    const userId = parse(uuid, param(req, 'userId'));
+    const body = parse(z.object({ confirm: z.literal('DELETE') }).strict(), req.body);
+    void body;
+    await db.transaction().execute((trx) => completeAccountDeletion(trx, userId));
+    res.json({ completed: true });
   })
 );

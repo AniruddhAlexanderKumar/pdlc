@@ -25,7 +25,7 @@ await request('POST','/auth/register',201,{name:'Containment',email:randomUUID()
   password:'Test9-'+randomUUID(),acceptedTerms:true,workspaceMode:'solo'});
 const {id:projectId}=await request('POST','/projects/personal',201,{idea:'A classroom organizer',requestId:randomUUID()});
 const input={projectId,productId:null,title:'Historical sample'};
-await request('POST','/designs',403,{...input,format:'external'});
+const extDesign=await request('POST','/designs',201,{...input,format:'external'});
 const {document:{id}}=await request('POST','/designs',201,input);
 const path='/designs/'+id;
 const client=new pg.Client({connectionString:url.href});
@@ -38,19 +38,34 @@ try {
   await client.query('update design_documents set head_revision=2 where id=$1',[id]);
 } finally { await client.end(); }
 await request('PUT','/designs/preferences/'+projectId,200,{level:'intermediate'});
-await request('POST',path+'/external',403,{});
-await request('POST',path+'/revisions/2/restore',403,{expectedRevision:2});
+await request('POST',path+'/external',400,{});
+// Restore of a revision carrying the original file is allowed now; the copy is
+// a fresh revision and does not inherit any share acknowledgement.
+await request('POST',path+'/revisions/2/restore',200,{expectedRevision:2});
 assert.equal((await request('GET',path,200)).source.external.file.name,'sample.txt');
-await request('POST',path+'/revisions/1/restore',200,{expectedRevision:2});
-assert.equal((await request('GET',path+'/revisions',200)).length,3);
+await request('POST',path+'/revisions/1/restore',200,{expectedRevision:3});
+assert.equal((await request('GET',path+'/revisions',200)).length,4);
+// Author download of the retained original is allowed with hardened headers.
+const original=await fetch(origin+'/api'+path+'/revisions/2/original',{headers:{origin,cookie}});
+assert.equal(original.status,200);
+assert.equal(original.headers.get('x-content-type-options'),'nosniff');
+assert.match(original.headers.get('content-disposition'),/attachment/);
+assert.match(original.headers.get('x-file-scan-status'),/unscanned/);
+assert.match(original.headers.get('content-security-policy'),/default-src 'none'/);
+// Restricted surfaces keep denying GET/HEAD and uploads.
 const files='/journeys/projects/'+projectId+'/records/files/'+id;
-for (const route of [files,path+'/revisions/2/original','/products/'+id+'/cad-model/download',
+// The journey files route no longer denies every method: an unknown version id
+// answers 404 after normal authorization, while restricted product/studio
+// surfaces keep their 403 GET/HEAD containment.
+for (const method of ['GET','HEAD']) await request(method,files,404);
+for (const route of ['/products/'+id+'/cad-model/download',
   '/studio/projects/'+projectId+'/concepts/'+id+'/image']) {
   for (const method of ['GET','HEAD']) await request(method,route,403);
 }
-for (const route of [files,'/products/'+id+'/cad-model','/voice/transcribe','/voice/process-audio',
+await request('POST',files,400,{image:'fixture'});
+for (const route of ['/products/'+id+'/cad-model','/voice/transcribe','/voice/process-audio',
   '/studio/projects/'+projectId+'/concepts']) await request('POST',route,403,{image:'fixture'});
-console.log('PASS retained metadata, native restore, historical containment, GET/HEAD and upload denial');
+console.log('PASS retained metadata, native restore, author download hardening, GET/HEAD and upload denial');
 
 const download = await fetch(origin+'/api/auth/export',{headers:{origin,cookie}});
 assert.equal(download.status,200);
@@ -60,8 +75,8 @@ const data = await download.json();
 assert.deepEqual(Object.keys(data.account).sort(),['createdAt','email','id','name','termsAcceptedAt','verifiedAt']);
 assert.equal(data.account.name,'Containment');
 assert.deepEqual(data.projects.map(p=>p.id),[projectId]);
-assert.deepEqual(data.designs.map(d=>d.id),[id]);
-assert.deepEqual(data.revisions.map(r=>r.revision).sort(),[1,2,3]);
+assert.deepEqual(data.designs.map(d=>d.id).sort(),[extDesign.document.id,id].sort());
+assert.deepEqual(data.revisions.map(r=>r.revision).sort(),[1,1,2,3,4]);
 assert.doesNotMatch(JSON.stringify(data),/sample.txt|password|token|fixture|original_file/i);
 cookie='';
 await request('POST','/auth/register',201,{name:'Outside',email:randomUUID()+'@example.test',

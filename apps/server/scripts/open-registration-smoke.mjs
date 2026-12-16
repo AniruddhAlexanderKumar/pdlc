@@ -84,6 +84,10 @@ try {
   assert.equal(registered.data.onboarding?.startingStage, 'Idea');
   assert.ok(registered.cookie, 'a session cookie is issued');
   assert.ok(registered.data.onboardedProductId, 'onboarding creates the first product');
+  assert.equal(registered.data.recoveryPack?.codes?.length, 10, 'registration returns a ten-code recovery pack');
+  assert.equal(new Set(registered.data.recoveryPack.codes).size, 10, 'recovery codes are unique');
+  assert.ok(registered.data.recoveryPackText?.length > 100, 'the downloadable pack text is provided once');
+  assert.ok(registered.data.recoveryPackText.includes(registered.data.recoveryPack.codes[0]), 'pack text carries the codes');
   const cookie = registered.cookie;
   const productId = registered.data.onboardedProductId;
 
@@ -189,7 +193,39 @@ try {
   );
   assert.equal(pricingTables.length, 1, 'access-request (pricing intake) storage is still present');
 
-  console.log('Open-registration smoke passed: config, registration, duplicate rejection, onboarding, first product, XP, logout/login, session persistence, password recovery, verification handling, workspace isolation and pricing-URL withdrawal.');
+  // ── 13. Recovery pack redemption: single-use, no email, sessions revoked ──
+  const pack = registered.data.recoveryPack;
+  const newPassword = 'Recovered-Password-456!';
+  const redeem = await call('POST', '/auth/recover', { identifier: pack.accountId, code: pack.codes[0], newPassword });
+  expect(redeem, 200, 'recovery code redeems with the account identifier');
+  const replay = await call('POST', '/auth/recover', { identifier: email, code: pack.codes[0], newPassword: 'Another-Password-789!' });
+  expect(replay, 401, 'a used code never works twice');
+  const oldSessionGone = await call('GET', '/auth/me', undefined, sessionCookie);
+  expect(oldSessionGone, 401, 'recovery revokes every existing session');
+  const relogin = await call('POST', '/auth/login', { email, password: newPassword });
+  expect(relogin, 200, 'the new password signs in');
+  const ack = await call('POST', '/auth/recovery-pack/ack', { acknowledged: true }, relogin.cookie);
+  expect(ack, 200, 'recovery pack acknowledgement is recorded');
+  const ackedMe = await call('GET', '/auth/me', undefined, relogin.cookie);
+  assert.equal(ackedMe.data.recoveryPackAcked, true, 'me reports the pack as acknowledged');
+
+  // ── 14. Two-stage deletion: deactivate, block login, keep status visible ──
+  const deletion = await call('POST', '/auth/deletion', { password: newPassword, confirm: true }, relogin.cookie);
+  expect(deletion, 202, 'deletion request accepted');
+  assert.equal(deletion.data.state, 'pending');
+  const blockedLogin = await call('POST', '/auth/login', { email, password: newPassword });
+  expect(blockedLogin, 403, 'a pending deletion blocks sign-in');
+  assert.match(String(blockedLogin.data.error), /deletion request is pending/i);
+  const pendingStatus = await call('POST', '/auth/deletion/status', { email, password: newPassword });
+  expect(pendingStatus, 200, 'status is visible with the password');
+  assert.equal(pendingStatus.data.state, 'pending');
+  const wrongPasswordStatus = await call('POST', '/auth/deletion/status', { email, password: 'Not-The-Password-1!' });
+  expect(wrongPasswordStatus, 200, 'wrong password reveals nothing');
+  assert.equal(wrongPasswordStatus.data.state, 'none');
+  const deadSessionDeletion = await call('POST', '/auth/deletion', { password: newPassword, confirm: true }, relogin.cookie);
+  expect(deadSessionDeletion, 401, 'the requesting session itself was revoked by the deletion');
+
+  console.log('Open-registration smoke passed: config, registration, duplicate rejection, onboarding, first product, XP, logout/login, session persistence, password recovery, verification handling, workspace isolation, pricing-URL withdrawal, recovery pack redemption and two-stage deletion.');
 } finally {
   await db.end();
 }

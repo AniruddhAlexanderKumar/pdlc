@@ -3,11 +3,14 @@ import { config } from '../config.js';
 import type { Db } from '../db/index.js';
 import { mailConfigured, sendTransactionalMail, type MailResult } from '../lib/mailer.js';
 
-// Enrollment follows policy. Delivery failure never downgrades a pending account.
+// Verification is optional: registration and login never wait for email and
+// SMTP is not required to create an account. When mail is configured a
+// verification message is still offered; redemption only marks the address
+// confirmed — it never gates access.
 const VERIFICATION_HOURS = 24;
 
 export function emailVerificationEnforced(): boolean {
-  return config.REQUIRE_EMAIL_VERIFICATION === true;
+  return false;
 }
 
 export interface IssuedVerification {

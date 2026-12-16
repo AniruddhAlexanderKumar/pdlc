@@ -1,4 +1,5 @@
-import { denyTransfer, transferMessage, rejectEmbeddedImage } from './file-policy.js';
+import { rejectEmbeddedImage, safeDownloadName } from './file-policy.js';
+import { ORIGINAL_FILE_WARNING, ORIGINAL_FILE_SHARE_ACK } from '@sv/shared';
 import {raw} from 'express';
 import {rateLimit} from 'express-rate-limit';
 import {randomUUID} from 'node:crypto';
@@ -9,7 +10,7 @@ import { z } from 'zod';
 import type { DesignDetail, DesignDocument, DesignKind, DiagramSource, ModelSource } from '@sv/shared';
 import { auth, type AuthContext } from '../auth/session.js';
 import { db, type Db } from '../db/index.js';
-import { badRequest, conflict, forbidden, notFound, parse, route, shortText, uuid } from '../lib/http.js';
+import { badRequest, conflict, forbidden, notFound, parse, route, shortText, uuid, HttpError } from '../lib/http.js';
 import { makeModelStl } from '@sv/cad-core';
 import { diagramSourceSchema, modelSourceSchema } from '../services/design-validation.js';
 import { requireActivityOfProject } from '../services/journey-first.js';
@@ -19,8 +20,6 @@ import { param } from './util.js';
 import { checkStorage } from './design-storage.js';
 
 export const designsRouter = Router();
-designsRouter.post('/:id/external', denyTransfer);
-designsRouter.get('/:id/revisions/:revision/original', denyTransfer);
 designsRouter.route('/preferences/:projectId')
   .get(route(async(req,res)=>{
     const a=auth(req), project=parse(uuid,param(req,'projectId'));
@@ -58,10 +57,24 @@ async function lockDocument(executor: Db, actor: AuthContext, id: string) {
   return row;
 }
 async function detail(executor:Db, a:AuthContext, row:Row):Promise<DesignDetail<DiagramSource | ModelSource>> {
-  const revision=await sql<{source:DiagramSource | ModelSource}>`SELECT source FROM design_revisions WHERE document_id=${row.id}::uuid AND revision=${row.head_revision}`.execute(executor);
+  const revision=await sql<{source:DiagramSource | ModelSource; bytes:number|null; name:string|null; sha:string|null; ack_at:Date|null; author_id:string|null}>`
+    SELECT r.source, octet_length(r.original_file) AS bytes, r.source#>>'{external,file,name}' AS name,
+      r.source#>>'{external,file,sha256}' AS sha, r.file_share_ack_at AS ack_at, r.author_id
+    FROM design_revisions r WHERE r.document_id=${row.id}::uuid AND r.revision=${row.head_revision}`.execute(executor);
   if (!revision.rows[0]) throw new Error('Design head revision missing');
   rejectEmbeddedImage(revision.rows[0].source);
-  return {document:toDocument(row,a),source:revision.rows[0].source};
+  const head = revision.rows[0];
+  const file = head.bytes !== null && head.author_id ? {
+    revision: row.head_revision,
+    name: safeDownloadName(head.name ?? 'original'),
+    bytes: head.bytes,
+    sha256: head.sha ?? '',
+    scanStatus: 'unscanned' as const,
+    warning: ORIGINAL_FILE_WARNING,
+    sharedAcked: head.ack_at !== null,
+    uploadedBySelf: head.author_id === a.userId
+  } : undefined;
+  return {document:toDocument(row,a),source:head.source,...(file?{file}:{})};
 }
 function assertEdit(row:Row,a:AuthContext) { if (!toDocument(row,a).canEdit) throw forbidden('You do not have permission to edit this design for its current assignment'); }
 const createInput=z.object({title:shortText(120).min(1),format:z.enum(['external','wireframe']).optional(),kind:z.enum(['diagram','model']).default('diagram'),projectId:uuid.nullable(),productId:uuid.nullable(),journeyActivityId:uuid.nullable().optional()}).strict();
@@ -88,7 +101,6 @@ designsRouter.get('/', route(async(req,res)=>{
 }));
 designsRouter.post('/',route(async(req,res)=>{
  const a=auth(req), b=parse(createInput,req.body);
- if (b.format === 'external') throw forbidden(transferMessage);
  if (b.format && (!b.projectId || b.kind!=='diagram')) throw badRequest('Choose a project for this artifact.');
  const result=await db.transaction().execute(async trx=>{
   if(b.format && b.productId) {
@@ -153,12 +165,10 @@ designsRouter.post('/:id/revisions/:revision/restore',route(async(req,res)=>{
  const out=await db.transaction().execute(async trx=>{
   const row=await lockDocument(trx,a,id);assertEdit(row,a);if(row.head_revision!==b.expectedRevision)throw conflict('This design changed in another session. Reload before restoring.');
   const old=await sql<{source:unknown; bytes:number|null}>`SELECT source,octet_length(original_file) bytes FROM design_revisions WHERE document_id=${id}::uuid AND revision=${revision}`.execute(trx);if(!old.rows[0])throw notFound('Revision');
-  if (old.rows[0].bytes !== null) throw forbidden(transferMessage);
   rejectEmbeddedImage(old.rows[0].source);
   // Revalidate older snapshots without converting or updating the immutable source.
   await checkStorage(trx,a,row.project_id,old.rows[0].bytes ?? 0);
   const historical=old.rows[0].source as DiagramSource;
-  if(historical.external) throw forbidden(transferMessage);
   if(historical.screens)parse(frameSchema,historical);
   else if(!historical.external)readSource(row.kind,historical);
   const next=row.head_revision+1;
@@ -265,15 +275,41 @@ designsRouter.post('/:id/external',rateLimit({windowMs:60000,limit:20,message:{e
     res.status(201).json(result);
   }));
 
+// Sharing an unscanned original with other project members requires an explicit
+// acknowledgement from the uploader's side before the bytes become downloadable.
+designsRouter.post('/:id/revisions/:revision/file-share-ack',route(async(req,res)=>{
+  const a=auth(req),id=parse(uuid,param(req,'id')),revision=parse(versionNumber,param(req,'revision'));
+  const row=await getDocument(db,a,id);assertEdit(row,a);
+  parse(z.object({acknowledgement:z.literal(ORIGINAL_FILE_SHARE_ACK)}).strict(),req.body);
+  // Only the uploader (the revision author) can acknowledge sharing.
+  const updated=await sql`UPDATE design_revisions SET file_share_ack_at=now(),file_share_ack_by=${a.userId}::uuid
+    WHERE document_id=${id}::uuid AND revision=${revision} AND original_file IS NOT NULL
+      AND file_share_ack_at IS NULL AND author_id=${a.userId}::uuid`.execute(db) as {numUpdatedRows?: bigint};
+  if(!Number(updated.numUpdatedRows ?? 0)) {
+    const {rows:[existing]}=await sql<{acked:boolean;isAuthor:boolean}>`SELECT file_share_ack_at IS NOT NULL AS acked,
+      author_id=${a.userId}::uuid AS is_author
+      FROM design_revisions WHERE document_id=${id}::uuid AND revision=${revision} AND original_file IS NOT NULL`.execute(db);
+    if(!existing) throw notFound('Original');
+    if(!existing.acked && !existing.isAuthor) throw forbidden('Only the original uploader can share this file with project members.');
+  }
+  res.json({acknowledged:true});
+}));
+
 designsRouter.get('/:id/revisions/:revision/original',rateLimit({windowMs:60000,limit:60,keyGenerator:req=>auth(req).userId,
   message:{error:'Download limit reached. Try again in a minute.'}}),route(async(req,res)=>{
-  const id=parse(uuid,param(req,'id')),revision=parse(versionNumber,param(req,'revision'));
-  await getDocument(db,auth(req),id);
-  const {rows:[file]}=await sql<{name:string;bytes:Buffer}>`SELECT original_file AS bytes,source#>>'{external,file,name}' AS name
-    FROM design_revisions WHERE document_id=${id} AND revision=${revision} AND original_file IS NOT NULL`.execute(db);
+  const a=auth(req),id=parse(uuid,param(req,'id')),revision=parse(versionNumber,param(req,'revision'));
+  await getDocument(db,a,id);
+  const {rows:[file]}=await sql<{name:string;bytes:Buffer;author_id:string|null;acked:boolean}>`
+    SELECT r.original_file AS bytes, r.source#>>'{external,file,name}' AS name, r.author_id,
+      r.file_share_ack_at IS NOT NULL AS acked
+    FROM design_revisions r WHERE r.document_id=${id}::uuid AND r.revision=${revision} AND r.original_file IS NOT NULL`.execute(db);
   if(!file)throw notFound('Original');
-  res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"})
-    .attachment(file.name).type('application/octet-stream').send(file.bytes);
+  if(file.author_id!==a.userId && !file.acked)
+    throw new HttpError(403,'The uploader has not confirmed sharing this unscanned file with project members yet.','share_confirmation_required');
+  res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
+      'Content-Security-Policy':"default-src 'none'; sandbox",'X-File-Scan-Status':'unscanned',
+      'X-File-Warning':ORIGINAL_FILE_WARNING})
+    .attachment(safeDownloadName(file.name)).type('application/octet-stream').send(file.bytes);
 }));
 
 const reviewPath='/:id/revisions/:revision/events';

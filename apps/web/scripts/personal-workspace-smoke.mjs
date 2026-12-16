@@ -41,6 +41,10 @@ try {
   await page.getByRole('heading', { name: 'Finish signing up' }).waitFor();
   await page.getByRole('checkbox', { name: /I agree to the Terms of Service/ }).check();
   await page.getByRole('button', { name: 'Create account' }).click();
+  // Step 4 of signup: download/acknowledge the one-time recovery pack.
+  await page.getByRole('heading', { name: 'Save your recovery pack' }).waitFor();
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Continue to My Workspace' }).click();
   await page.waitForURL(url + '/workspace');
   await page.getByRole('heading', { name: 'What would you like to build?' }).waitFor();
   assert.equal((await read(page, '/auth/me')).workspace.mode, 'solo');
@@ -262,18 +266,22 @@ try {
   const old = await legacy.json();
   const oldView = await read(outsider, `/journeys/projects/${old.id}`);
   const oldJourney = oldView.journey.id;
-  const upload = await call(outsider, `/journeys/projects/${old.id}/records/files/${oldView.stages[0].activities[0].id}?filename=fixture.txt`, {
-    method: 'POST', headers: { origin: url, 'Content-Type': 'application/octet-stream' }, data: Buffer.from('isolation fixture')
+  const upload = await call(outsider, `/journeys/projects/${old.id}/records/files/${oldView.stages[0].activities[0].id}?filename=fixture.csv`, {
+    method: 'POST', headers: { origin: url, 'Content-Type': 'application/octet-stream' }, data: Buffer.from('a,b\n1,2\n')
   });
-  assert.equal(upload.status(), 403);
-  assert.equal((await upload.json()).code, 'transfer_disabled');
-  assert.equal((await read(outsider, `/journeys/projects/${old.id}/records`)).records.some(r => r.kind === 'file'), false);
+  // The uploader owns this project: a valid file is accepted with scan metadata.
+  assert.equal(upload.status(), 201, 'owner upload to own project succeeds after validation');
+  const uploadedEvidence = (await upload.json()).file;
+  assert.match(uploadedEvidence.sha256, /^[0-9a-f]{64}$/);
+  assert.equal(uploadedEvidence.scanStatus, 'unscanned');
+  assert.equal((await read(outsider, `/journeys/projects/${old.id}/records`)).records.some(r => r.kind === 'file'), true);
   await historicalFile(old.id, oldView.stages[0].activities[0].id, 'fixture.txt', 'isolation fixture');
   assert.equal((await call(page, `/journeys/projects/${old.id}/records`)).status(), 404);
   assert.equal((await read(page, `/journeys/projects/${first.id}/records`)).records.some(r => r.kind === 'file'), false);
   const evidence = (await read(outsider, `/journeys/projects/${old.id}/records`)).records.find(record => record.kind === 'file');
   for (const projectId of [old.id, first.id]) {
-    assert.equal((await call(page, `/journeys/projects/${projectId}/records/files/${evidence.versions[0].id}`)).status(), 403);
+    // The main user can neither see the outsider's project nor a foreign version id.
+    assert.equal((await call(page, `/journeys/projects/${projectId}/records/files/${evidence.versions[0].id}`)).status(), 404);
   }
   await open(outsider, '/workspace');
   await outsider.getByRole('link', { name: 'Continue Existing reading lamp', exact: true }).click();

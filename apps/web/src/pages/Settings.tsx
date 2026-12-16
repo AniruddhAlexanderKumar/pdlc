@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, useBlocker, useSearchParams } from 'react-router';
 import { DashboardSettings } from '../components/dashboard/DashboardSettings';
 import { AppLayoutSettings } from '../components/AppLayoutSettings';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Cookie, Copy, KeyRound, Link2, LogOut, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Cookie, Copy, Download, KeyRound, Link2, LogOut, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
 import { CURRENCIES, type Me, type Role } from '@sv/shared';
-import { del, patch, post } from '../api/client';
+import { del, get, patch, post } from '../api/client';
 import { keys, useInvites, useMembers, useResetSession, useSession } from '../api/hooks';
 import { getCookieConsent, openCookiePreferences } from '../lib/cookieConsent';
 import { useToast } from '../components/Toast';
@@ -467,11 +467,182 @@ export function SettingsPage() {
               <Card><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><h2 className="font-semibold">Workspace setup</h2><p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">Describe your work and prioritise existing navigation tools for this workspace.</p></div><Link to="/workspace-setup" className="inline-flex min-h-10 items-center rounded-md border border-zinc-200 px-4 text-sm font-semibold text-blue-700 dark:border-zinc-700 dark:text-blue-400">Open workspace setup</Link></div></Card>
               {me.workspace.mode === 'team' ? <Team /> : <Card><div className="p-4"><h2 className="font-semibold">Personal workspace</h2><p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">Invitations are disabled here. Create a separate team workspace above to collaborate.</p></div></Card>}
               <Account />
+              <RecoveryPackCard />
+              <DeleteAccountCard />
             </>}
             <PrivacyAndCookies />
           </>
         )}
       </div>
     </>
+  );
+}
+
+const RECOVERY_PACK_ACK =
+  'I understand that email verification is not required for my account. My recovery pack contains my account recovery codes, not my password. I am responsible for keeping these codes secure. If I lose access to my password and all recovery codes, account recovery may not be possible.';
+
+function RecoveryPackCard() {
+  const me = useSession();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const qc = useQueryClient();
+  const [pack, setPack] = useState<{ recoveryPack: { codes: string[]; createdAt: string; accountEmail: string }; text: string } | null>(null);
+  const [saved, setSaved] = useState(false);
+  const acknowledged = Boolean((me as { recoveryPackAcked?: boolean }).recoveryPackAcked);
+
+  const generate = useMutation({
+    mutationFn: () => post<{ recoveryPack: { codes: string[]; createdAt: string; accountEmail: string }; text: string }>('/auth/recovery-pack', {}),
+    onSuccess: (result) => { setPack(result); setSaved(false); },
+    onError: (e) => toast.error(e.message)
+  });
+  const acknowledge = useMutation({
+    mutationFn: () => post<{ recoveryPackAcked: boolean }>('/auth/recovery-pack/ack', { acknowledged: true }),
+    onSuccess: () => { qc.setQueryData(keys.me, { ...me, recoveryPackAcked: true }); setPack(null); toast.success('Recovery pack saved and confirmed.'); },
+    onError: (e) => toast.error(e.message)
+  });
+
+  const startGenerate = async () => {
+    const ok = await confirm({
+      title: 'Generate a new recovery pack?',
+      body: 'All unused recovery codes from your current pack stop working immediately. Your password does not change.',
+      confirmLabel: 'Generate new pack'
+    });
+    if (ok) generate.mutate();
+  };
+
+  const download = () => {
+    if (!pack) return;
+    const blob = new Blob([pack.text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'solution-velocity-recovery-pack.txt';
+    a.click();
+    URL.revokeObjectURL(url);
+    setSaved(true);
+  };
+
+  return (
+    <Card>
+      <CardHeader
+        title="Recovery pack"
+        subtitle="Ten one-time codes that recover your password without email. Never your password itself."
+        action={<Button variant="secondary" icon={<KeyRound className="h-4 w-4" />} loading={generate.isPending} onClick={() => void startGenerate()}>Generate new pack</Button>}
+      />
+      <div className="space-y-3 px-4 pb-4">
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Status:{' '}
+          {acknowledged && !pack ? (
+            <span className="font-medium text-emerald-700 dark:text-emerald-400">saved and confirmed.</span>
+          ) : (
+            <span className="font-medium text-amber-700 dark:text-amber-400">not confirmed yet — finish saving it below.</span>
+          )}
+        </p>
+        {pack && (
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-900">
+            <ol className="grid grid-cols-1 gap-1 sm:grid-cols-2" aria-label="New recovery codes">
+              {pack.recoveryPack.codes.map((code, index) => (
+                <li key={code} className="rounded-md bg-white px-2 py-1 font-mono text-sm ring-1 ring-zinc-200 dark:bg-zinc-950 dark:ring-zinc-800">
+                  <span className="mr-2 text-zinc-400">{index + 1}.</span>{code}
+                </li>
+              ))}
+            </ol>
+            <Button className="mt-3" icon={<Download className="h-4 w-4" />} onClick={download}>Download recovery pack</Button>
+            <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs leading-5 dark:text-zinc-300">
+              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-blue-600" checked={saved} onChange={(e) => setSaved(e.target.checked)} />
+              <span>{RECOVERY_PACK_ACK}</span>
+            </label>
+            <Button className="mt-2" disabled={!saved || acknowledge.isPending} loading={acknowledge.isPending} onClick={() => acknowledge.mutate()}>
+              Confirm pack saved
+            </Button>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function DeleteAccountCard() {
+  const toast = useToast();
+  const resetSession = useResetSession();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const status = useQuery({
+    queryKey: ['deletion', 'status'],
+    queryFn: () => get<{ consequences: string[]; status: { state: string; requestedAt?: string }; exportUrl: string }>('/auth/deletion'),
+    retry: false
+  });
+
+  const request = useMutation({
+    mutationFn: () => post<{ state: string; requestedAt: string }>('/auth/deletion', { password, confirm: true }),
+    onSuccess: () => {
+      setOpen(false);
+      toast.success('Your account is deactivated and the deletion request is pending review.');
+      resetSession(null);
+      window.location.replace('/login');
+    },
+    onError: (e) => toast.error(e.message)
+  });
+
+  const downloadData = async () => {
+    const response = await fetch('/api/auth/export', { credentials: 'include' });
+    if (!response.ok) { toast.error('Export failed. Try again.'); return; }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'solution-velocity-account-export.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const pending = status.data?.status.state === 'pending';
+
+  return (
+    <Card>
+      <CardHeader title="Delete your account" subtitle="Deactivate first, review second. Shared projects stay with their members." />
+      <div className="space-y-3 px-4 pb-4">
+        {pending ? (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200">
+            Your deletion request is pending review (requested {status.data?.status.requestedAt ? new Date(status.data.status.requestedAt).toLocaleString() : ''}).
+            Your account is deactivated, you cannot sign in, and your recovery codes no longer work.
+          </div>
+        ) : (
+          <>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-zinc-600 dark:text-zinc-400">
+              {(status.data?.consequences ?? []).map((line: string) => <li key={line}>{line}</li>)}
+            </ul>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" icon={<Download className="h-4 w-4" />} onClick={() => void downloadData()}>Download my data</Button>
+              <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => { setConfirmed(false); setPassword(''); setOpen(true); }}>Request account deletion</Button>
+            </div>
+          </>
+        )}
+      </div>
+      {open && (
+      <Modal onClose={() => setOpen(false)} title="Request account deletion">
+        <div className="space-y-4">
+          <ol className="list-decimal space-y-2 pl-5 text-sm text-zinc-600 dark:text-zinc-300">
+            {(status.data?.consequences ?? []).map((line: string) => <li key={line}>{line}</li>)}
+          </ol>
+          <Button variant="secondary" icon={<Download className="h-4 w-4" />} onClick={() => void downloadData()}>Download my data first</Button>
+          <Field label="Confirm with your password" htmlFor="delete-password">
+            <Input id="delete-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          </Field>
+          <label className="flex cursor-pointer items-start gap-2 text-sm leading-6">
+            <input type="checkbox" className="mt-1 size-4 shrink-0 accent-rose-600" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+            <span>I understand my account will be deactivated immediately, every device is signed out, and recovery codes stop working.</span>
+          </label>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button variant="danger" disabled={!confirmed || password.length < 1} loading={request.isPending} onClick={() => request.mutate()}>
+              Deactivate and request deletion
+            </Button>
+          </div>
+        </div>
+      </Modal>
+      )}
+    </Card>
   );
 }

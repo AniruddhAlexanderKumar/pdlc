@@ -5,12 +5,15 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  Download,
   Eye,
   EyeOff,
+  KeyRound,
   Lightbulb,
   LineChart,
   Mail,
   Rocket,
+  ShieldCheck,
   Sparkles
 } from 'lucide-react';
 import {
@@ -224,8 +227,11 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
   });
 
   const [acceptedTerms, setAcceptedTerms] = useState(false);
-  const [deliveryFailed, setDeliveryFailed] = useState(false);
-  const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
+  // Set once registration returns the one-time recovery pack; the workspace
+  // opens only after the user confirms the pack was saved.
+  const [packResult, setPackResult] = useState<PackResult | null>(null);
+  const [packSaved, setPackSaved] = useState(false);
+  const [packAckPending, setPackAckPending] = useState(false);
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -269,7 +275,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
 
   const registerMutation = useMutation({
     mutationFn: () =>
-      post<Me | { verificationRequired: true; email: string; emailDelivery: string }>('/auth/register', {
+      post<PackResult>('/auth/register', {
         name: form.name.trim(),
         email: form.email.trim(),
         password: form.password,
@@ -317,15 +323,9 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
     setClientError(null);
     registerMutation.mutate(undefined, {
       onSuccess: (result) => {
-        if ('verificationRequired' in result) {
-          setDeliveryFailed(result.emailDelivery !== 'sent');
-          setVerificationEmail(result.email);
-          return;
-        }
-        const nextPath = inviteToken ? '/' : safeReturnPath(params.get('next')) ?? (form.workspaceMode === 'solo' ? '/workspace' : '/');
-        // Re-read the session cookie on the destination. The guest route
-        // otherwise redirects as soon as the client cache becomes signed in.
-        window.location.replace(nextPath);
+        // Account created and signed in. Show the one-time recovery pack;
+        // the workspace opens after the user confirms the pack is saved.
+        setPackResult(result);
       }
     });
   }
@@ -348,11 +348,11 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
   };
 
   const next = params.get('next');
-  const signupClosed = mode === 'register' && !verificationEmail && !inviteToken && Boolean(cfg.data) && cfg.data?.allowSignup === false;
+  const signupClosed = mode === 'register' && !packResult && !inviteToken && Boolean(cfg.data) && cfg.data?.allowSignup === false;
   const emailVerificationRequired = Boolean(cfg.data?.emailVerification?.required);
 
-  if (mode === 'register' && !verificationEmail && !inviteToken && cfg.isLoading) return <Spinner label="Checking sign-up availability" />;
-  if (mode === 'register' && !verificationEmail && !inviteToken && cfg.isError) return <div><h1 className="text-2xl font-semibold">Unable to check sign-up</h1><p role="alert" className="mt-3 text-sm text-zinc-500">We couldn’t check whether account creation is available.</p><div className="mt-5 flex flex-wrap gap-3"><Button variant="secondary" onClick={() => void cfg.refetch()}>Try again</Button><Link to="/login" className="py-2 text-sm font-semibold text-blue-700">Log in</Link></div></div>;
+  if (mode === 'register' && !packResult && !inviteToken && cfg.isLoading) return <Spinner label="Checking sign-up availability" />;
+  if (mode === 'register' && !packResult && !inviteToken && cfg.isError) return <div><h1 className="text-2xl font-semibold">Unable to check sign-up</h1><p role="alert" className="mt-3 text-sm text-zinc-500">We couldn’t check whether account creation is available.</p><div className="mt-5 flex flex-wrap gap-3"><Button variant="secondary" onClick={() => void cfg.refetch()}>Try again</Button><Link to="/login" className="py-2 text-sm font-semibold text-blue-700">Log in</Link></div></div>;
 
   if (signupClosed) {
     return (
@@ -433,9 +433,14 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
 
         <div className="mt-6 space-y-3 text-center text-sm">
           <p>
-            <Link className="font-medium text-blue-600 hover:underline dark:text-blue-400" to="/forgot-password">
-              Forgot your password?
-            </Link>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <Link className="font-medium text-blue-600 hover:underline dark:text-blue-400" to="/forgot-password">
+                Forgot your password?
+              </Link>
+              <Link className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline dark:text-blue-400" to="/recover">
+                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" /> Use a recovery code
+              </Link>
+            </div>
           </p>
           <p className="text-zinc-500">
             Don’t have an account?{' '}
@@ -448,12 +453,76 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
     );
   }
 
-  if (verificationEmail) return <>
-    <Mail className="size-9 text-blue-700" aria-hidden="true" />
-    <h1 className="mt-3 text-2xl font-semibold">Confirm your email</h1>
-    <p className="mt-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">{deliveryFailed ? 'We could not send a link to' : 'We sent a link to'} <strong>{verificationEmail}</strong>. Open the latest link to activate your account. To request another link, log in again with your password.</p>
-    <Link className="mt-5 inline-block text-sm font-medium text-blue-700 underline" to="/login">Back to log in</Link>
-  </>;
+  if (packResult) {
+    const nextPath = inviteToken ? '/' : safeReturnPath(params.get('next')) ?? (form.workspaceMode === 'solo' ? '/workspace' : '/');
+    const downloadPack = () => {
+      const blob = new Blob([packResult.recoveryPackText], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'solution-velocity-recovery-pack.txt';
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+    const acknowledge = () => {
+      setPackAckPending(true);
+      post<{ recoveryPackAcked: boolean }>('/auth/recovery-pack/ack', { acknowledged: true })
+        .then(() => { window.location.replace(nextPath); })
+        .catch((error: unknown) => {
+          setPackAckPending(false);
+          setClientError(error instanceof Error ? error.message : 'Could not confirm. Try again.');
+        });
+    };
+    return (
+      <div className="space-y-4">
+        <ShieldCheck className="size-9 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+        <h1 className="text-2xl font-semibold tracking-tight">Save your recovery pack</h1>
+        <p className="text-sm leading-6 text-zinc-600 dark:text-zinc-400">
+          Your account is ready — no email confirmation is needed. Your recovery pack contains
+          <strong> ten one-time recovery codes</strong> you can use if you ever forget your password.
+          It does <strong>not</strong> contain your password.
+        </p>
+        {packResult.emailDelivery === 'sent' && (
+          <p className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-900 dark:border-blue-900/40 dark:bg-blue-950/20 dark:text-blue-200">
+            <Mail className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
+            We also emailed an optional confirmation link for {packResult.recoveryPack.accountEmail}. You can ignore it — your account already works.
+          </p>
+        )}
+        <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-900">
+          <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Your recovery codes</p>
+          <ol className="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-2" aria-label="Recovery codes">
+            {packResult.recoveryPack.codes.map((code, index) => (
+              <li key={code} className="rounded-md bg-white px-2 py-1 font-mono text-sm tracking-wide text-zinc-800 ring-1 ring-zinc-200 dark:bg-zinc-950 dark:text-zinc-100 dark:ring-zinc-800">
+                <span className="mr-2 text-zinc-400">{index + 1}.</span>{code}
+              </li>
+            ))}
+          </ol>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button type="button" icon={<Download className="h-4 w-4" aria-hidden="true" />} onClick={downloadPack}>
+              Download recovery pack
+            </Button>
+          </div>
+          <p className="mt-3 text-xs leading-5 text-zinc-600 dark:text-zinc-400">
+            Keep it somewhere safe and private — a password manager or a printed copy in a sealed envelope.
+            Do not email it or share it. Generating a new pack from Settings later disables these codes.
+          </p>
+        </div>
+        {clientError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{clientError}</p>}
+        <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-zinc-200 p-3 text-sm leading-6 dark:border-zinc-700">
+          <input
+            type="checkbox"
+            className="mt-1 size-4 shrink-0 accent-blue-600"
+            checked={packSaved}
+            onChange={(event) => { setPackSaved(event.target.checked); setClientError(null); }}
+          />
+          <span>{RECOVERY_PACK_ACK}</span>
+        </label>
+        <Button type="button" disabled={!packSaved || packAckPending} loading={packAckPending} onClick={acknowledge}>
+          Continue to My Workspace
+        </Button>
+      </div>
+    );
+  }
 
   // ── Mode: Register (Multi-Step Flow) ──────────────────────────────────────
   return (
@@ -734,6 +803,16 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
   );
 }
 
+/** Registration result carrying the one-time recovery pack. */
+type PackResult = Me & {
+  emailDelivery: 'sent' | 'unavailable' | 'failed' | 'not_required';
+  recoveryPack: { accountId: string; accountEmail: string; createdAt: string; codes: string[] };
+  recoveryPackText: string;
+};
+
+const RECOVERY_PACK_ACK =
+  'I understand that email verification is not required for my account. My recovery pack contains my account recovery codes, not my password. I am responsible for keeping these codes secure. If I lose access to my password and all recovery codes, account recovery may not be possible.';
+
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const [step, setStep] = useState<1 | 2>(1);
 
@@ -1004,6 +1083,83 @@ export function VerifyEmailPage() {
           </div>
         </>
       )}
+    </Shell>
+  );
+}
+
+export function RecoverPage() {
+  const [identifier, setIdentifier] = useState('');
+  const [code, setCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [clientError, setClientError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const mutation = useMutation({
+    mutationFn: () => post<{ ok: boolean; message: string }>('/auth/recover', { identifier: identifier.trim(), code: code.trim(), newPassword })
+  });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setClientError(null);
+    if (newPassword.length < 10 || !/[a-zA-Z]/.test(newPassword) || !/[^a-zA-Z]/.test(newPassword)) {
+      setClientError('Use at least 10 characters and mix letters with numbers or symbols.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setClientError('The passwords do not match.');
+      return;
+    }
+    mutation.mutate(undefined, { onSuccess: () => setDone(true) });
+  };
+
+  if (done) {
+    return (
+      <Shell>
+        <CheckCircle2 className="size-9 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+        <h1 className="mt-3 text-2xl font-semibold tracking-tight">Password updated</h1>
+        <p className="mt-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">
+          Your recovery code has been used and every other signed-in session was signed out.
+          Sign in with your new password.
+        </p>
+        <Link to="/login" className="mt-6 inline-block rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+          Go to sign in
+        </Link>
+      </Shell>
+    );
+  }
+
+  return (
+    <Shell>
+      <KeyRound className="size-9 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+      <h1 className="mt-3 text-2xl font-semibold tracking-tight">Recover your account</h1>
+      <p className="mt-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">
+        Enter your account email (or the account identifier from your recovery pack) and one unused
+        recovery code, then choose a new password. Each code works once. This does not need email access.
+      </p>
+      <form onSubmit={submit} className="mt-5 space-y-4">
+        <Field label="Account email or identifier" htmlFor="recover-identifier">
+          <Input id="recover-identifier" autoComplete="username" value={identifier} onChange={(e) => { setIdentifier(e.target.value); setClientError(null); }} required />
+        </Field>
+        <Field label="Recovery code" htmlFor="recover-code">
+          <Input id="recover-code" autoComplete="one-time-code" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" value={code} onChange={(e) => { setCode(e.target.value); setClientError(null); }} required />
+        </Field>
+        <Field label="New password" htmlFor="recover-password">
+          <Input id="recover-password" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => { setNewPassword(e.target.value); setClientError(null); }} required />
+        </Field>
+        <Field label="Confirm new password" htmlFor="recover-confirm">
+          <Input id="recover-confirm" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => { setConfirmPassword(e.target.value); setClientError(null); }} required />
+        </Field>
+        {clientError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{clientError}</p>}
+        <ErrorText error={mutation.error} />
+        <Button type="submit" loading={mutation.isPending} className="w-full">Set new password</Button>
+      </form>
+      <p className="mt-5 text-center text-sm text-zinc-500">
+        No recovery codes?{' '}
+        <Link className="font-medium text-blue-600 hover:underline dark:text-blue-400" to="/forgot-password">
+          Try email reset instead
+        </Link>{' '}
+        (confirmed addresses only)
+      </p>
     </Shell>
   );
 }

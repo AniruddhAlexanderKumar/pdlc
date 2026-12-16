@@ -37,12 +37,19 @@ const schema = z.object({
    */
   ALLOW_SIGNUP: bool.optional(),
   /**
-   * Whether new registrations must confirm their email address before a
-   * session is issued. Off by default: no SMTP transport is configured on
-   * every deployment, so making verification mandatory would lock new users
-   * out of their own workspace. Set to true once RESET_SMTP_* is configured.
+   * Legacy flag. Email verification is never mandatory: registration always
+   * issues a session immediately and SMTP is never required to create or use
+   * an account. When SMTP is configured a verification email is still offered
+   * as an optional step; unverified addresses are never presented as verified
+   * and are never used for password recovery.
    */
   REQUIRE_EMAIL_VERIFICATION: bool.optional(),
+  /**
+   * Whether administrators may complete pending account-deletion requests
+   * (irreversible PII removal). Stays false until the operator approves a
+   * retention policy — no retention period is assumed by default.
+   */
+  DELETION_COMPLETION_ENABLED: bool.default(false),
   /** Trust X-Forwarded-* headers from this many proxies (set to 1 behind nginx/Caddy). */
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   RESET_SMTP_HOST: z.string().default(''),

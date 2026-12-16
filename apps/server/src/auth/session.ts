@@ -42,9 +42,11 @@ function cookieOptions(expires: Date) {
 }
 
 export async function startSession(trx: Db, req: Request, res: Response, userId: string, workspaceId: string, expiresAt?: Date) {
+  // Sessions are never withheld for email verification (verification is an
+  // optional step). Only disabled accounts — e.g. a pending deletion — fail.
   const eligible = await trx.selectFrom('users').select('id').where('id', '=', userId)
-    .where('verification_pending', '=', false).where('is_disabled', '=', false).forShare().executeTakeFirst();
-  if (!eligible) throw forbidden('Account unavailable or awaiting email confirmation.');
+    .where('is_disabled', '=', false).forShare().executeTakeFirst();
+  if (!eligible) throw forbidden('Account unavailable.');
   const { token, hash } = newToken();
   const expires = expiresAt ?? new Date(Date.now() + config.SESSION_TTL_DAYS * DAY);
   await trx

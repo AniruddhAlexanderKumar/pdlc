@@ -3,6 +3,8 @@ import {useEffect,useRef,useState} from 'react';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import {Link,useBlocker} from 'react-router';
 import type {DesignDetail, DesignRevision, ExternalRevision, DiagramSource} from '@sv/shared';
+import {ORIGINAL_FILE_WARNING,ORIGINAL_FILE_SHARE_ACK} from '@sv/shared';
+import {StlViewer,parseStl} from '../cad/StlViewer';
 import {get,post,put} from '../api/client';
 import {useSession} from '../api/hooks';
 import {journeyKeys} from '../api/projectJourney';
@@ -14,12 +16,77 @@ import {ImportSource} from './ImportSource';
 import {Wireframes} from './Wireframes';
 import {exportDraft} from './export';
 
-export function ExternalSummary({value}:{value:ExternalRevision;path:string}) {
+export function ExternalSummary({value,path}:{value:ExternalRevision;path:string}) {
+  const [notice,setNotice]=useState('');
+  const [preview,setPreview]=useState<ArrayBuffer>();
+  const [shareOpen,setShareOpen]=useState(false);
+  const [shareAck,setShareAck]=useState(false);
+  const [shareBusy,setShareBusy]=useState(false);
+  const download=async()=>{
+    setNotice('');
+    const res=await fetch('/api'+path+'/original');
+    if(res.status===403){
+      const body=await res.json().catch(()=>({}) as {code?:string});
+      setNotice(body.code==='share_confirmation_required'
+        ?'The original uploader has not confirmed sharing this file with project members yet. Ask them to use “Share original with project members”.'
+        :'You cannot download this file.');
+      return;
+    }
+    if(!res.ok){setNotice('Download failed. Try again.');return;}
+    const blob=await res.blob();
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;a.download=value.file?.name??'original';a.click();
+    URL.revokeObjectURL(url);
+    setNotice('Downloaded. This file has not been antivirus-certified — scan it with your own tools before opening.');
+  };
+  const share=async()=>{
+    setShareBusy(true);setNotice('');
+    try{
+      const res=await fetch('/api'+path+'/file-share-ack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({acknowledgement:ORIGINAL_FILE_SHARE_ACK})});
+      const body=await res.json().catch(()=>({}) as {error?:string});
+      if(!res.ok)throw Error(body.error??'Could not confirm sharing.');
+      setShareOpen(false);setShareAck(false);
+      setNotice('Original file shared with project members under your acknowledgement.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Could not confirm sharing.');}
+    finally{setShareBusy(false);}
+  };
   return <div className="space-y-2 break-all rounded-lg border p-4 text-sm">
     <strong>{value.tool} · {value.version} {value.subsystem}</strong>
     <p>{value.description}</p><p>{value.issues}</p>
-    <p>Original files and external references are disabled pending security review. Saved records are retained.</p>
-    {value.file && <p>{value.file.name} ({value.file.bytes} bytes) · SHA-256 {value.file.sha256}</p>}
+    {value.file&&<>
+      <p className="font-medium">{value.file.name} ({value.file.bytes} bytes) · SHA-256 {value.file.sha256}</p>
+      <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{ORIGINAL_FILE_WARNING}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" onClick={()=>void download()}>Download original</Button>
+        {value.file.bytes<=5242880&&/\.stl$/i.test(value.file.name)&&<Button size="sm" variant="secondary" onClick={async()=>{
+          setNotice('');
+          try{
+            const response=await fetch('/api'+path+'/original');
+            if(!response.ok)throw Error();
+            const bytes=await response.arrayBuffer();
+            const mesh=parseStl(bytes);
+            if(!mesh.triangleCount||!mesh.positions.every(Number.isFinite)||!mesh.normals.every(Number.isFinite)||
+              !mesh.bounds.size.every(Number.isFinite)||!mesh.bounds.size.some(n=>n>0))throw Error();
+            setPreview(bytes);
+          }catch{setNotice('Cannot display this STL. The original is still available.');}
+        }}>Inspect saved STL</Button>}
+        {!shareAck&&<Button size="sm" variant="secondary" onClick={()=>setShareOpen(v=>!v)}>Share original with project members</Button>}
+      </div>
+      {preview&&<><p className="text-xs">Mesh preview · assumes millimetres. Contents and engineering accuracy are unverified.</p><StlViewer bytes={preview} inspect autoRotate={false}/></>}
+      {shareOpen&&<div className="space-y-2 rounded-lg border border-rose-300 bg-rose-50 p-3 dark:border-rose-900 dark:bg-rose-950/30">
+        <p className="font-medium text-rose-900 dark:text-rose-200">Share an unscanned file?</p>
+        <label className="flex cursor-pointer items-start gap-2 text-xs leading-5 text-rose-900 dark:text-rose-200">
+          <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-rose-600" checked={shareAck} onChange={e=>setShareAck(e.target.checked)}/>
+          <span>{ORIGINAL_FILE_SHARE_ACK}</span>
+        </label>
+        <div className="flex gap-2">
+          <Button size="sm" disabled={!shareAck||shareBusy} loading={shareBusy} onClick={()=>void share()}>Confirm and share</Button>
+          <Button size="sm" variant="secondary" onClick={()=>{setShareOpen(false);setShareAck(false);}}>Cancel</Button>
+        </div>
+      </div>}
+    </>}
+    {notice&&<p role="status" className="text-xs">{notice}</p>}
   </div>;
 }
 
@@ -81,7 +148,7 @@ export function ArtifactEditor({initial}:{initial:DesignDetail}) {
     if(!save.isPending&&confirm('Leave with unsaved work? Re-select any local file when you return.')) blocker.proceed();
     else blocker.reset();
   },[blocker,save.isPending]);
-  const locked=!!ext||!doc.canEdit||save.isPending||!!recovery;
+  const locked=!doc.canEdit||save.isPending||!!recovery;
   const fields={tool:'External tool',version:'External version',subsystem:'Subsystem (optional)',url:'HTTPS reference (optional)',description:'Design description',issues:'Open issues (optional)'};
   return <div className="mx-auto max-w-6xl space-y-4 p-4">
     <h1 className="text-2xl font-semibold">{doc.title}</h1>
@@ -110,7 +177,8 @@ export function ArtifactEditor({initial}:{initial:DesignDetail}) {
               onChange={e=>setSource({...source,external:{...ext,[k]:e.target.value}})}/></label>)}
           <label className="col-span-full text-sm">Original file · up to 10 MiB
             <input ref={pick} className="block max-w-full py-2" type="file" onChange={e=>setFile(e.target.files?.[0])}/></label>
-          <p className="col-span-full text-sm">Transfers are disabled. For interface evidence use PDF, PNG, JPEG or static SVG. Physical and mechanical designs accept PDF, STL, OBJ, GLB, glTF, STEP, IGES or DXF. CSV and JSON are documentation only. Use a simple filename.</p>
+          <p className="col-span-full text-sm">Accepted originals: PDF, PNG, JPEG, static SVG (interface evidence) and, for physical designs, STL, OBJ, GLB, glTF, STEP, IGES or DXF — plus CSV and JSON as documentation. Executables, scripts, archives and HTML are rejected. Use a simple filename.</p>
+          <p className="col-span-full rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{ORIGINAL_FILE_WARNING}</p>
         </div>:<Wireframes level={level} source={source} change={setSource} disabled={locked}/>}
         <label className="block text-sm">What changed?<Input value={summary} required={!!ext} minLength={ext?3:0} maxLength={200} onChange={e=>setSummary(e.target.value)}/></label>
         <Button type="submit" disabled={!dirty}>{ext?'Add new revision':'Save screens'}</Button>

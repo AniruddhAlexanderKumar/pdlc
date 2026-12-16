@@ -44,6 +44,10 @@ try {
   await page.getByRole('radio', { name: /Personal workspace/ }).check();
   await page.getByRole('checkbox', { name: /I agree to the Terms of Service/ }).check();
   await page.getByRole('button', { name: 'Create account' }).click();
+  // Step 4 of signup: the one-time recovery pack must be acknowledged first.
+  await page.getByRole('heading', { name: 'Save your recovery pack' }).waitFor();
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Continue to My Workspace' }).click();
   const tour = page.getByRole('region', { name: 'Find your next step' });
   await tour.getByText('Quick walkthrough').waitFor();
   await tour.getByRole('button', { name: 'Open practice step' }).click();
@@ -405,8 +409,8 @@ try {
   assert(await design.getByLabel('Save a new file version').isDisabled());
   const update = await page.request.post(base + '/api' + projectPath + '/records/files/' + getStep('Concept sketches and architecture').id + '?filename=lamp-updated.stl&recordId=' + fileRecord.id,
     { headers: { origin: base }, data: Buffer.from('new design bytes') });
-  assert.equal(update.status(),403);
-  assert.equal((await update.json()).code,'transfer_disabled');
+  assert.equal(update.status(),400);
+  assert.equal((await update.json()).code,'bad_request','malformed STL rejected by structure validation');
   assert.deepEqual((await api(projectPath + '/records')).records.find(r => r.id === fileRecord.id).versions,fileRecord.versions);
   await design.getByRole('link', { name: 'Lamp assembly' }).click();
   await page.getByRole('heading', { name: 'Lamp assembly' }).waitFor();
@@ -450,7 +454,8 @@ try {
   await release.getByText('Desk light v1', { exact: true }).click();
   assert.equal(await release.getByRole('link', { name: 'Download STL', exact: true }).getAttribute('href'), stlUrl);
   assert.equal(snapshot.records.find(item => item.kind === 'part').data.quantity, 2);
-  assert.equal((await page.request.get(base + '/api' + projectPath + '/records/files/' + oldVersion)).status(), 403);
+  // The author downloads their own preserved file version: authz allows it with hardening headers (was 403 pre-unblock).
+  assert.equal((await page.request.get(base + '/api' + projectPath + '/records/files/' + oldVersion)).status(), 200);
 
   const second = await api('/projects', 'POST', { name: 'Second project', key: 'SECOND', template: 'software' });
   await page.reload();
@@ -460,7 +465,8 @@ try {
   assert.equal(await page.getByRole('progressbar', { name: 'Journey progress' }).getAttribute('value'), '0');
   await page.getByRole('heading', { name: 'Learn and improve', exact: true }).waitFor();
   const foreignVersion = await page.request.get(base + `/api/journeys/projects/${second.id}/records/files/${oldVersion}`);
-  assert.equal(foreignVersion.status(), 403);
+  // A version id from another project: project membership fails first (404, not 403 — authz, not transfer gating).
+  assert.equal(foreignVersion.status(), 404);
   const foreignDesign = await page.request.post(base + `/api/journeys/projects/${second.id}/records`, {
     headers: { origin: base },
     data: {

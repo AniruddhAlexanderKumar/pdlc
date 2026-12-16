@@ -181,9 +181,9 @@ function DesignStudioHome() {
                   {solid&&<Button size="sm" type="submit" loading={create.isPending} disabled={journey.isLoading || !canLink || !title.trim()}>Create 3D model</Button>}
                   <Button size="sm" type="submit" value="diagram" variant="secondary" disabled={create.isPending || journey.isLoading || !canLink || !title.trim()}>Create diagram</Button>
                   {screens&&<Button size="sm" type="submit" value="wireframe" disabled={create.isPending||!canLink||!title.trim()}>Create wireframe</Button>}
-                  <Button size="sm" type="submit" value="external" variant="secondary" disabled>Use an external design tool</Button>
+                  <Button size="sm" type="submit" value="external" variant="secondary" disabled={create.isPending || journey.isLoading || !canLink || !title.trim()}>Use an external design tool</Button>
                 </div>
-                <p className="text-xs leading-5 text-zinc-600 dark:text-zinc-300">Original files and external references are disabled pending security review. Saved records are retained.</p>
+                <p className="text-xs leading-5 text-zinc-600 dark:text-zinc-300">Original files are user-provided and have not undergone antivirus certification. High-risk formats stay disabled.</p>
               </form>
               {(create.error || journey.error) && <p role="alert" className="text-sm text-rose-700 dark:text-rose-400">{(create.error || journey.error)?.message}</p>}
             </Card>

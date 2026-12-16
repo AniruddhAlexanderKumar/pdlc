@@ -108,7 +108,7 @@ export function StepWork({ projectId, activity, locked = false, onContinue, defa
     {activity.skipped && activity.skipReason && <p className="break-words"><strong>Marked not applicable</strong> · {activity.skipReason}</p>}
     {policy && activity.state === 'available' && canWrite && <Button size="sm" variant="secondary" loading={status.isPending} onClick={() => status.mutate({ activityId: activity.id, status: 'in_progress' })}>Start work</Button>}
     {needDesign && canWrite && !me.demo && <Link className="inline-flex min-h-10 items-center rounded-md bg-[#16598d] px-4 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500" to={projectHref(`/designs?project=${projectId}&step=${activity.id}`)}>Open Design Studio</Link>}
-    {needDesign && canWrite && !me.demo && <p className="text-sm">Use a built-in Studio editor. External files and links are disabled pending security review.</p>}
+    {needDesign && canWrite && !me.demo && <p className="text-sm">Use a built-in Studio editor, or start an external design in Design Studio to upload original files. External links are never fetched automatically.</p>}
     {data.isError ? <div role="alert">
       <p>{data.error.message}</p>
       <Button className="mt-2" variant="secondary" size="sm" onClick={() => void data.refetch()}>Retry loading work</Button>
@@ -440,7 +440,7 @@ export function StepFiles({ projectId, activity, disabled }: { projectId: string
       </details>
     </div>)}
     {!disabled && <>{uploadInput('Attach an existing file')}
-      <p className="text-xs text-zinc-500">File uploads and downloads are disabled pending security review. Saved versions are retained.</p>
+      <p className="text-xs text-zinc-500">Uploaded files are user-provided and have not undergone antivirus certification. Saved versions are retained.</p>
     </>}
     {!disabled && available.length > 0 && <label className="block">Link a design
       <Select value="" disabled={link.isPending} onChange={event => event.target.value && link.mutate(event.target.value)}>

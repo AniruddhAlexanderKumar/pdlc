@@ -35,25 +35,34 @@ const fixtures={
  csv:'part,count\ncase,4\n',json:'{"parts":["case"]}'
 };
 fixtures.stp=fixtures.step;fixtures.igs=fixtures.iges;fixtures.jpeg=fixtures.jpg;
-const {document}=await api('/designs',{title:'Protected native design',projectId:project.id,productId:null});
 const large=Buffer.alloc(10485761);
 for(const [ext,data] of Object.entries(fixtures)){
  const bytes=Buffer.from(data);
  const name='sample.'+ext;
+ // Structure validation still rejects oversized, malformed and HTML payloads.
  for(const invalid of [large,Buffer.from('not a valid file'),Buffer.from('<html><script>bad()</script></html>')])
    assert.throws(()=>identify(name,invalid),undefined,ext);
  assert.deepEqual(identify(name,bytes),{name,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')});
- const denied=await api('/designs',{title:name,projectId:project.id,productId:null,format:'external'},403);
- assert.match(denied.error,/disabled pending security review/);
+ // Each supported format gets its own external design; the record itself is allowed now.
+ const {document}=await api('/designs',{title:name,projectId:project.id,productId:null,format:'external'});
  const meta={expectedRevision:1,tool:'Test suite',version:'A',description:'Attachment transport sample',issues:'',subsystem:'',url:'',summary:'First export',name};
  const path=origin+'/api/designs/'+document.id;
  const upload=await fetch(path+'/external',{method:'POST',headers:{origin,cookie,'content-type':'application/octet-stream',
    'x-design-metadata':encodeURIComponent(JSON.stringify(meta))},body:bytes});
- assert.equal(upload.status,403,ext);
- assert.equal((await upload.json()).code,'transfer_disabled');
+ assert.equal(upload.status,200+1,ext+': upload accepted after structure validation');
+ const uploaded=await upload.json();
+ assert.equal(uploaded.file.name,name);
+ assert.equal(uploaded.file.bytes,bytes.length);
+ assert.match(uploaded.file.sha256,/^[0-9a-f]{64}$/);
+ assert.equal(uploaded.file.scanStatus,'unscanned');
+ // Author download works and carries the hardened attachment headers.
  const response=await fetch(path+'/revisions/2/original',{headers:{origin,cookie}});
- assert.equal(response.status,403);
- assert.equal((await response.json()).code,'transfer_disabled');
- assert.equal((await api('/designs/'+document.id)).document.headRevision,1);
- console.log('PASS format validation and transfer denial',ext);
+ assert.equal(response.status,200,ext);
+ assert.equal(response.headers.get('x-content-type-options'),'nosniff');
+ assert.match(response.headers.get('content-disposition'),/attachment/);
+ assert.match(response.headers.get('x-file-warning'),/has not undergone antivirus certification/);
+ assert.match(response.headers.get('content-security-policy'),/default-src 'none'/);
+ assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes);
+ assert.equal((await api('/designs/'+document.id)).document.headRevision,2);
+ console.log('PASS format validation, upload and hardened download',ext);
 }

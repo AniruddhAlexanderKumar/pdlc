@@ -153,7 +153,7 @@ export function Wireframes({source,change,disabled=false,level='beginner'}:{leve
           {screen.elements.map(e=><option key={e.id} value={e.id}>{e.type} · {e.label}</option>)}</Select></label>
         {item&&<>
           <label>Element text<Input maxLength={120} value={item.label} onChange={e=>patch({label:e.target.value})}/></label>
-          {item.type==='Image'&&<input type="file" disabled title="Images disabled pending security review" aria-label="PNG image" accept="image/png" className="w-full" onChange={e=>{
+          {item.type==='Image'&&<input type="file" aria-label="PNG image" accept="image/png" className="w-full" onChange={e=>{
             const file=e.target.files?.[0];if(!file)return;
             if(file.size>44000||file.type!=='image/png'){setError('Choose a PNG under 44 KB.');return;}
             const reader=new FileReader();reader.onload=()=>{const image=String(reader.result);

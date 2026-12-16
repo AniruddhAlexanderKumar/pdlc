@@ -25,6 +25,8 @@ export interface UsersTable {
   verification_pending: Generated<boolean>;
   /** When a self-registered account accepted the Terms of Service and Privacy Policy. */
   terms_accepted_at: Date | null;
+  /** When the user confirmed the recovery pack was saved (never implies email verification). */
+  recovery_pack_ack_at: Date | null;
   /** DashboardSettings from @sv/shared; write with JSON.stringify. */
   dashboard_layout: ColumnType<unknown, string | null | undefined, string | null>;
   /** Per-account workspace shell preferences. */
@@ -637,6 +639,23 @@ export interface DecisionsTable {
   created_at: CreatedAt;
 }
 
+export interface RecoveryCodesTable {
+  id: Generated<string>;
+  user_id: string;
+  /** SHA-256 of the normalized code; plaintext is never stored. */
+  code_hash: string;
+  created_at: CreatedAt;
+  used_at: Date | null;
+  invalidated_at: Date | null;
+}
+
+export interface DeletionRequestsTable {
+  user_id: string;
+  state: Generated<'pending' | 'completed'>;
+  requested_at: CreatedAt;
+  completed_at: Date | null;
+}
+
 export interface FeedbackItemsTable {
   id: Generated<string>;
   workspace_id: string;
@@ -716,6 +735,8 @@ export interface Database {
   test_results: TestResultsTable;
   decisions: DecisionsTable;
   feedback_items: FeedbackItemsTable;
+  recovery_codes: RecoveryCodesTable;
+  deletion_requests: DeletionRequestsTable;
 }
 
 export type UserRow = Selectable<UsersTable>;

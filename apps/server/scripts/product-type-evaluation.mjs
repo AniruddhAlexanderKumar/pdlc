@@ -83,8 +83,8 @@ for (const [category, idea] of cases) {
           method:'POST',headers:{origin,cookie,'content-type':'application/octet-stream'},
           body:'Disposable study fixture. No observed difference between groups. Limited sample.'
         });
-        assert.equal(file.status,403);
-        assert.equal((await file.json()).code,'transfer_disabled');
+        assert.equal(file.status,400);
+        assert.equal((await file.json()).code,'bad_request','unsupported .txt rejected by format validation');
         const blocked = await fetch(origin+'/api/journeys/activities/'+step.id,{
           method:'PATCH',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify({status:'completed'})
         });

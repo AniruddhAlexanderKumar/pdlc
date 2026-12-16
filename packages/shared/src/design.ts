@@ -26,8 +26,31 @@ export type DesignDocument = {
   headRevision: number;
   createdAt: string; updatedAt: string; canEdit: boolean;
 };
-export type DesignDetail<Source = DiagramSource> = { document: DesignDocument; source: Source };
+/** Security metadata for an unscanned original file on the head revision. */
+export type DesignFileInfo = {
+  revision: number;
+  name: string;
+  bytes: number;
+  sha256: string;
+  /** Always 'unscanned' — format validation is not antivirus certification. */
+  scanStatus: 'unscanned';
+  warning: string;
+  /** True once the uploader explicitly confirmed sharing with project members. */
+  sharedAcked: boolean;
+  uploadedBySelf: boolean;
+};
+export type DesignDetail<Source = DiagramSource> = { document: DesignDocument; source: Source; file?: DesignFileInfo };
 export type DesignRevision = { revision: number; summary: string; authorName: string | null; createdAt: string };
+
+/** Shown wherever a user-provided original file is uploaded or downloaded. */
+export const ORIGINAL_FILE_WARNING =
+  'This file was provided by a user. It has been checked against the supported format list, ' +
+  'but it has not undergone antivirus certification. Download only if you trust the sender.';
+/** The exact acknowledgement a user must confirm before sharing an unscanned original. */
+export const ORIGINAL_FILE_SHARE_ACK =
+  'I understand this file has not undergone antivirus certification, may contain malware, and I choose to share it with project members under my responsibility.';
+/** Formats accepted for original-file uploads (structure-checked; executables rejected). */
+export const ORIGINAL_FILE_TYPES = ['png', 'jpg', 'jpeg', 'pdf', 'step', 'stp', 'iges', 'igs', 'dxf', 'glb', 'gltf', 'stl', 'obj', 'csv', 'json', 'svg'] as const;
 
 export const frameControls = ['Text','Button','Input','Card','Rectangle','Image'] as const;
 export type FrameControl = {
