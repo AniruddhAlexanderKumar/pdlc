@@ -175,3 +175,19 @@ jobs:
           SMOKE_URL=http://localhost:4000 DESIGN_PROJECT_MIB=1 node --import tsx apps/server/scripts/storage-accounting.mjs project || failures=1
           SMOKE_URL=http://localhost:4000 DESIGN_WORKSPACE_MIB=1 node --import tsx apps/server/scripts/storage-accounting.mjs workspace || failures=1
           exit "$failures"
+      - name: Restore isolated PostgreSQL archive and compare all public tables
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$GITHUB_WORKSPACE"
+          archive="$RUNNER_TEMP/fixture.dump"
+          node apps/server/scripts/release-digest.mjs > "$RUNNER_TEMP/source.digest"
+          docker exec "$PG_CONTAINER" pg_dump -U postgres -Fc founders_boundary_test > "$archive"
+          sha256sum "$archive" > "$archive.sha256"
+          docker exec "$PG_CONTAINER" createdb -U postgres recovery_test
+          sha256sum -c "$archive.sha256"
+          docker exec -i "$PG_CONTAINER" pg_restore -U postgres --single-transaction -d recovery_test < "$archive"
+          DATABASE_URL="${DATABASE_URL%/*}/recovery_test" node apps/server/scripts/release-digest.mjs > "$RUNNER_TEMP/recovered.digest"
+          cmp "$RUNNER_TEMP/source.digest" "$RUNNER_TEMP/recovered.digest"

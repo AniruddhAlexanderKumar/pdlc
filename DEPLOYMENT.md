@@ -427,3 +427,5 @@ The final/release-verification push runs CI with native experimental CAD off. Th
 ## SV Core release remediation
 
 See [remediation acceptance](UPDATED_OWNER_ACTIONS.md) for the closed configuration. CI runs the positive sketch smoke on its own temporary test API process. Experimental CAD stays off for release checks. Countdown expiry never changes authorization.
+
+CI uses the disposable PostgreSQL 17 service's own client tools after integration processes exit. It checks a custom archive, restores transactionally into a new recovery_test database and requires identical public table and original integrity reports. The archive stays on the ephemeral runner. This check does not exercise offsite backups, rollback or production recovery targets.
