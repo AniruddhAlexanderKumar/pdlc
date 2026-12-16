@@ -45,3 +45,26 @@ The remote already contained both technical commits and documentation through 81
 - Node 24 typecheck, 329 unit tests, production build, migrations through 053, release-config, loopback release-mail, release-containment and the three storage races passed. The build emitted source map warnings. Development browser logs showed duplicate React key warnings during concurrent tests. Their source was not isolated.
 - A fresh custom pg_dump and single-transaction pg_restore into a second disposable database produced identical release-digest reports with SHA-256 adb2390d9a8e4432b0e8a98c863bc618887fdd41b5a79600d35ea8712342ed68. This does not establish production recovery targets.
 - The follow-up local Docker build started on the baseline and was cancelled under disk pressure. The final image build and health evidence comes exclusively from the hosted technical run. No external acceptance changed.
+
+## Current assessment
+
+The remote already included corrections through 6858fb1. The original verification tip and parent matched the supplied hashes. Both original job logs were retrieved again. The eight failures above were reproduced with scripts extracted from a883bbb against the local remediation server with CAD off, using fresh synthetic accounts. This isolates the policy conflict without reverting the app. All four original timeouts matched the original locators and the four failed requests returned 403.
+
+### Additional findings and changes
+
+- CI previously checked that a fixture report existed without restoring it. Commit c599ca1 updates .github/workflows/ci.yml and DEPLOYMENT.md. After integration processes exit, the service's PostgreSQL 17 tools dump the synthetic database and verify the archive checksum. A single-transaction restore into a fresh database must match the source digest report byte for byte. The check includes stored design originals. Failure stops acceptance.
+- A repeated React console warning was traced to ProjectTrace and ConceptBoard using the same sibling key on the concepts tab. In bfeee7d, apps/web/src/pages/DesignStudioHome.tsx gives the concept panel a distinct prefix while retaining project-specific remounting. The new assertion in apps/web/scripts/studio-review-smoke.mjs failed before the fix and passed afterward. No layout, file permissions or release settings changed.
+
+### Local evidence
+
+- Node 24.22.3 passed typecheck, production build, release-config and 329 tests across four suites with zero failures and zero skips. Migrations reached 053. Disposable PostgreSQL 17 and Chromium were used. The local mail sink, assistant-environment, assistant-controlled, release-containment and all three corrected server scripts passed. Controlled provider fallback and accounting do not demonstrate live service quality or cost. The optional live Orbit case remained skipped.
+- A separate local PostgreSQL 17 container passed migration and containment, then the new CI recovery commands. Archive SHA-256 was `ebe9250b855dc142c62a31d8a19196dcc170129974ec9b1465f7a38e66ccbfd9`. Both reports hashed to `bb62719986c36db2430beee83e58c6e3cacf8c0a751e2c071c68e8a4a7d17535` across 89 tables and one seven-byte original. This synthetic rehearsal preceded the panel-only fix.
+- Local Docker builds stopped with an npm exit-handler error. A temporary offline build using cached dependencies compiled the application but ran out of disk during image assembly. No local image health pass is claimed. The hosted job uses the unmodified Dockerfile.
+- All five corrected browser scripts passed locally. Journey UI timed out once at Mark step done during disk exhaustion, then passed unchanged after temporary build cache cleanup. The timeout's cause was not established. Only the isolated sketch process enabled CAD. The release configuration kept it off.
+
+### Final technical CI
+
+[Run 49712540907](https://github.com/AniruddhAlexanderKumar/pdlc/actions/runs/49712540907) succeeded. Both logs identify `bfeee7d0081628fb8d882206ca76c24e3f01bddd`. Both jobs executed and no job step was skipped.
+
+- [Static 153136303800](https://github.com/AniruddhAlexanderKumar/pdlc/actions/runs/49712540907/job/153136303800) passed typecheck, configuration, all 329 tests and production build.
+- [Database and browser 153136304321](https://github.com/AniruddhAlexanderKumar/pdlc/actions/runs/49712540907/job/153136304321) passed migrations, mail fixture, Docker build and health, administrative checks, all eight corrected scripts, containment, account export, ten categories, three levels at four widths, quota races and the new recovery comparison. The optional live Orbit subcheck was skipped inside the browser script. No live provider, inbox delivery, approved scanner, staging rehearsal or independent sign-off is inferred.

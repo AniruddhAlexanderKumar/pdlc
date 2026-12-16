@@ -16,3 +16,7 @@
 3. Authenticate verdicts. Record engine and signature versions, timestamp, exact object identity, hash and outcome. Only a current clean match may be promoted atomically after rechecking permissions, revision and quotas. Pending, unavailable, errored, indeterminate, infected, stale or mismatched results must remain inaccessible. Reject replay, clean up orphaned reservations and retain evidence per policy.
 4. Enforce the same authorization and verdict on every read, HEAD, derivative, cache, snapshot and restore. Reconcile historical objects and backups before use. Retain original bytes unchanged. Revoke clearance on changes or expired policy.
 5. Independent specialist must witness clean and rejected fixtures, outage and retry, concurrent uploads, all quota scopes, cross-workspace and role changes, historical restores, cache revocation and no leakage. Repeat end-to-end format/hash, trace drift, evidence completion and rollback scenarios on the pinned image. Record redacted audit IDs and signed findings before changing any guard.
+
+## Recovery evidence
+
+The [current assessment](REMEDIATION_TEST_RESULTS.md#current-assessment) includes a synthetic archive restore and original integrity comparison. A matching digest proves preservation of the tested bytes. It supplies no malware verdict. Keep restored records behind the same transfer denial. Require fresh authorization and a valid verdict before any future release of restored bytes.
