@@ -27,6 +27,7 @@ import { ApiError, get, post } from '../../api/client';
 import { safeReturnPath } from '../../lib/returnPath';
 import { useMe, useResetSession } from '../../api/hooks';
 import { Button, Field, Input, Select, Spinner, cx } from '../../components/ui';
+import { LaunchCountdownBanner } from '../../components/LaunchCountdown';
 
 export function Logo({ className = '' }: { className?: string }) {
   return (
@@ -531,6 +532,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
 
       {step === 1 && (
         <>
+          {!inviteToken && <LaunchCountdownBanner />}
           <h1 className="text-2xl font-semibold tracking-tight">
             {inviteToken ? 'Join workspace' : 'Get Started'}
           </h1>

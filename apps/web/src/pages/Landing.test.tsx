@@ -46,6 +46,13 @@ test('landing leads with Get Started and never links to pricing', () => {
   assert.doesNotMatch(page, /forever free|free forever|free plan/i);
 });
 
+test('landing shows hours left till launch in a side widget', () => {
+  const page = renderToStaticMarkup(<MemoryRouter><LandingPage /></MemoryRouter>);
+  assert.match(page, /Launching Dec 19/);
+  assert.match(page, /\d+h \d{2}m/);
+  assert.match(page, /left till launch/);
+});
+
 test('sign-in offers a clear link back to the landing page', () => {
   const client = new QueryClient();
   const page = renderToStaticMarkup(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/login?next=%2Fdesigns']}><AuthPage mode="login" /></MemoryRouter></QueryClientProvider>);

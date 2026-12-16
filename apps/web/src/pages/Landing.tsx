@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowRight, ArrowUpRight, Check, PenTool, Route, Sparkles } from 'lucide-react';
 import { Link } from 'react-router';
 import { PublicBrand } from '../components/marketing/PublicBrand';
+import { LaunchSideWidget } from '../components/LaunchCountdown';
 import { EducationSection } from '../components/marketing/EducationSection';
 import { openCookiePreferences } from '../lib/cookieConsent';
 
@@ -105,6 +106,7 @@ export function LandingPage() {
   return <div className="landing min-h-full bg-white text-[#17384e] selection:bg-[#cdebe8]">
     <a href="#main-content" className="sr-only z-50 bg-white p-3 text-sm font-semibold text-blue-800 focus:not-sr-only focus:fixed focus:left-2 focus:top-2">Skip to content</a>
     <SiteHeader />
+    <LaunchSideWidget />
     <main id="main-content">
       <section className="border-b border-[#d9e9e9] bg-[#eef6f5] px-5 py-12 sm:px-8 sm:py-16 lg:px-12 lg:py-20">
         <div className="mx-auto grid max-w-[1344px] items-center gap-9 lg:grid-cols-[minmax(0,0.73fr)_minmax(0,1.27fr)] lg:gap-10 xl:gap-14">
