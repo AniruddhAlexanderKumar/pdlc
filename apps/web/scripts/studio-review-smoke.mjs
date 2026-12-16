@@ -8,6 +8,10 @@ const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH 
   args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try {
   const page = await browser.newPage({viewport:{width:390,height:850}});
+  const duplicateKeys = [];
+  page.on('console', message => {
+    if (message.text().includes('Encountered two children with the same key')) duplicateKeys.push(message.text());
+  });
   page.setDefaultTimeout(15000);
   const request = async (client, method, path, data, status) => {
     const result = await client.fetch(base+'/api'+path,{method,data,headers:{origin:base}});
@@ -90,5 +94,6 @@ try {
   await page.getByText(/Dimensions: 10.0 × 10.0 × 0.0 mm/).waitFor();
   await page.getByRole('slider',{name:/Section depth/}).fill('30');
   await page.getByRole('combobox',{name:/Section axis/}).selectOption('0');
+  assert.deepEqual(duplicateKeys, [], 'Studio panels must have distinct React keys');
   console.log('PASS concept board, project isolation, selection permissions, pinned revision comments, version switching and local STL inspection');
 } finally {await browser.close();}
