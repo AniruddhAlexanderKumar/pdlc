@@ -4,6 +4,8 @@
 
 @theme {
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --color-sv-primary: #16598d;
+  --color-sv-primary-hover: #124c79;
 }
 
 html,
@@ -14,6 +16,15 @@ body,
 
 body {
   @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+}
+
+::selection {
+  color: #123451;
+  background: #dcecf7;
+}
+
+:focus-visible {
+  outline-color: #16598d;
 }
 
 @keyframes xp-pop {
@@ -38,10 +49,35 @@ body {
 .burst-piece { animation: burst 1.1s ease-out forwards; }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-xp-pop, .animate-rise, .burst-piece { animation-duration: 0.01s; }
+  .animate-xp-pop, .animate-rise, .burst-piece,
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
   .landing *, .landing *::before, .landing *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 
 .graph-workspace { --graph-node-bg: #fff; --graph-text: #18181b; }
 .dark .graph-workspace { --graph-node-bg: #18181b; --graph-text: #fafafa; }
 .graph-workspace:fullscreen { overflow: auto; }
+
+/* Keep native controls usable in dense editors and on touch screens. */
+@layer base {
+  summary {
+    cursor: pointer;
+    padding-block: .5rem;
+    font-weight: 500;
+  }
+  :where(h1, h2, h3, [role="alert"]) { overflow-wrap: anywhere; }
+  :where(input, select, textarea, fieldset) { min-width: 0; }
+  input[type="number"] { font-variant-numeric: tabular-nums; }
+  @media (pointer: coarse) {
+    :where(summary, button, select) { min-height: 44px; }
+  }
+}
+.dark :focus-visible { outline-color: #93c5fd; }
+@media (max-width: 640px) {
+  :is(input, textarea, select):focus { font-size: 16px; }
+}

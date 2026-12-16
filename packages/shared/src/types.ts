@@ -38,6 +38,8 @@ export interface Me {
   };
   /** Present until the founder completes the two-question onboarding. */
   onboarding?: OnboardingState | null;
+  /** True once the user confirmed the recovery pack was saved (never implies email verification). */
+  recoveryPackAcked?: boolean;
 }
 
 /** What the founder told us when they signed up, plus where it put them. */

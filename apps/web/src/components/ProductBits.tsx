@@ -20,7 +20,7 @@ export function productMetrics(product: Product, materials: Map<string, Material
 export function ProductThumb({ name, imageUrl, size = 'md' }: { name: string; imageUrl: string; size?: 'sm' | 'md' | 'lg' }) {
   const [broken, setBroken] = useState(false);
   const dim = size === 'sm' ? 'h-8 w-8 text-[11px]' : size === 'lg' ? 'h-14 w-14 text-base' : 'h-10 w-10 text-xs';
-  if (imageUrl && !broken) {
+  if (imageUrl.startsWith('/') && !imageUrl.startsWith('//') && !broken) {
     return <img src={imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} className={cx(dim, 'shrink-0 rounded-lg object-cover')} />;
   }
   const initials = name

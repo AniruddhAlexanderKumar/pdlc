@@ -1,5 +1,7 @@
 # Dashboard personalization
 
+Personal accounts open **My Workspace** at `/workspace`. It shows their projects, the next saved Journey action and the account's last project destination. The configurable dashboard remains accessible from workspace browsing at `/dashboard`.
+
 Dashboard settings are available under **Settings → Personalization → Dashboard** and from the dashboard's **Customize** action. Layouts are stored in the existing `users.dashboard_layout` JSONB column, scoped to the authenticated account. The ordered list of visible widgets provides position and width; compact/expanded controls spacing and the number of rows in project widgets. The five older presets and previously saved custom layouts remain readable. Unsaved edits are not stored until applied. Reset uses an executive layout for owners/admins and a personal layout for members.
 
 The new project widgets query the current authenticated workspace, with assigned issues filtered to the signed-in user. Project counts and issue completion are derived from persisted project/issue records; open dependencies use recorded `depends_on` relationships. Lists are capped at six rows (three in compact mode), while totals are independent of those limits. Product-task deadlines come from existing product tasks and are workspace-wide, not personal assignments. The chart bars for projects link to their actual issue lists. Widget settings do not alter project or product records.

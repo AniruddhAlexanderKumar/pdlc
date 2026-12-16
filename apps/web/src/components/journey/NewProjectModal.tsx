@@ -6,7 +6,6 @@ import {
   ADAPTIVE_CATEGORIES,
   ADAPTIVE_CATEGORY_LABELS,
   ADAPTIVE_LIFECYCLE,
-  inferAdaptiveCategory,
   type AdaptiveJourneyProposal,
   type AdaptiveLifecycle,
   type AdaptiveProfile,
@@ -147,7 +146,7 @@ export function NewProjectModal({
   }
 
   function currentProfile(includeAnswer = true): ProfileContext {
-    const profile = { ...context, category: categoryEdited ? context.category : inferAdaptiveCategory(idea) };
+    const profile = { ...context, category: categoryEdited ? context.category : undefined };
     for (const field of ['audience', 'objective', 'experience', 'resources', 'budget'] as const) {
       profile[field] = profile[field]?.trim() || undefined;
     }
@@ -328,12 +327,18 @@ export function NewProjectModal({
         {step === 'review' && proposal && (
           <>
             {studioRecommended && <div className="space-y-2 rounded-lg bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-950/60 dark:text-blue-100">
-              <p>We recommend starting in Design Studio. Sketch your idea and list any materials you already know you’ll need.
+              <p>We recommend starting in Design Studio. {proposal?.plan.stages.flatMap(stage => stage.activities).find(step => step.completionPolicy.studioRequired)?.description}
                 Finish the design task before moving on to prototyping or testing.</p>
             </div>}
             <h3 ref={reviewHeading} tabIndex={-1} className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">
               {proposal.plan.profile.category ? ADAPTIVE_CATEGORY_LABELS[proposal.plan.profile.category] : 'Your development path'}
             </h3>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => {
+              setContext(preview.variables?.profile ?? currentProfile());
+              setQuestionIndex(questions.length - 1);
+              preview.reset();
+              setStep('context');
+            }}>{proposal.plan.profile.category === 'other' ? 'What will people use or receive?' : 'Change product type'}</Button>
             <Field label="Project name" htmlFor={`${formId}-name`}>
               <Input id={`${formId}-name`} required maxLength={120} value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
             </Field>

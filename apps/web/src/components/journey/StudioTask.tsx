@@ -1,3 +1,4 @@
+import { useProjectHref } from '../../personal-workspace/context';
 import { Link } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { JourneyActivity, JourneyStageView } from '@sv/shared';
@@ -9,6 +10,7 @@ import { Button } from '../ui';
 import { RecordForm } from './StepWork';
 
 export function StudioJourneyPlan({ projectId, stages }: { projectId: string; stages: JourneyStageView[] }) {
+  const projectHref = useProjectHref();
   return <details className="rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-700">
     <summary className="cursor-pointer font-semibold">View the full Journey plan</summary>
     <ol className="mt-3 space-y-3">
@@ -17,7 +19,7 @@ export function StudioJourneyPlan({ projectId, stages }: { projectId: string; st
         {stage.description && <p className="text-zinc-600 dark:text-zinc-300">{stage.description}</p>}
         <ul className="mt-1 list-disc space-y-1 pl-5">
           {stage.activities.map(activity => <li key={activity.id}>
-            <Link className="underline" to={`/?project=${projectId}&step=${activity.id}`}>{activity.title}</Link>
+            <Link className="underline" to={projectHref(`/?project=${projectId}&step=${activity.id}`)}>{activity.title}</Link>
             {activity.completionPolicy?.studioRequired ? ' · Design Studio required' : activity.completionPolicy?.optional ? ' · Optional' : ''}
             {activity.description && <p className="text-zinc-600 dark:text-zinc-300">{activity.description}</p>}
           </li>)}
@@ -28,6 +30,7 @@ export function StudioJourneyPlan({ projectId, stages }: { projectId: string; st
 }
 
 export function StudioTask({ projectId, activity }: { projectId: string; activity: JourneyActivity }) {
+  const projectHref = useProjectHref();
   const me = useSession();
   const qc = useQueryClient();
   const records = useJourneyRecords(projectId);
@@ -49,7 +52,7 @@ export function StudioTask({ projectId, activity }: { projectId: string; activit
       {!complete && assigned && available && <Button size="sm" loading={finish.isPending}
         disabled={Boolean(activity.missingEvidence?.length) || save.isPending}
         onClick={() => finish.mutate({ activityId: activity.id, status: 'completed' })}>Complete design task</Button>}
-      {!assigned && <p><Link className="underline" to={`/?project=${projectId}&step=${activity.id}`}>Open the Journey step</Link> to view or manage the assignment.</p>}
+      {!assigned && <p><Link className="underline" to={projectHref(`/?project=${projectId}&step=${activity.id}`)}>Open the Journey step</Link> to view or manage the assignment.</p>}
     </div>}
     <details className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
       <summary className="cursor-pointer font-semibold">Add materials (optional)</summary>

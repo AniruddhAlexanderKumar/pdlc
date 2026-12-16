@@ -124,6 +124,24 @@ try {
       await page.getByRole('button',{name:'2024-01-01: 40'}).click();
       await page.getByText('2024-01-01 · 40',{exact:true}).waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      // Exercise actual administrator data and controls under the existing test identity.
+      for (const route of ['/admin','/analytics','/admin/assistant']) {
+        const assistant = route === '/admin/assistant';
+        const endpoint = assistant ? '/api/assistant-admin/usage/stats' : '/api/admin/overview';
+        const loaded = page.waitForResponse(response => response.url().endsWith(endpoint));
+        await page.goto(new URL(route,base).href);
+        assert.equal((await loaded).status(),200);
+        const refresh = page.getByRole('button',{name:assistant ? 'Refresh stats' : 'Refresh admin records'});
+        await refresh.waitFor();
+        const updated = page.waitForResponse(response => response.url().endsWith(endpoint));
+        await refresh.click();
+        assert.equal((await updated).status(),200);
+        for (const width of [340,390,768,1280]) {
+          await page.setViewportSize({width,height:844});
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),route+' at '+width);
+        }
+        await page.setViewportSize({width:390,height:844});
+      }
       assert.deepEqual(errors,[]);
     } finally { await browser.close(); }
   }

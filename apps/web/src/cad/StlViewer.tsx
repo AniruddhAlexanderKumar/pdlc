@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Box, RotateCcw } from 'lucide-react';
+import { Box, Minus, Plus, RotateCcw } from 'lucide-react';
 import { Spinner } from '../components/ui';
 
 type StlViewerProps = ({ url: string; bytes?: never } | { bytes: ArrayBuffer; url?: never }) & {
@@ -397,6 +397,9 @@ export function StlViewer({
     gl.clearColor(0.09, 0.11, 0.14, 1.0); // Slate 900 background
 
     const triangleCount = mesh.triangleCount;
+    // Fit the bounding sphere within the narrower camera angle at the reset zoom.
+    const radius = Math.hypot(...boundsSize) / maxSpan || 1;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let isRunning = true;
 
     function render() {
@@ -413,7 +416,7 @@ export function StlViewer({
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
       // Auto-turntable spin when not user dragging
-      if (autoRotate && !rotRef.current.isDragging) {
+      if (autoRotate && !reducedMotion.matches && !rotRef.current.isDragging) {
         rotRef.current.y += 0.007;
       }
 
@@ -426,7 +429,9 @@ export function StlViewer({
       model = mat4RotateY(model, rotRef.current.y);
 
       let view = mat4Identity();
-      view = mat4Translate(view, 0, 0, -rotRef.current.zoom);
+      const halfAngle = Math.atan(Math.tan(Math.PI / 8) * Math.min(1, aspect));
+      const distance = 1.15 * radius / Math.sin(halfAngle);
+      view = mat4Translate(view, 0, 0, -distance * rotRef.current.zoom / 2.5);
 
       const mvp = mat4Multiply(proj, mat4Multiply(view, model));
 
@@ -477,9 +482,13 @@ export function StlViewer({
     rotRef.current.isDragging = false;
   };
 
+  const zoomBy = (delta: number) => {
+    rotRef.current.zoom = Math.max(1.2, Math.min(8, rotRef.current.zoom + delta));
+  };
+
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
-    rotRef.current.zoom = Math.max(1.2, Math.min(8.0, rotRef.current.zoom + e.deltaY * 0.003));
+    zoomBy(e.deltaY * 0.003);
   };
 
   const resetView = () => {
@@ -526,12 +535,29 @@ export function StlViewer({
 
       <canvas
         ref={canvasRef}
+        tabIndex={0}
+        aria-label="3D preview. Arrow keys rotate, plus and minus zoom, Home resets the view."
+        onKeyDown={event => {
+          if (event.altKey || event.metaKey || event.ctrlKey) return;
+          const view = rotRef.current;
+          switch (event.key) {
+            case 'ArrowLeft': view.y -= 0.15; break;
+            case 'ArrowRight': view.y += 0.15; break;
+            case 'ArrowUp': view.x = Math.max(-Math.PI / 2, view.x - 0.15); break;
+            case 'ArrowDown': view.x = Math.min(Math.PI / 2, view.x + 0.15); break;
+            case '+': case '=': zoomBy(-0.3); break;
+            case '-': zoomBy(0.3); break;
+            case 'Home': resetView(); break;
+            default: return;
+          }
+          event.preventDefault();
+        }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onWheel={handleWheel}
-        className="h-full w-full cursor-grab active:cursor-grabbing touch-none block"
+        className="h-full w-full cursor-grab focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white active:cursor-grabbing touch-none block"
       />
 
       {/* Floating HUD controls & metrics */}
@@ -540,22 +566,28 @@ export function StlViewer({
           <div className="absolute top-3 left-3 flex flex-col gap-1 text-[11px] text-slate-400 pointer-events-none">
             <span className="font-semibold text-slate-200">Interactive 3D Preview</span>
             <span className="font-mono text-[10px]">
-              {mesh.triangleCount.toLocaleString()} facets · Drag to orbit · Scroll to zoom
+              {mesh.triangleCount.toLocaleString()} facets · Drag or use arrows
             </span>
           </div>
 
-          <div className="absolute top-3 right-3 flex items-center gap-1.5 z-10">
+          <div className="absolute top-2 right-2 flex flex-col items-center gap-1 z-10">
+            <button type="button" aria-label="Zoom in" className="grid size-10 place-items-center rounded bg-slate-800 text-white" onClick={() => zoomBy(-0.3)}>
+              <Plus size={16} />
+            </button>
+            <button type="button" aria-label="Zoom out" className="grid size-10 place-items-center rounded bg-slate-800 text-white" onClick={() => zoomBy(0.3)}>
+              <Minus size={16} />
+            </button>
             <button
               type="button"
               onClick={resetView}
               title="Reset View"
-              className="rounded bg-slate-800/80 p-1.5 text-slate-300 backdrop-blur hover:bg-slate-700 hover:text-white transition-colors"
+              className="grid size-10 place-items-center rounded bg-slate-800/80 p-1.5 text-slate-300 backdrop-blur hover:bg-slate-700 hover:text-white transition-colors"
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          <div className="absolute bottom-3 left-3 text-[10px] text-slate-400 font-mono bg-slate-950/60 backdrop-blur px-2.5 py-1 rounded border border-slate-800 pointer-events-none">
+          <div className="absolute bottom-3 left-3 right-3 w-fit max-w-[90%] text-[10px] text-slate-400 font-mono bg-slate-950/60 backdrop-blur px-2.5 py-1 rounded border border-slate-800 pointer-events-none">
             Dimensions: {mesh.bounds.size[0].toFixed(1)} × {mesh.bounds.size[1].toFixed(1)} × {mesh.bounds.size[2].toFixed(1)} mm
           </div>
         </>

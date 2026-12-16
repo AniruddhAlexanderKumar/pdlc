@@ -1,3 +1,4 @@
+import { ProjectTrace } from '../components/journey/ProjectTrace';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
@@ -44,6 +45,8 @@ import { OperatorApprovalCard } from '../components/assistant/OperatorApprovalCa
 import { OperatorRunTrace, policyLabel } from '../components/assistant/OperatorRunTrace';
 import { OperatorStatusPanel } from '../components/assistant/OperatorStatusPanel';
 import { Button, Input, Modal, Spinner, Textarea, cx, useConfirm } from '../components/ui';
+
+import { useActiveProject, useProjectHref } from '../personal-workspace/context';
 
 type Conversation = {
   id: string;
@@ -195,11 +198,14 @@ function applyStreamEventToRun(prev: AssistantRunRecord, ev: AssistantStreamEven
 export function AssistantPage() {
   const me = useSession();
   // Changing workspace remounts the stateful component so no conversation or draft follows the user.
-  return <AssistantWorkspace key={`${me.user.id}:${me.workspace.id}`} />;
+  const project = useActiveProject();
+  return <AssistantWorkspace key={`${me.user.id}:${me.workspace.id}:${project?.id ?? 'legacy'}`} />;
 }
 
 function AssistantWorkspace() {
   const me = useSession();
+  const scope = useActiveProject();
+  const projectHref = useProjectHref();
   const isAdmin = Boolean(me.user.isAdmin);
   const qc = useQueryClient();
   const confirm = useConfirm();
@@ -211,13 +217,16 @@ function AssistantWorkspace() {
   const [projectSwitchError, setProjectSwitchError] = useState('');
   const guide = useWalkthrough();
   const thread = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
+  const [showLatest, setShowLatest] = useState(false);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [designId, setDesignId] = useState(() => params.get('design'));
   const [activityId, setActivityId] = useState(() => params.get('step'));
   const [downloadError, setDownloadError] = useState('');
   const [id, setId] = useState<string | null>(null);
+  useEffect(() => { followLatest.current = true; setShowLatest(false); }, [id]);
   const [projectId, setProjectId] = useState(() => {
-    const paramProject = params.get('project');
+    const paramProject = scope?.id ?? params.get('project');
     if (paramProject) {
       setSelectedProjectId(me.workspace.id, paramProject);
       return paramProject;
@@ -228,6 +237,9 @@ function AssistantWorkspace() {
   const [draft, setDraft] = useState(() => params.get('prompt') ?? '');
   const [error, setError] = useState('');
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+  const restoreChat = useRef(Boolean(scope && !params.has('step') && !params.has('design') && !params.has('prompt')));
+  const conversationKey = (cid: string | null) => ['assistant-conversation', me.workspace.id, cid, scope?.id];
+  const projectQuery = scope ? `projectId=${encodeURIComponent(scope.id)}` : '';
 
   // Admin operator mode/policy state + live run streaming state
   const [draftMode, setDraftMode] = useState<AssistantMode>('workspace');
@@ -238,35 +250,35 @@ function AssistantWorkspace() {
   const [runActionError, setRunActionError] = useState('');
   const [streamNonce, setStreamNonce] = useState(0);
 
-  // Adopt deep-linked project/prompt once, then clean the URL so reloads do not replay them.
+  // Keep project and evidence references in the URL. A suggested draft is consumed once.
   useEffect(() => {
-    if (!params.has('project') && !params.has('prompt') && !params.has('step') && !params.has('design')) return;
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        next.delete('project');
-        next.delete('prompt');
-        next.delete('step');
-        next.delete('design');
-        return next;
-      },
-      { replace: true }
-    );
+    if (!params.has('prompt')) return;
+    setParams(current => {
+      const next = new URLSearchParams(current);
+      next.delete('prompt');
+      return next;
+    }, { replace: true });
   }, [params, setParams]);
 
   const conversations = useQuery({
-    queryKey: ['assistant-conversations', me.workspace.id, search],
-    queryFn: () => get<Conversation[]>(`/assistant/conversations?q=${encodeURIComponent(search)}`),
+    queryKey: ['assistant-conversations', me.workspace.id, scope?.id, search],
+    queryFn: () => get<Conversation[]>(`/assistant/conversations?q=${encodeURIComponent(search)}&${projectQuery}`),
     enabled: !me.demo
   });
+  useEffect(() => {
+    if (!restoreChat.current || !conversations.isSuccess || search) return;
+    restoreChat.current = false;
+    const chat = conversations.data.find(item => item.project_id === scope?.id);
+    if (chat) setId(chat.id);
+  }, [conversations.data, conversations.isSuccess, scope?.id, search]);
   const projects = useQuery({
     queryKey: ['projects'],
     queryFn: () => get<Project[]>('/projects'),
     enabled: !me.demo
   });
   const selected = useQuery({
-    queryKey: ['assistant-conversation', me.workspace.id, id],
-    queryFn: () => get<ConversationData>(`/assistant/conversations/${id}`),
+    queryKey: conversationKey(id),
+    queryFn: () => get<ConversationData>(`/assistant/conversations/${id}?${projectQuery}`),
     enabled: !!id && !me.demo
   });
   const usage = useQuery({
@@ -298,7 +310,7 @@ function AssistantWorkspace() {
   const refresh = (cid?: string) => {
     qc.invalidateQueries({ queryKey: ['assistant-conversations', me.workspace.id] });
     qc.invalidateQueries({ queryKey: ['assistant-usage', me.workspace.id] });
-    if (cid) qc.invalidateQueries({ queryKey: ['assistant-conversation', me.workspace.id, cid] });
+    if (cid) qc.invalidateQueries({ queryKey: conversationKey(cid) });
   };
 
   const refreshWorkspace = () => {
@@ -309,62 +321,50 @@ function AssistantWorkspace() {
 
   // Clear stale localStorage projectId if project no longer exists in this workspace.
   useEffect(() => {
-    if (id || !projects.isSuccess || !projectId) return;
+    if (scope || id || !projects.isSuccess || !projectId) return;
     if (!projects.data.some((p) => p.id === projectId)) {
       setProjectId('');
       setSelectedProjectId(me.workspace.id, null);
     }
-  }, [id, projects.isSuccess, projects.data, projectId, me.workspace.id]);
+  }, [scope, id, projects.isSuccess, projects.data, projectId, me.workspace.id]);
 
   const switchProject = useMutation({
-    mutationFn: async (nextProject: Project | null) => {
-      const nextId = nextProject ? nextProject.id : null;
-      if (id) {
-        await patch(`/assistant/conversations/${id}`, { projectId: nextId });
+    mutationFn: async (nextProject: Project | null) => nextProject,
+    onSuccess: nextProject => {
+      const nextId = nextProject?.id ?? null;
+      if (nextId !== projectId) {
+        setId(null);
+        setActivityId(null);
+        setDesignId(null);
+        setActiveRun(null);
+        setStreamingDelta('');
+        setError('');
+        setLastFailedPrompt(null);
       }
-      return nextProject;
-    },
-    onSuccess: async (nextProject) => {
-      const nextId = nextProject ? nextProject.id : null;
       setProjectSwitchError('');
       setProjectId(nextId ?? '');
-      setActivityId(null);
-      setDesignId(null);
+      setParams(current => {
+        const next = new URLSearchParams(current);
+        next.delete('step');
+        next.delete('design');
+        if (nextId) next.set('project', nextId);
+        else next.delete('project');
+        return next;
+      }, { replace: true });
       setSelectedProjectId(me.workspace.id, nextId);
-      if (id) {
-        qc.setQueryData<ConversationData>(['assistant-conversation', me.workspace.id, id], (prev) =>
-          prev
-            ? {
-                ...prev,
-                conversation: {
-                  ...prev.conversation,
-                  project_id: nextId,
-                  project_name: nextProject?.name ?? null,
-                  project_key: nextProject?.key ?? null
-                }
-              }
-            : prev
-        );
-        await qc.invalidateQueries({ queryKey: ['assistant-conversation', me.workspace.id, id] });
-        await qc.invalidateQueries({ queryKey: ['assistant-conversations', me.workspace.id] });
-      }
-      await qc.invalidateQueries({ queryKey: ['projects'] });
       setShowChooseProject(false);
-    },
-    onError: (err: Error) => {
-      setProjectSwitchError(err.message);
     }
   });
 
   // Keep local projectId + shared localStorage in sync with the active conversation's server project_id.
   useEffect(() => {
-    if (!active || active.id !== id || switchProject.isPending) return;
+    if (scope || !active || active.id !== id || switchProject.isPending) return;
     const serverProjectId = active.project_id ?? '';
     if (serverProjectId !== projectId) {
       setProjectId(serverProjectId);
       setSelectedProjectId(me.workspace.id, active.project_id ?? null);
     }
-  }, [active, id, projectId, me.workspace.id, switchProject.isPending]);
+  }, [scope, active, id, projectId, me.workspace.id, switchProject.isPending]);
 
   // Re-attach live streaming/polling if the selected conversation already has an active run (e.g. after reload).
   useEffect(() => {
@@ -406,7 +406,7 @@ function AssistantWorkspace() {
         pollTimer = null;
       }
       await Promise.all([
-        qc.invalidateQueries({ queryKey: ['assistant-conversation', me.workspace.id, convId] }),
+        qc.invalidateQueries({ queryKey: conversationKey(convId) }),
         qc.invalidateQueries({ queryKey: ['assistant-conversations', me.workspace.id] }),
         qc.invalidateQueries({ queryKey: ['assistant-usage', me.workspace.id] })
       ]);
@@ -496,7 +496,7 @@ function AssistantWorkspace() {
     onSuccess: (_res, body) => {
       setError('');
       if (id) {
-        qc.setQueryData<ConversationData>(['assistant-conversation', me.workspace.id, id], (prev) =>
+        qc.setQueryData<ConversationData>(conversationKey(id), (prev) =>
           prev ? { ...prev, conversation: { ...prev.conversation, ...body } } : prev
         );
         qc.invalidateQueries({ queryKey: ['assistant-conversations', me.workspace.id] });
@@ -549,6 +549,7 @@ function AssistantWorkspace() {
         }
         const result = await post<StartRunResponse>(`/assistant/conversations/${target}/runs`, {
           content: text,
+          expectedProjectId: scope?.id,
           activityId: activityId ?? undefined,
           designId: designId ?? undefined,
           mode: runMode,
@@ -564,7 +565,7 @@ function AssistantWorkspace() {
       setError('');
       setLastFailedPrompt(null);
       setRunActionError('');
-      const queryKey = ['assistant-conversation', me.workspace.id, outcome.target];
+      const queryKey = conversationKey(outcome.target);
       const { userMessage, run } = outcome.result;
       setActiveRun(run);
       qc.setQueryData<ConversationData>(queryKey, (prev) => {
@@ -633,7 +634,7 @@ function AssistantWorkspace() {
     onSuccess: async ({ run }) => {
       setRunActionError('');
       setActiveRun((prev) => ({ ...run, toolCalls: run.toolCalls ?? prev?.toolCalls }));
-      await qc.invalidateQueries({ queryKey: ['assistant-conversation', me.workspace.id, run.conversationId] });
+      await qc.invalidateQueries({ queryKey: conversationKey(run.conversationId) });
       setStreamingDelta('');
       refresh(run.conversationId);
     },
@@ -766,7 +767,7 @@ function AssistantWorkspace() {
       : unlinkedRuns.find((r) => r.status === 'running' || r.status === 'awaiting_approval') ?? null;
 
   useEffect(() => {
-    if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
+    if (thread.current && followLatest.current) thread.current.scrollTop = thread.current.scrollHeight;
   }, [
     selected.data?.messages.length,
     selected.data?.runs?.length,
@@ -782,8 +783,14 @@ function AssistantWorkspace() {
     setId(null);
     setActivityId(null);
     setDesignId(null);
+    setParams(current => {
+      const next = new URLSearchParams(current);
+      next.delete('step');
+      next.delete('design');
+      return next;
+    }, { replace: true });
     setShowHistory(false);
-    setProjectId(getSelectedProjectId(me.workspace.id) ?? '');
+    setProjectId(scope?.id ?? getSelectedProjectId(me.workspace.id) ?? '');
     setDraft('');
     setError('');
     setLastFailedPrompt(null);
@@ -802,8 +809,9 @@ function AssistantWorkspace() {
   };
 
   // Active project for the current chat/workspace
-  const journeyProjectId = (id ? active?.project_id : projectId) || null;
+  const journeyProjectId = scope?.id ?? ((id ? active?.project_id : projectId) || null);
   const activeProject = useMemo(() => {
+    if (scope) return scope;
     if (!journeyProjectId) return null;
     const found = projects.data?.find((p) => p.id === journeyProjectId);
     if (found) return { id: found.id, key: found.key, name: found.name };
@@ -811,7 +819,7 @@ function AssistantWorkspace() {
       return { id: active.project_id, key: active.project_key, name: active.project_name };
     }
     return null;
-  }, [journeyProjectId, projects.data, id, active]);
+  }, [scope, journeyProjectId, projects.data, id, active]);
 
   const journey = useProjectJourney(journeyProjectId);
   const designRecords = useJourneyRecords(designId ? journeyProjectId : null);
@@ -862,7 +870,7 @@ function AssistantWorkspace() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-3 p-3 sm:p-5">
-      <WorkspaceWalkthrough guide={guide} surface="assistant" projectId={journeyProjectId ?? undefined} />
+      {!scope && <WorkspaceWalkthrough guide={guide} surface="assistant" projectId={journeyProjectId ?? undefined} />}
       <section
         className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
         aria-label={`Chat with ${ASSISTANT_PRODUCT_NAME}`}
@@ -873,20 +881,20 @@ function AssistantWorkspace() {
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
                 {isAdmin && activeMode === 'operator' ? <Terminal className="size-5" aria-hidden="true" /> : <Sparkles className="size-5" aria-hidden="true" />}
               </span>
-              <h1 className="text-lg font-semibold sm:text-xl">{ASSISTANT_PRODUCT_NAME}</h1>
+              <h1 aria-label={scope ? `${ASSISTANT_PRODUCT_NAME} [${scope.name}]` : undefined} className="min-w-0 break-words text-lg font-semibold sm:text-xl">{ASSISTANT_PRODUCT_NAME}{scope && <span className="block text-sm font-medium text-zinc-600 dark:text-zinc-300">Project · {scope.name}</span>}</h1>
               {isAdmin && operatorAvailable && activeMode === 'operator' && (
                 <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300">
                   Server Operator · {policyLabel(activePolicy)}
                 </span>
               )}
             </div>
-            <Button
+            {!scope && <Button
               size="sm"
               variant="secondary"
               className="order-3 max-w-full min-w-0 sm:order-none"
               icon={activeProject
                 ? <FolderKanban className="size-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-                : <Globe className="size-4 shrink-0 text-zinc-500" aria-hidden="true" />}
+                : <Globe className="size-4 shrink-0 text-zinc-600 dark:text-zinc-400" aria-hidden="true" />}
               onClick={() => {
                 setProjectSwitchError('');
                 setShowChooseProject(true);
@@ -895,8 +903,8 @@ function AssistantWorkspace() {
               title={activeProject ? `Switch project from ${activeProject.name}` : 'Choose a project for this chat'}
             >
               <span className="truncate">{activeProject ? `${activeProject.key} · ${activeProject.name}` : 'General chat'}</span>
-              <ChevronDown className="size-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
-            </Button>
+              <ChevronDown className="size-3.5 shrink-0 text-zinc-600 dark:text-zinc-400" aria-hidden="true" />
+            </Button>}
           </div>
 
           <div className="flex flex-wrap gap-1">
@@ -1004,7 +1012,7 @@ function AssistantWorkspace() {
               )}
             </div>
 
-            <div className="flex items-center gap-3 text-[11px] text-zinc-500">
+            <div className="flex items-center gap-3 text-[11px] text-zinc-600 dark:text-zinc-400">
               {capabilities && (
                 <span>
                   {capabilities.tools?.length ?? 0} tools · {capabilities.mcpServers?.filter((s) => s.connected).length ?? 0} MCP
@@ -1029,7 +1037,7 @@ function AssistantWorkspace() {
                 onChange={(e) => setSearch(e.target.value)}
               />
             </label>
-            <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-zinc-500">Recent conversations</p>
+            <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">Recent conversations</p>
             {conversations.isError && (
               <p role="alert" className="mt-2 text-sm text-rose-700">
                 Could not load conversations.
@@ -1062,7 +1070,7 @@ function AssistantWorkspace() {
                     {c.title}
                   </button>
                   <div className="flex items-center justify-between gap-2">
-                    <p className="truncate text-xs text-zinc-500">
+                    <p className="truncate text-xs text-zinc-600 dark:text-zinc-400">
                       {c.project_name
                         ? `${c.project_key ? `${c.project_key} · ` : ''}${c.project_name}`
                         : 'General mode'}
@@ -1106,10 +1114,10 @@ function AssistantWorkspace() {
                   Clear conversation
                 </Button>
               )}
-              <p className="mt-2 text-xs leading-5 text-zinc-500">
+              <p className="mt-2 text-xs leading-5 text-zinc-600 dark:text-zinc-400">
                 Orbit may send your question and selected project details to the configured AI service. Keep passwords and sensitive information out of chat. Conversations are private to your account within this workspace.
               </p>
-              <p className="mt-1 text-xs text-zinc-500">
+              <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
                 {usage.isError
                   ? 'Usage status unavailable'
                   : usage.data
@@ -1122,12 +1130,12 @@ function AssistantWorkspace() {
                 · Quick Journey summaries use saved project data.
               </p>
               {isAdmin && usage.data?.providers?.length ? (
-                <p className="mt-1 text-xs text-zinc-500">
+                <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
                   AI providers in order: {usage.data.providers.join(' → ')}. Requests may fall back if an earlier provider is unavailable.
                 </p>
               ) : null}
               {isAdmin && usage.data?.history.length ? (
-                <details className="mt-2 text-xs text-zinc-500">
+                <details className="mt-2 text-xs text-zinc-600 dark:text-zinc-400">
                   <summary className="cursor-pointer">Recent AI usage</summary>
                   <ul className="mt-1 space-y-1">
                     {usage.data.history.map((u, i) => (
@@ -1141,6 +1149,8 @@ function AssistantWorkspace() {
               {journeyProjectId && (
                 <details className="text-sm">
                   <summary className="cursor-pointer font-semibold">Project documents and drafts</summary>
+                  <ProjectTrace key={journeyProjectId} projectId={journeyProjectId} designId={designId ?? undefined} />
+                  <Button size="sm" variant="secondary" onClick={() => fillDraft('Prepare a project review with missing evidence, design decisions and pending changes.')}>Prepare project review</Button>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <a
                       href={`/api${recordsPath(journeyProjectId)}/brief`}
@@ -1169,7 +1179,7 @@ function AssistantWorkspace() {
           {focusedActivity && journeyProjectId && (
             <Link
               className="mt-3 inline-block text-sm font-medium text-blue-700 underline dark:text-blue-300"
-              to={`/?project=${journeyProjectId}&step=${focusedActivity.id}`}
+              to={projectHref(`/?project=${journeyProjectId}&step=${focusedActivity.id}`)}
             >
               Back to {focusedActivity.title}
             </Link>
@@ -1177,7 +1187,7 @@ function AssistantWorkspace() {
           {focusedDesign && journeyProjectId && (
             <Link
               className="mt-3 block w-fit text-sm font-medium text-blue-700 underline dark:text-blue-300"
-              to={designUrl(focusedDesign.kind, focusedDesign.id, journeyProjectId, focusedActivity?.id ?? focusedDesign.activityId ?? undefined)}
+              to={projectHref(designUrl(focusedDesign.kind, focusedDesign.id, journeyProjectId, focusedActivity?.id ?? focusedDesign.activityId ?? undefined))}
             >
               Back to {focusedDesign.label} · version {focusedDesign.revision}
             </Link>
@@ -1185,14 +1195,17 @@ function AssistantWorkspace() {
           {journeyProjectId && !focusedDesign && (
             <Link
               className="mt-3 block w-fit text-sm font-medium text-blue-700 underline dark:text-blue-300"
-              to={`/designs?project=${journeyProjectId}${focusedActivity ? `&step=${focusedActivity.id}` : ''}`}
+              to={projectHref(`/designs?project=${journeyProjectId}${focusedActivity ? `&step=${focusedActivity.id}` : ''}`)}
             >
               Open project designs
             </Link>
           )}
         </div>
 
-        <div ref={thread} className="flex h-[clamp(11rem,calc(100dvh-31rem),34rem)] flex-col gap-4 overflow-y-auto sm:h-[47dvh] sm:min-h-52 bg-zinc-50/80 p-4 sm:p-5 dark:bg-zinc-950/50" role="log" aria-label="Messages">
+        <div ref={thread} onScroll={({ currentTarget: el }) => {
+          followLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+          setShowLatest(!followLatest.current);
+        }} tabIndex={0} className="flex h-[clamp(16rem,46dvh,34rem)] flex-col gap-4 overflow-y-auto sm:h-[47dvh] sm:min-h-52 bg-zinc-50/80 p-4 sm:p-5 dark:bg-zinc-950/50" role="log" aria-label="Messages">
           {!id && (
             <div className="max-w-[88%] self-start rounded-2xl rounded-tl-sm border border-zinc-200 bg-white p-4 text-sm leading-6 dark:border-zinc-800 dark:bg-zinc-900">
               {isAdmin && activeMode === 'operator' ? (
@@ -1305,7 +1318,7 @@ function AssistantWorkspace() {
               <div key={m.id} className="flex flex-col gap-2">
                 {linkedRun && <OperatorRunTrace run={linkedRun} isAdmin={isAdmin} />}
                 <article className={`min-w-0 max-w-[90%] sm:max-w-[82%] ${m.role === 'user' ? 'self-end' : 'self-start'}`}>
-                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
                     {m.role === 'user' ? 'You' : ASSISTANT_PRODUCT_NAME}
                   </p>
                   <div
@@ -1321,10 +1334,10 @@ function AssistantWorkspace() {
                       components={{
                         a: ({ children }) => <span>{children}</span>,
                         img: () => null,
-                        pre: ({ children }) => <pre className="overflow-x-auto rounded bg-zinc-200 p-3 text-xs dark:bg-zinc-950">{children}</pre>,
-                        table: ({ children }) => <table className="my-2 border-collapse text-left">{children}</table>,
+                        pre: ({ children }) => <pre tabIndex={0} aria-label="Code" className="overflow-x-auto rounded bg-zinc-200 p-3 text-xs leading-5 dark:bg-zinc-950">{children}</pre>,
+                        table: ({ children }) => <div role="region" aria-label="Response table" tabIndex={0} className="my-2 overflow-x-auto"><table className="border-collapse text-left">{children}</table></div>,
                         td: ({ children }) => <td className="border px-2 py-1">{children}</td>,
-                        th: ({ children }) => <th className="border px-2 py-1">{children}</th>
+                        th: ({ children }) => <th scope="col" className="border bg-zinc-100 px-2 py-2 dark:bg-zinc-800">{children}</th>
                       }}
                     >
                       {m.content}
@@ -1334,13 +1347,13 @@ function AssistantWorkspace() {
                     <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                       <span className="text-zinc-500">Sources:</span>
                       {displaySources.map((s, i) => (
-                        <Link key={i} to={s.url} className="text-blue-700 underline dark:text-blue-400">
+                        <Link key={i} to={projectHref(s.url)} className="inline-flex min-h-9 min-w-9 items-center text-blue-700 underline dark:text-blue-400">
                           {s.title}
                         </Link>
                       ))}
                     </div>
                   )}
-                  {m.role === 'assistant' && m.content.includes('*AI-generated guidance.') && (
+                  {m.role === 'assistant' && (m.content.includes('*AI-generated guidance.') || m.content.startsWith('### Recorded project review')) && (
                     <div className="mt-2 flex flex-wrap items-center gap-3">
                       <Button size="sm" variant="secondary" onClick={() => saveDraft(m.content)}>
                         Download draft
@@ -1348,7 +1361,7 @@ function AssistantWorkspace() {
                       {journeyProjectId && (
                         <Link
                           className="text-sm font-medium text-blue-700 underline dark:text-blue-300"
-                          to={`/?project=${journeyProjectId}${activityId ? `&step=${activityId}` : ''}`}
+                          to={projectHref(`/?project=${journeyProjectId}${activityId ? `&step=${activityId}` : ''}`) + '#journey-updates'}
                           state={{
                             journeyDraft: {
                               projectId: journeyProjectId,
@@ -1542,6 +1555,16 @@ function AssistantWorkspace() {
           </div>
         )}
 
+        {showLatest && <div className="flex justify-center py-1">
+          <Button size="sm" variant="secondary" onClick={() => {
+            const log = thread.current;
+            if (!log) return;
+            followLatest.current = true;
+            log.scrollTop = log.scrollHeight;
+            log.focus({ preventScroll: true });
+            setShowLatest(false);
+          }}>Latest messages</Button>
+        </div>}
         <form onSubmit={submit} className="border-t border-zinc-200 p-3 sm:p-4 dark:border-zinc-800">
           <div className="flex items-end gap-2">
             <label htmlFor="assistant-message" className="sr-only">
@@ -1571,8 +1594,8 @@ function AssistantWorkspace() {
               Send
             </Button>
           </div>
-          <p className="mt-2 text-xs leading-5 text-zinc-500">
-            Check replies before using them. Avoid sharing passwords or sensitive information.
+          <p className="mt-2 text-xs leading-5 text-zinc-600 dark:text-zinc-400">
+            <span className="hidden sm:inline">Enter sends. Shift + Enter adds a line. </span>Check replies before using them. Avoid sharing passwords or sensitive information.
           </p>
         </form>
       </section>

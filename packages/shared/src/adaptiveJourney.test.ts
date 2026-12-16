@@ -115,3 +115,118 @@ test('invalid dependency graphs and optional prerequisites on required work are 
   plan.stages[1].key = plan.stages[0].key;
   assert.equal(adaptivePlanSchema.safeParse(plan).success, false);
 });
+
+test('release intent retains validation and does not require a replacement build', () => {
+  const idea = 'I have already built the first version of an educational website and want to launch it.';
+  const plan = makeAdaptivePlan({ idea }, { requireStudio: true, requireReleaseReview: true });
+  assert.equal(plan.stages[0].key, 'resume');
+  assert.equal(plan.profile.provenance?.stage, 'inferred');
+  assert.ok(work(plan).every(a => !a.completionPolicy.studioRequired && a.key !== 'prototype-work'));
+  assert.deepEqual(work(plan).find(a => a.key === 'deliver-work')?.dependencies, ['pilot-results']);
+  assert.ok(work(plan).some(a => a.completionPolicy.reviewRequired));
+});
+
+test('reported design and supplier leave sample work outstanding', () => {
+  for (const idea of [
+    "I have designed a reusable packaging concept but haven't manufactured a prototype.",
+    'I already have a clothing supplier and want to validate my brand.'
+  ]) {
+    const plan = makeAdaptivePlan({ idea });
+    assert.equal(plan.stages[0].key, 'resume');
+    assert.ok(work(plan).some(a => a.key === 'prototype-work'));
+  }
+});
+
+test('schedule decisions and sourcing have independent prerequisites', () => {
+  const plan = makeAdaptivePlan({ idea: 'Reusable packaging within 2 weeks on a tight budget' });
+  assert.equal(plan.profile.schedule, 'within 2 weeks');
+  assert.equal(plan.profile.provenance?.audience, 'unknown');
+  assert.equal(plan.profile.budget, 'tight budget');
+  assert.deepEqual(work(plan).find(a => a.key === 'material-options')?.dependencies, []);
+  for (const key of ['material-options', 'schedule-scope', 'plan-tradeoff']) {
+    assert.ok(work(plan).find(a => a.key === 'design-work')?.dependencies.includes(key));
+  }
+});
+
+test('unbuilt prototypes stay in scope and reported constraints do not become audience labels', () => {
+  const plan = makeAdaptivePlan({ idea: "I haven't built a prototype for students within two weeks on a limited budget." });
+  assert.equal(plan.profile.audience, 'students');
+  assert.equal(plan.profile.provenance?.stage, 'unknown');
+  assert.ok(work(plan).some(step => step.key === 'prototype-work'));
+  assert.equal(makeAdaptivePlan({ idea: "I don't have a prototype." }).profile.stage, undefined);
+});
+
+test('unfamiliar concepts preserve uncertainty and specialist projects keep review gates', () => {
+  for (const idea of ['A memory loom for neighbourhood stories', 'A folding library of sounds', 'An index of vanishing colours']) {
+    const plan = makeAdaptivePlan({ idea });
+    assert.equal(plan.profile.idea, idea);
+    assert.equal(plan.profile.budget, undefined);
+    assert.equal(plan.profile.schedule, undefined);
+    assert.ok(plan.profile.assumptions?.length);
+    assert.equal(work(plan)[0].dependencies.length, 0);
+  }
+  for (const idea of ['An existing clinical app', 'A radiation monitoring concept', 'A surgical planning website', 'A life support concept for patients']) {
+    const steps = work(makeAdaptivePlan({ idea }, { requireStudio: true }));
+    assert.ok(steps.some(a => a.key === 'scope-review' && a.completionPolicy.reviewRequired));
+    assert.ok(steps.every(a => !a.completionPolicy.studioRequired && a.key !== 'launch-work'));
+  }
+});
+
+test('product matrix distinguishes graphs even with names and identifiers removed', () => {
+  const cases = [
+    ['Building a physical water filtration device', 'physical', 'supply-limits', 'research'],
+    ['Developing a mobile banking application', 'software', 'security', 'decision'],
+    ['Designing an Arduino-based environmental sensor', 'electronics', 'system-test', 'test'],
+    ['Developing a mechanical transmission system', 'mechanical', 'tolerances', 'decision'],
+    ['Building an AI-powered SaaS platform', 'digital', 'model-evaluation', 'file'],
+    ['Creating a two-sided staffing marketplace', 'marketplace', 'margin', 'budget'],
+    ['Starting an on-demand cleaning service', 'service', 'staff', 'decision'],
+    ['Developing a companion app and connected physical device', 'hybrid', 'interface-contract', 'decision'],
+    ['Conducting an independent scientific study', 'research', 'replicate', 'file'],
+    ['A whisper index', 'other', 'plan-work', 'decision']
+  ] as const;
+  const graphs = new Set();
+  for (const [idea, category, key, evidence] of cases) {
+    const plan = makeAdaptivePlan({ idea }, { requireStudio:true, requireReleaseReview:true });
+    assert.equal(plan.profile.category, category);
+    const steps = work(plan);
+    assert.equal(steps.find(step => step.key === key)?.completionPolicy.evidence, evidence);
+    assert.ok(steps.every(step => step.completionPolicy.criteria.length > 15));
+    graphs.add(JSON.stringify(plan.stages.map(stage => stage.activities.map(step =>
+      [step.completionPolicy.evidence, step.dependencies.map(d => steps.findIndex(s => s.key === d))]))));
+    const resumed = makeAdaptivePlan({ idea, stage:'test' }, { requireReleaseReview:true });
+    assert.equal(resumed.stages[0].key, 'resume');
+    assert.ok(!work(resumed).some(a => a.key === 'prototype-work'));
+    assert.ok(work(resumed).some(a => a.completionPolicy.reviewRequired));
+  }
+  assert.equal(graphs.size, cases.length);
+});
+
+test('deliverable, industry, technology and explicit type are independent', () => {
+  assert.equal(inferAdaptiveCategory('Software platform serving hardware manufacturers'), 'software');
+  assert.equal(inferAdaptiveCategory('A dashboard for electronics suppliers'), 'software');
+  assert.equal(inferAdaptiveCategory('An app or a cleaning service'), undefined);
+  const profile = makeAdaptivePlan({idea:'An AI-powered SaaS platform for banking'}).profile;
+  assert.deepEqual([profile.industry, profile.technology, profile.businessModel], ['banking','AI','SaaS']);
+  const override = makeAdaptivePlan({idea:'Clothing marketplace', category:'software'});
+  assert.equal(override.profile.provenance?.category, 'explicit');
+  assert.ok(work(override).some(a => a.key === 'security'));
+  assert.ok(!work(override).some(a => a.key === 'margin' || a.key === 'fabric-supply'));
+  for (const idea of ['Aviation device','High-voltage app','Hazardous materials service','Medical platform','Aerospace concept']) {
+    const steps = work(makeAdaptivePlan({idea, category:'software'}, {requireStudio:true}));
+    assert.ok(steps.some(a => a.key === 'scope-review' && a.completionPolicy.reviewRequired));
+    assert.ok(!steps.some(a => a.key === 'prototype-work' || a.completionPolicy.studioRequired));
+  }
+});
+
+test('hybrid integration waits for each applicable subsystem, including when resuming', () => {
+  for (const stage of ['discover','test'] as const) {
+    const plan = makeAdaptivePlan({idea:'Mechanical device with Arduino sensors, firmware and companion app', stage});
+    const activities = work(plan);
+    assert.equal(plan.profile.subsystems?.length,5);
+    assert.deepEqual(activities.find(a=>a.key === 'interface-contract')?.dependencies,
+      plan.profile.subsystems?.map(part => 'part-' + part));
+    const before = activities.find(a=>a.key === (stage === 'test' ? 'test-work' : 'design-work'));
+    assert.ok(before?.dependencies.includes('interface-contract'));
+  }
+});

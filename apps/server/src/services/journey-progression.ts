@@ -134,6 +134,17 @@ export async function listProgressEvidence(executor: Db, projectId: string): Pro
       LEFT JOIN cad_document_revisions c ON l.kind='sketch' AND c.document_id=l.id AND c.revision=l.revision
     WHERE (l.kind='model' AND d.source IS NOT NULL AND l.revision>1)
       OR (l.kind='diagram' AND jsonb_array_length(d.source->'nodes')>0)
+      OR (l.kind='diagram' AND EXISTS (
+        SELECT 1 FROM journey_activities a JOIN project_journeys j ON j.project_id=a.project_id
+        WHERE a.id=l.activity_id AND a.completion_policy->>'evidence'='design' AND (
+          (d.source ? 'screens' AND COALESCE(j.adaptive_profile->>'category','') NOT IN ('physical','mechanical','electronics')
+            AND jsonb_path_exists(d.source,'$.screens[*].elements[*] ? (@.type != "Image" || exists(@.image))'))
+          OR (d.original_file IS NOT NULL AND d.source ? 'external' AND
+              lower(d.source#>>'{external,file,name}') ~ CASE
+                WHEN j.adaptive_profile->>'category' IN ('physical','mechanical') THEN '[.](stl|obj|glb|gltf|step|stp|iges|igs|dxf|pdf)$'
+                WHEN j.adaptive_profile->>'category' IN ('software','digital') THEN '[.](png|jpe?g|pdf|svg)$'
+                ELSE '[.](png|jpe?g|pdf|svg|stl|obj|glb|gltf|step|stp|iges|igs|dxf)$' END)
+        )))
       OR (l.kind='sketch' AND jsonb_array_length(c.source->'entities')>0)
   `.execute(executor);
   return rows;

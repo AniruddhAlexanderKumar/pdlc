@@ -43,8 +43,8 @@ function download(blob: Blob, filename: string) {
 export async function exportDiagram(source: DiagramSource, title: string, format: 'svg' | 'png'): Promise<void> {
   const svg = new Blob([diagramSvg(source)], { type: 'image/svg+xml;charset=utf-8' });
   if (format === 'svg') { download(svg, exportFilename(title, format)); return; }
-  const url = URL.createObjectURL(svg);
-  try {
+  const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(await svg.text());
+  {
     const image = new Image();
     await new Promise<void>((resolve, reject) => {
       image.onload = () => resolve();
@@ -58,7 +58,7 @@ export async function exportDiagram(source: DiagramSource, title: string, format
     const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
     if (!png) throw new Error('Could not create PNG image.');
     download(png, exportFilename(title, format));
-  } finally { URL.revokeObjectURL(url); }
+  }
 }
 
 /** Download a structured draft for manual recovery. Import is not supported yet. */

@@ -1,3 +1,4 @@
+import { projectTrace } from './project-trace.js';
 import { createHash } from 'node:crypto';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -16,7 +17,8 @@ export const ADAPTATION_KINDS = [
 type AdaptationKind = (typeof ADAPTATION_KINDS)[number];
 type AdaptationStatus = 'pending' | 'approved' | 'rejected';
 type Actor = Pick<AuthContext, 'workspaceId' | 'userId' | 'role'>;
-type AdaptationInput = { kind: AdaptationKind; description: string; activityId?: string; recordId?: string; followUpTitle?: string; proposedBudget?: string };
+type ContextEdit = { field: 'audience' | 'objective' | 'schedule' | 'resources'; value: string };
+type AdaptationInput = { context?: ContextEdit; kind: AdaptationKind; description: string; activityId?: string; recordId?: string; followUpTitle?: string; proposedBudget?: string };
 type RequirementEdit = { label: string; text?: string; reason?: string };
 type RequirementChange = { recordId: string; previousLabel: string; previousText: string; label: string; text: string };
 
@@ -37,6 +39,7 @@ type Snapshot = Impact & {
   activityId: string | null;
   recordId: string | null;
   requirementChange: RequirementChange | null;
+  contextChange?: ContextEdit & { previous: string | null };
   budgetChange?: { previous: string | null; proposed: string };
   impactFingerprint: string;
 };
@@ -108,7 +111,7 @@ function toProposal(row: ProposalRow) {
     baseVersion: row.base_version, appliedVersion: row.applied_version, createdBy: row.created_by,
     createdAt: row.created_at.toISOString(), resolvedAt: row.resolved_at?.toISOString() ?? null,
     addedActivityId: row.added_activity_id, affectedActivities, relatedRecords, suggestedActivity, explanation, source,
-    requirementChange, budgetChange
+    requirementChange, budgetChange, contextChange: row.snapshot.contextChange
   };
 }
 
@@ -177,10 +180,10 @@ async function findAffectedActivities(executor: Db, projectId: string, activityI
   return result.rows;
 }
 
-async function findRelatedRecords(executor: Db, workspaceId: string, projectId: string, activityIds: string[], recordId: string | null) {
+async function findRelatedRecords(executor: Db, workspaceId: string, projectId: string, activityIds: string[], recordId: string | null, designIds: string[]) {
   const result = await sql<RelatedRecordSnapshot>`
     WITH linked AS (
-      SELECT r.kind, r.label FROM journey_records r
+      SELECT r.kind, coalesce(r.data->>'designId', r.label) AS label FROM journey_records r
       WHERE r.project_id=${projectId}::uuid AND r.activity_id=ANY(${activityIds}::uuid[])
         AND r.kind IN ('diagram','model','sketch')
     )
@@ -194,13 +197,13 @@ async function findRelatedRecords(executor: Db, workspaceId: string, projectId: 
     SELECT d.id, d.title, d.kind, d.head_revision, d.updated_at
     FROM design_documents d
     WHERE d.project_id=${projectId}::uuid AND d.workspace_id=${workspaceId}::uuid
-      AND (d.journey_activity_id=ANY(${activityIds}::uuid[]) OR EXISTS (
+      AND (d.id=ANY(${designIds}::uuid[]) OR d.journey_activity_id=ANY(${activityIds}::uuid[]) OR EXISTS (
         SELECT 1 FROM linked l WHERE l.kind=d.kind AND l.label=d.id::text))
     UNION ALL
     SELECT d.id, d.name, 'sketch', d.head_revision, d.updated_at
     FROM cad_documents d
     WHERE d.project_id=${projectId}::uuid AND d.workspace_id=${workspaceId}::uuid AND d.archived_at IS NULL
-      AND (d.journey_activity_id=ANY(${activityIds}::uuid[]) OR EXISTS (
+      AND (d.id=ANY(${designIds}::uuid[]) OR d.journey_activity_id=ANY(${activityIds}::uuid[]) OR EXISTS (
         SELECT 1 FROM linked l WHERE l.kind='sketch' AND l.label=d.id::text))
     ORDER BY kind, title, id
   `.execute(executor);
@@ -209,21 +212,35 @@ async function findRelatedRecords(executor: Db, workspaceId: string, projectId: 
 
 async function findImpact(executor: Db, workspaceId: string, projectId: string, kind: AdaptationKind, activityId: string | null, recordId: string | null, includeBudgetWork = false) {
   const affectedActivities = await findAffectedActivities(executor, projectId, activityId, includeBudgetWork);
-  const related = await findRelatedRecords(executor, workspaceId, projectId, affectedActivities.map(activity => activity.id), recordId);
+  const trace = await projectTrace(executor, workspaceId, projectId);
+  const affected = new Set(affectedActivities.map(a => a.id));
+  const requirementIds = new Set(trace.requirements.filter(r => r.activityId && affected.has(r.activityId)).map(r => r.id));
+  const relevant = trace.links.filter(link => link.requirementId === recordId || requirementIds.has(link.requirementId));
+  const designIds = new Set(relevant.map(link => link.designId));
+  const linkedDesigns = trace.designs.filter(d => designIds.has(d.id));
+  for (const design of linkedDesigns) {
+    if (!design.activityId || affected.has(design.activityId)) continue;
+    const downstream = await findAffectedActivities(executor, projectId, design.activityId);
+    for (const activity of downstream) {
+      if (!affected.has(activity.id)) affectedActivities.push(activity);
+      affected.add(activity.id);
+    }
+  }
+  const related = await findRelatedRecords(executor, workspaceId, projectId, [...affected], recordId, [...designIds]);
   const { title, explanation } = changeGuidance[kind];
   const stageId = includeBudgetWork && !await journeyHasAdaptiveProfile(executor, projectId)
     ? await recommendedStage(executor, projectId)
     : affectedActivities[0]?.stageId ?? await recommendedStage(executor, projectId);
   const reviewCompleted = affectedActivities.some(activity => activity.requiresReview);
   const suggestedActivity = {
-    title,
+    title: linkedDesigns.length && kind === 'requirement' ? 'Review linked designs against the changed requirement' : title,
     description: `${explanation} ${reviewCompleted ? 'Review the related completed work and record what still applies and what needs updating.' : 'Record what you checked and what you decided to change.'}`,
     stageId
   };
   const relatedRecords = related.map(({ id, title, kind, revision }) => ({ id, title, kind, revision }));
   return {
     affectedActivities, relatedRecords, suggestedActivity,
-    impactFingerprint: createHash('sha256').update(JSON.stringify({ affectedActivities, related, stageId })).digest('hex')
+    impactFingerprint: createHash('sha256').update(JSON.stringify({ affectedActivities, related, stageId, ...(relevant.length ? { decisions: relevant.map(l => l.id) } : {}) })).digest('hex')
   };
 }
 
@@ -295,22 +312,58 @@ async function readProjectBudget(executor: Db, projectId: string) {
   return rows[0]?.budget ?? null;
 }
 
+function contextualFollowUp(impact: Impact, description: string) {
+  const base = impact.suggestedActivity;
+  if (/\boffline\b|without (?:internet|connectivity)/i.test(description)) {
+    return { ...base, title: 'Define what works without a connection',
+      description: 'List actions available offline, what must be saved locally and what happens on reconnection. Identify screens and accessibility checks to revisit. Record a test for interrupted work and conflicting updates.' };
+  }
+  if (/\b(?:leaks?|tears?|breaks?|cracks?|damaged)\b/i.test(description)) {
+    return { ...base, title: 'Trace the reported failure to a requirement',
+      description: 'Compare the reported conditions with the acceptance criteria. Link the affected design revision and record what needs to be checked again before relying on the earlier result.' };
+  }
+  return base;
+}
+
+async function currentContext(executor: Db, projectId: string, field: ContextEdit['field']) {
+  const result = await sql<{ value: string | null }>`
+    SELECT adaptive_profile->>${field}::text AS value FROM project_journeys
+    WHERE project_id=${projectId}::uuid AND adaptive_profile IS NOT NULL
+  `.execute(executor);
+  if (!result.rows.length) throw badRequest('This Journey does not have a planning profile.');
+  return result.rows[0].value;
+}
+
+const contextWork = {
+  audience: ['Check the needs of the new audience', 'Compare earlier feedback with the new audience. Identify assumptions to check with those users and update the relevant acceptance criteria.'],
+  objective: ['Check the revised goal against saved work', 'List requirements that still support the goal and define an observable result for each new priority.'],
+  schedule: ['Revisit scope and review time', 'Identify work that can wait. Reserve time for tests and required reviews and record any remaining timing conflict.'],
+  resources: ['Recheck what is available', 'Compare planned work with available people, equipment and supplies. Record gaps, alternatives and who can confirm availability.']
+};
+
 export async function proposeJourneyAdaptation(actor: Actor, projectId: string, input: AdaptationInput) {
   const project = await requireProject(actor.workspaceId, projectId);
-  const explanation = await explainChange(input);
+  const edit = input.context;
+  if (edit && input.kind !== ({ audience: 'market', objective: 'objective', schedule: 'budget', resources: 'budget' })[edit.field]) {
+    throw badRequest('Choose the matching type of change.');
+  }
+  const explanation = edit ? { source: 'rules' as const, explanation: contextWork[edit.field][1] } : await explainChange(input);
   return db.transaction().execute(async trx => {
     await lockJourneyProject(trx, actor.workspaceId, projectId);
     await ensureProjectJourney(trx, project, 'general', actor.userId);
     const activityId = await resolveAnchor(trx, projectId, input);
     const recordId = input.recordId ?? null;
+    const contextChange = edit ? { ...edit, previous: await currentContext(trx, projectId, edit.field) } : undefined;
     const budgetChange = input.proposedBudget
       ? { previous: await readProjectBudget(trx, projectId), proposed: input.proposedBudget }
       : undefined;
     const impact = await findImpact(trx, actor.workspaceId, projectId, input.kind, activityId, recordId, Boolean(budgetChange));
     const suggestedActivity = input.followUpTitle
       ? { ...impact.suggestedActivity, title: input.followUpTitle, description: input.description }
-      : impact.suggestedActivity;
-    return saveProposal(trx, actor, projectId, input, { ...impact, suggestedActivity, ...explanation, activityId, recordId, requirementChange: null, budgetChange });
+      : edit ? { ...impact.suggestedActivity, title: contextWork[edit.field][0], description: contextWork[edit.field][1] + ' New ' + edit.field + ' · ' + edit.value }
+      : ['feature', 'requirement', 'customer_feedback', 'test_failure'].includes(input.kind)
+        ? contextualFollowUp(impact, input.description) : impact.suggestedActivity;
+    return saveProposal(trx, actor, projectId, input, { ...impact, suggestedActivity, ...explanation, contextChange, activityId, recordId, requirementChange: null, budgetChange });
   });
 }
 
@@ -324,7 +377,8 @@ export async function proposeRequirementEdit(actor: Actor, projectId: string, re
     const input: AdaptationInput = { kind: 'requirement', description: edit.reason || `Update the requirement “${requirement.label}”.` };
     const impact = await findImpact(trx, actor.workspaceId, projectId, input.kind, requirement.activity_id, recordId);
     return saveProposal(trx, actor, projectId, input, {
-      ...impact, explanation: changeGuidance.requirement.explanation, source: 'rules',
+      ...impact, suggestedActivity: contextualFollowUp(impact, [edit.label, text, edit.reason].join(' ')),
+      explanation: changeGuidance.requirement.explanation, source: 'rules',
       activityId: requirement.activity_id, recordId, requirementChange
     });
   });
@@ -362,8 +416,8 @@ async function addSuggestedActivity(executor: Db, actor: Actor, projectId: strin
   const reviewCompleted = affectedActivities.some(activity => activity.requiresReview);
   const policy: AdaptiveCompletionPolicy = {
     evidence: 'note', optional: false, reviewRequired: false, readinessRequired: reviewCompleted || Boolean(proposal.snapshot.budgetChange), effortMinutes: 30,
-    why: changeGuidance[proposal.kind].explanation,
-    instructions: ['Review the project change and the work it affects.', 'Record what still applies and what needs to change.'],
+    why: proposal.snapshot.contextChange ? contextWork[proposal.snapshot.contextChange.field][1] : changeGuidance[proposal.kind].explanation,
+    instructions: ['Compare the change with the affected work and any saved evidence.', 'Record what still applies, what needs to change and which checks to repeat.'],
     example: 'The original test still covers the size limit. Repeat the load test using the revised target.',
     criteria: 'Save written notes describing the checks you made, what changed, and any work that remains.'
   };
@@ -417,12 +471,21 @@ export async function resolveJourneyAdaptation(actor: Actor, projectId: string, 
         throw conflict('The affected work has changed. Review the current work and propose this change again.');
       }
       if (snapshot.requirementChange) await applyRequirementEdit(trx, projectId, proposalId, snapshot.requirementChange);
+      if (snapshot.contextChange) {
+        const { field, previous, value } = snapshot.contextChange;
+        if (previous !== await currentContext(trx, projectId, field)) throw conflict('The planning context changed. Preview the change again.');
+        await sql`UPDATE project_journeys SET adaptive_profile=adaptive_profile
+          || jsonb_build_object(${field}::text, ${value}::text, 'provenance',
+            coalesce(adaptive_profile->'provenance', '{}'::jsonb) || jsonb_build_object(${field}::text, 'confirmed'::text))
+          WHERE project_id=${projectId}::uuid AND adaptive_profile IS NOT NULL`.execute(trx);
+      }
       if (snapshot.budgetChange) {
         if (snapshot.budgetChange.previous !== await readProjectBudget(trx, projectId)) {
           throw conflict('The saved budget has changed. Preview the new change again.');
         }
         await sql`UPDATE project_journeys
           SET adaptive_profile=jsonb_set(adaptive_profile, '{budget}', to_jsonb(${snapshot.budgetChange.proposed}::text))
+            || jsonb_build_object('provenance', coalesce(adaptive_profile->'provenance', '{}'::jsonb) || '{"budget":"confirmed"}'::jsonb)
           WHERE project_id=${projectId}::uuid AND adaptive_profile IS NOT NULL`.execute(trx);
       }
       activityId = await addSuggestedActivity(trx, actor, projectId, proposal);

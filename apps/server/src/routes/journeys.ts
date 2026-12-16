@@ -96,7 +96,7 @@ journeysRouter.get('/projects/:projectId', route(async (req, res) => {
       await ensureProjectJourney(trx, project, 'general', actor.userId);
     });
   }
-  res.json(await buildJourneyView(actor.workspaceId, projectId));
+  res.json(await buildJourneyView(actor.workspaceId, projectId, actor));
 }));
 
 journeysRouter.get('/projects/:projectId/members', route(async (req, res) => {

@@ -77,7 +77,11 @@ cadDocumentsRouter.post('/',route(async(req,res)=>{
  });res.status(201).json(out);
 }));
 cadDocumentsRouter.get('/:id',route(async(req,res)=>{
- const a=auth(req),id=parse(uuid,param(req,'id'));res.set('Cache-Control','no-store').json(await detail(db,a,await getRow(db,a,id)));
+ const a = auth(req);
+ const { projectId } = parse(z.object({ projectId: uuid.optional() }), req.query);
+ const row = await getRow(db, a, parse(uuid, param(req, 'id')));
+ if (projectId && projectId !== row.project_id) throw notFound('Sketch');
+ res.set('Cache-Control', 'no-store').json(await detail(db, a, row));
 }));
 cadDocumentsRouter.put('/:id',route(async(req,res)=>{
  const a=auth(req),id=parse(uuid,param(req,'id')),b=parse(saveInput,req.body);if(b.source.id!==id||b.source.revision!==b.expectedRevision)throw badRequest('Source ID and revision must match the document and expected revision');

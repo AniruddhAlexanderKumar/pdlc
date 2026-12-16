@@ -26,16 +26,19 @@ export async function sendPasswordReset(db: Db, user: { id: string; email: strin
   if (!mailConfigured()) return false;
   const { token, hash } = newToken();
   // Supersede outstanding links: one live reset token per account.
-  await db
-    .updateTable('password_resets')
-    .set({ used_at: new Date() })
-    .where('user_id', '=', user.id)
-    .where('used_at', 'is', null)
-    .execute();
-  await db
-    .insertInto('password_resets')
-    .values({ user_id: user.id, token_hash: hash, expires_at: new Date(Date.now() + RESET_HOURS * 3600_000) })
-    .execute();
+  await db.transaction().execute(async trx => {
+    await trx.selectFrom('users').select('id').where('id', '=', user.id).forUpdate().executeTakeFirstOrThrow();
+    await trx
+      .updateTable('password_resets')
+      .set({ used_at: new Date() })
+      .where('user_id', '=', user.id)
+      .where('used_at', 'is', null)
+      .execute();
+    await trx
+      .insertInto('password_resets')
+      .values({ user_id: user.id, token_hash: hash, expires_at: new Date(Date.now() + RESET_HOURS * 3600_000) })
+      .execute();
+  });
   const url = `${config.appOrigin}/reset#${token}`;
   const text = [
     `Hello ${user.name},`,

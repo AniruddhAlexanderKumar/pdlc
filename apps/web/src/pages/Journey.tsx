@@ -1,6 +1,7 @@
+import { ProjectTrace } from '../components/journey/ProjectTrace';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { ArrowRight, Check, ChevronDown, Circle, Clock3, Compass, Lock, Minus, Plus, RotateCcw, Sparkles } from 'lucide-react';
 import type { JourneyActivity, JourneyStageView, Project } from '@sv/shared';
 import { get } from '../api/client';
@@ -14,9 +15,49 @@ import { Button, Card, EmptyState, Input, Spinner, cx } from '../components/ui';
 import { StepWork } from '../components/journey/StepWork';
 import { stageTitles, stepLabel } from '../components/journey/stepLabels';
 import { useSelectedProjectId, setSelectedProjectId } from '../lib/projectContext';
+import { useActiveProject, useProjectHref } from '../personal-workspace/context';
 import { WorkspaceWalkthrough, useWalkthrough } from '../components/journey/WorkspaceWalkthrough';
 
 export function JourneyPage() {
+  const project = useActiveProject();
+  if (project) return <PersonalJourney key={project.id} />;
+  return <LegacyJourney />;
+}
+
+function PersonalJourney() {
+  const project = useActiveProject()!;
+  const location = useLocation();
+  const journey = useProjectJourney(project.id);
+  const profile = journey.data?.journey.adaptiveProfile;
+  return <>
+    <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-8">
+      <h1 className="text-2xl font-semibold tracking-tight">Journey</h1>
+      {location.state?.createdProject === project.id && <p role="status" className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">
+        {project.source === 'ai' ? 'Your AI-personalized Journey is ready.' : 'Your Journey is ready. It uses the built-in planning guidance for your idea.'}
+      </p>}
+      <details className="mt-3 text-sm">
+        <summary className="cursor-pointer font-semibold">Product idea and planning assumptions</summary>
+        <div className="mt-2 space-y-3">
+          <p className="whitespace-pre-wrap break-words">{project.originalIdea}</p>
+          {project.source && <p><strong>How it was prepared</strong> · {project.source === 'ai' ? 'AI-personalized guidance' : 'Built-in planning guidance'}</p>}
+          {profile?.objective && <p><strong>{profile.provenance?.objective === 'inferred' ? 'Suggested starting goal' : 'Development objective'}</strong> · {profile.objective}</p>}
+          {profile?.provenance && <ul>{(['audience', 'stage', 'schedule', 'budget', 'resources'] as const).map(key =>
+            profile[key] && <li key={key} className="break-words"><strong className="capitalize">{key}</strong> · {profile[key]} ({profile.provenance?.[key] === 'inferred' ? 'suggested from your idea' : profile.provenance?.[key]})</li>
+          )}</ul>}
+          {Boolean(profile?.statedRequirements?.length) && <div><p className="font-semibold">Requirements you stated</p>
+            <ul className="list-disc pl-5">{profile!.statedRequirements!.map((requirement, index) => <li key={index}>{requirement}</li>)}</ul>
+          </div>}
+          {Boolean(profile?.assumptions?.length) && <div><p className="font-semibold">Assumptions to check</p>
+            <ul className="list-disc pl-5">{profile!.assumptions!.map((value, index) => <li key={index}>{value}</li>)}</ul>
+          </div>}
+        </div>
+      </details>
+    </div>
+    <JourneyBody projectId={project.id} projectKey={project.key} />
+  </>;
+}
+
+function LegacyJourney() {
   const me = useSession();
   const [params, setParams] = useSearchParams();
   const contextProjectId = useSelectedProjectId(me.workspace.id);
@@ -52,6 +93,7 @@ export function JourneyPage() {
   );
 
   useEffect(() => {
+    if (paramProject && projects.isSuccess && !projectList.some(project => project.id === paramProject)) return;
     if (selectedId && selectedId !== contextProjectId) setSelectedProjectId(me.workspace.id, selectedId);
     if (requestedCreate && me.workspace.role !== 'member') setCreating(true);
     if (requestedCreate || (projects.isSuccess && selectedId !== paramProject)) {
@@ -63,7 +105,7 @@ export function JourneyPage() {
         return next;
       }, { replace: true });
     }
-  }, [selectedId, contextProjectId, paramProject, me.workspace.id, me.workspace.role, setParams, projects.isSuccess, requestedCreate]);
+  }, [selectedId, contextProjectId, paramProject, projectList, me.workspace.id, me.workspace.role, setParams, projects.isSuccess, requestedCreate]);
 
   function projectCreated(project: Project) {
     setCreating(false);
@@ -86,6 +128,9 @@ export function JourneyPage() {
     );
   }
 
+  if (paramProject && projects.isSuccess && !projectList.some(item => item.id === paramProject)) {
+    return <p role="alert" className="p-6">This project is unavailable in your workspace.</p>;
+  }
   if (projectList.length === 0) {
     return (
       <div className="mx-auto max-w-3xl space-y-4 px-5 py-6 md:px-8">
@@ -146,7 +191,9 @@ function JourneyHeader({ project, onSelect, onCreate }: { project: Project; onSe
   );
 }
 
-function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: string; projectKey: string; onStepOpened: () => void }) {
+function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: string; projectKey: string; onStepOpened?: () => void }) {
+  const project = useActiveProject();
+  const projectHref = useProjectHref();
   const me = useSession();
   const journey = useProjectJourney(projectId);
   const [params, setParams] = useSearchParams();
@@ -167,9 +214,9 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
   }, [journey.isSuccess]);
 
   function open(id: string) {
-    if (id) onStepOpened();
+    if (id) onStepOpened?.();
     setParams((next) => {
-      next.set('project', projectId);
+      if (!project) next.set('project', projectId);
       next.set('step', id);
       return next;
     }, { replace: true });
@@ -206,6 +253,10 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
   const reviewNext = nextAction?.action === 'review';
   const team = me.workspace.mode === 'team';
   const canReview = (!adaptive && !team) || me.workspace.role !== 'member';
+  const alternatives = activities.filter(a => adaptive && a.id !== next?.id && !a.skipped
+    && ['available', 'in_progress', 'needs_revision'].includes(a.state ?? '') && !a.waitingOn.length
+    && (!team || a.assigneeId === me.user.id));
+  const waiting = activities.find(a => a.reviewState === 'pending' && !a.skipped);
   const complete = summary.percent === 100 && !current;
   return <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-8 sm:py-7">
     <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_13rem]">
@@ -217,7 +268,7 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
                 <p className="text-sm font-semibold text-blue-700 dark:text-blue-300">
                   {complete ? 'Status' : current ? `Next step · ${stageTitle(current)}` : 'Next step'}
                 </p>
-                <h2 className="mt-1 break-words text-xl font-semibold sm:text-2xl">{nextLabel?.title ?? (complete ? 'Journey complete' : current ? 'Finish the work in this stage' : 'Add work to your Journey')}</h2>
+                <h2 className="mt-1 break-words text-xl font-semibold sm:text-2xl">{nextLabel?.title ?? (complete ? 'Journey complete' : current ? adaptive && waiting ? `Waiting for review · ${waiting.title}` : adaptive && team ? 'Check assignments and blockers' : 'Finish the work in this stage' : 'Add work to your Journey')}</h2>
                 {nextLabel && <p className="mt-1 break-words text-sm text-zinc-600 dark:text-zinc-300">{nextAction?.reason || nextLabel.description}</p>}
               </div>
               {team && next && <p className="text-sm text-zinc-600 dark:text-zinc-300">
@@ -239,9 +290,13 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
             </div>
           </div>
           <div className="space-y-2 border-t border-zinc-200 px-5 py-3 text-sm dark:border-zinc-800 sm:px-6">
-            {designTask && !me.demo && <p>
+            {alternatives.length > 0 && <details>
+              <summary className="cursor-pointer font-semibold">Other work you can start ({alternatives.length})</summary>
+              {alternatives.map(a => <button type="button" key={a.id} className="block py-1 text-left text-blue-700 underline dark:text-blue-300" onClick={() => goTo(a.id, true)}>{stepLabel(a).title}</button>)}
+            </details>}
+            {designTask && !designTask.waitingOn.length && designTask.status !== 'blocked' && (!team || designTask.assigneeId === me.user.id) && !me.demo && <p>
               <Link className="font-semibold text-blue-700 underline dark:text-blue-300"
-                to={`/designs?project=${projectId}&step=${designTask.id}`}>Open Design Studio</Link>
+                to={projectHref(`/designs?project=${projectId}&step=${designTask.id}`)}>Open Design Studio</Link>
               {' · Recommended early. Required before prototyping or testing.'}
             </p>}
             {blocked.length > 0 && <details>
@@ -265,12 +320,27 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
                   <span className="text-zinc-600 dark:text-zinc-400"> · {blocker.reason}</span>
                 </li>)}
               </ul> : <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-                {summary.readiness?.state === 'ready' ? 'Your project has met the checks in its plan.' : 'Save the plans, test results and files asked for in your Journey to complete these checks.'}
+                {summary.readiness?.state === 'ready' ? 'Your project has met the checks in its plan. External certification and release decisions are separate.' : 'Save the plans, test results and files asked for in your Journey to complete these checks.'}
               </p>}
             </details>
           </div>
         </Card>
+        <ProjectTrace key={projectId} projectId={projectId} inJourney />
         <JourneyAdaptation projectId={projectId} adaptive={adaptive} />
+        {stages.length > 1 && <label className="block text-sm font-medium lg:hidden">
+          Jump to a stage
+          <select className="mt-1 block min-h-11 w-full rounded-lg border bg-white px-3 dark:bg-zinc-900"
+            value="" onChange={event => {
+              const heading = document.getElementById(`stage-title-${event.target.value}`);
+              heading?.focus({ preventScroll: true });
+              heading?.scrollIntoView({ block: 'center' });
+            }}>
+            <option disabled value="">Choose from {stages.length} stages</option>
+            {stages.map(stage => <option key={stage.id} value={stage.id}>
+              {stageTitle(stage)}{stage.state === 'completed' ? ' · Complete' : stage.id === current?.id ? ' · Current' : ''}
+            </option>)}
+          </select>
+        </label>}
         <section aria-labelledby="journey-stages" className="space-y-3">
           <h2 id="journey-stages" className="text-lg font-semibold">Project stages</h2>
           {stages.map((stage) => {
@@ -280,11 +350,16 @@ function JourneyBody({ projectId, projectKey, onStepOpened }: { projectId: strin
               : stage.state === 'completed' ? 'Complete' : active ? 'Current stage'
               : stage.totalUnits === 0 ? 'No steps yet' : 'Upcoming';
             const legacyLocked = !adaptive && Boolean(current && stage.position > current.position);
-            return <section key={stage.id} id={stage.id} className={cx("scroll-m-4 rounded-xl border bg-white dark:bg-zinc-900", active ? "border-blue-300 dark:border-blue-800" : "border-zinc-200 dark:border-zinc-800")} aria-labelledby={`stage-title-${stage.id}`}>
+            return <section key={stage.id} id={stage.id} className={cx("scroll-m-4 rounded-xl border bg-white dark:bg-zinc-900", active ? "border-blue-300 dark:border-blue-800" : "border-zinc-200 dark:border-zinc-800")} aria-current={active ? 'step' : undefined} aria-labelledby={`stage-title-${stage.id}`}>
               <div className={cx('flex flex-wrap items-center justify-between gap-2 rounded-t-xl border-b border-zinc-100 px-4 py-3 dark:border-zinc-800', active && 'bg-blue-50/60 dark:bg-blue-950/40')}>
                 <h3 id={`stage-title-${stage.id}`} tabIndex={-1} className="min-w-0 break-words text-base font-semibold">{title}</h3>
                 <p className={cx('text-xs', active ? 'font-semibold text-blue-700 dark:text-blue-300' : 'text-zinc-600 dark:text-zinc-400')}>{state}</p>
               </div>
+              {stage.milestone && (active || stage.milestone.achieved) && <p className="px-4 pt-2 text-xs text-zinc-600 dark:text-zinc-300">
+                {stage.milestone.achieved ? 'Milestone reached' : 'Milestone'} · {stage.milestone.completed} of {stage.milestone.required} required steps complete
+                {' · Evidence ready for '}{stage.milestone.evidenceReady}
+                {stage.milestone.reviewsNeeded > 0 && <> · {stage.milestone.reviewsApproved} of {stage.milestone.reviewsNeeded} workspace reviews approved</>}
+              </p>}
               <ol className="divide-y divide-zinc-100 dark:divide-zinc-800">
                 {stage.activities.map(activity => <PathStep
                   key={activity.id}
@@ -392,6 +467,9 @@ function PathStep({ projectId, activity, guidance, selected, recommended, locked
           <ChevronDown aria-hidden="true" className={cx('mt-0.5 size-4 shrink-0 text-zinc-500 motion-safe:transition-transform', selected && 'rotate-180')} />
         </span>
         <span className="mt-0.5 block text-xs text-zinc-600 dark:text-zinc-400">{label}{optional && !activity.skipped && ' · Optional'}</span>
+        {state === 'locked' && <span className="block text-xs">{activity.waitingOn.length
+          ? 'Finish first · ' + activity.waitingOn.map(item => item.title).join(', ')
+          : activity.blockedReason || (locked ? 'Finish the current stage first.' : 'Resolve the recorded block before continuing.')}</span>}
       </span>
     </button>
     {selected && <div id={`work-${activity.id}`} className="mx-3 mb-3 rounded-lg border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950">

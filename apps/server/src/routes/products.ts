@@ -1,3 +1,4 @@
+import { denyTransfer } from './file-policy.js';
 import { Router } from 'express';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -18,6 +19,7 @@ import {
 import { auth } from '../auth/session.js';
 import { db, type Db } from '../db/index.js';
 import { badRequest, conflict, notFound, parse, route, uuid } from '../lib/http.js';
+import { lockJourneyProject } from '../services/journey-progression.js';
 import { modelSourceSchema } from '../services/design-validation.js';
 import { insightsFor, rulesFor } from '../services/insights.js';
 import { assertMaterial, assertProduct, loadMaterials, loadProduct, loadSuppliers, touchProduct } from '../services/repo.js';
@@ -30,6 +32,8 @@ import { productFields, taskFields } from '../lib/record-validation.js';
 import { mutate, param } from './util.js';
 
 export const productsRouter = Router();
+productsRouter.post('/:id/cad-model', denyTransfer);
+productsRouter.get('/:id/cad-model/download', denyTransfer);
 
 async function changeStage(trx: Db, ledger: XpLedger, productId: string, name: string, from: StageId, to: StageId) {
   if (from === to) return;
@@ -112,6 +116,15 @@ productsRouter.patch(
     const id = parse(uuid, param(req, 'id'));
     const body = parse(productFields.partial(), req.body);
     const result = await mutate(req, async (trx, ledger, ctx) => {
+      if (body.name !== undefined || body.description !== undefined) {
+        const alias = await trx.selectFrom('products').select('project_id')
+          .where('id', '=', id).where('workspace_id', '=', ctx.workspaceId).executeTakeFirst();
+        if (alias?.project_id) {
+          await lockJourneyProject(trx, ctx.workspaceId, alias.project_id);
+          await trx.updateTable('projects').where('id', '=', alias.project_id).where('workspace_id', '=', ctx.workspaceId)
+            .set({ name: body.name, description: body.description, updated_at: new Date() }).execute();
+        }
+      }
       const current = await trx
         .selectFrom('products')
         .select(['id', 'name', 'stage'])

@@ -1,12 +1,16 @@
 # Solution Velocity
 
-Solution Velocity guides students, founders and teams from a product idea to launch and improvement. The workspace opens on **Journey**, with **AI Assistant** and **Design Studio** alongside it.
+See [Phase 3 handover](PHASE3_HANDOVER.md) for shared project reviews, controlled Assistant checks and the integrated browser test. No extra dependency or schema migration is required.
 
-1. **Start a project.** Describe what you’re building, add any useful context and review the proposed Journey before activating it. Physical products, software, electronics, mechanical projects, research and hybrid ideas get different steps.
-2. **Follow the next step.** Open a milestone to see what to do, why it matters and what to save. Attach work, ask for review and see the difference between Journey completion and readiness checks.
-3. **Review changes as you learn.** Preview the impact of a revised requirement, budget or other change. Approved updates add a follow-up step and keep the earlier work in project history.
+For isolated adaptive Journey verification, follow [Phase 2 handover](PHASE2_HANDOVER.md). After starting the test stack, run `node apps/server/scripts/phase2-evaluation.mjs` with the built-in planner. This creates a disposable account and ten projects, prints generated paths as JSON lines and tests reviewed changes.
 
-Design Studio saves editable diagrams and 3D models with revision history and links them to the relevant step. **Orbit** (*"Your AI project companion"*, `/assistant`) lets you bind a conversation to an existing project, create a new project, or work without a project (**Choose Project**), using isolated per-project workspaces (`PROJECT_WORKSPACES_ROOT`), PostgreSQL token-bucket rate limiting (`assistant_rate_buckets`), and human-readable activity traces; system administrators (`users.is_admin`) can also switch conversations to **Autonomous Server Operator** mode (`autonomous`, `supervised`, or `read_only`) with a **Technical details** trace toggle and an admin capacity/operator console at `/admin/assistant`. The product tools also include question decks, a bill of materials, supplier quotes and costing. See the [Journey guide](JOURNEY_FIRST.md) and [Orbit / AI Assistant guide](AI_ASSISTANT.md).
+Solution Velocity guides students, founders and teams from a product idea to launch. Personal accounts open **My Workspace**, where each project has its own **Journey**, **Design** and **Orbit**.
+
+1. **Create a product.** Describe the idea in a few lines. Solution Velocity saves the project and a plan shaped around what you want to build. Teams can still use the guided project setup.
+2. **Continue a project.** Reopen its last destination, review your progress and follow the next step.
+3. **Review changes as you learn.** Preview the impact of a revised requirement or budget. Approved updates add follow-up work and preserve project history.
+
+Design includes the existing editors and revision history. Orbit keeps the project's context and conversations together. Materials, supplier quotes, costing and the configurable dashboard remain available through workspace browsing. [Journey guide](JOURNEY_FIRST.md) · [Orbit guide](AI_ASSISTANT.md)
 
 ---
 
@@ -21,9 +25,9 @@ GitHub CI runs the root `apps/*` / `packages/*` Solution Velocity workspace: typ
 | Layer    | Choice                                                                                |
 | -------- | ------------------------------------------------------------------------------------- |
 | Web      | React 19, Vite, Tailwind CSS 4, TanStack Query, React Router                          |
-| API      | Node.js (≥ 20), Express 5, Zod validation, Pino logs                                  |
+| API      | Node.js (≥ 22.22), Express 5, Zod validation, Pino logs                                  |
 | Database | PostgreSQL (your own server) via Kysely (typed SQL) with versioned migrations          |
-| Auth     | Email + password stored in your DB: scrypt hashes, server-side sessions, httpOnly cookies |
+| Auth     | Email + password stored in your DB: Argon2id hashes, server-side sessions, httpOnly cookies |
 | Shared   | `packages/shared`: stages, question bank, costing, XP rules, insight rules (used by API and web) |
 
 ```
@@ -55,7 +59,7 @@ Only assignees can finish their designated steps.
 
 The policy is configurable with `ACCESS_POLICY` (`beta-open` by default, `registered`,
 or `invite-only`); legacy `ALLOW_SIGNUP=false` still means `invite-only`. Email
-verification is issued whenever `RESET_SMTP_*` is configured and enforced only when
+verification requires a working `RESET_SMTP_*` transport when
 `REQUIRE_EMAIL_VERIFICATION=true`. Self-service password recovery is at
 `/forgot-password`. See [SERVER_SETUP.md](SERVER_SETUP.md) section F.
 
@@ -195,7 +199,7 @@ npm run migrate
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | Local model defaults | Optional OpenAI-compatible Journey preview guidance and other model features. The preview uses built-in templates when the provider is unavailable. |
 | `INSIGHTS_PROVIDER`   | `rules`                 | Set to `ai` to enable optional model-written explanations for proposed Journey changes. |
 | `ASSISTANT_AI_ENABLED` | Disabled                | Turn on Orbit AI generation with a configured provider. Saved Journey summaries work with generation disabled. See [Orbit / AI Assistant setup](AI_ASSISTANT.md). |
-| `ASSISTANT_OPERATOR_ENABLED` | `true`            | Enables Autonomous Server Operator mode for `users.is_admin` accounts. See [Orbit / AI Assistant setup](AI_ASSISTANT.md). |
+| `ASSISTANT_OPERATOR_ENABLED` | `false` (nonproduction only)            | Enables Autonomous Server Operator mode for `users.is_admin` accounts. See [Orbit / AI Assistant setup](AI_ASSISTANT.md). |
 | `PROJECT_WORKSPACES_ROOT` | `<tmp>/orbit-project-workspaces` | Base directory for isolated per-project development workspaces (`project_dev`). |
 | `OPERATOR_PROJECT_ROOT` | `process.cwd()`        | Base working directory and `.operator-backups` root for `operator` mode.     |
 | `OPERATOR_ALLOWED_ROOTS` | Project root + tmp    | Comma-separated filesystem roots allowed for operator tools, or `'*'`.      |
@@ -282,3 +286,9 @@ Run the Assistant workspace integration check against a disposable local stack w
 ```sh
 node --import tsx apps/server/scripts/assistant-workspace-smoke.mjs
 ```
+
+For the Phase 7 candidate, see [Studio capabilities](DESIGN_STUDIO_CAPABILITIES.md) and [acceptance evidence](DESIGN_STUDIO_ACCEPTANCE.md). After migration and startup on a disposable local stack run node apps/web/scripts/studio-levels.mjs with SMOKE_URL and CHROMIUM_PATH set as described in the handover.
+
+## SV Core release remediation
+
+See [SV Core remediation](FINAL_REMEDIATION_HANDOVER.md). Historical attachment and storage accounting fixtures require NODE_ENV=test and a disposable PostgreSQL database on 127.0.0.1 with a name ending in _test. Use the exact commands in .github/workflows/ci.yml.

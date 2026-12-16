@@ -10,13 +10,17 @@ Migration 048 adds SV Intelligence. Keep commercial collection, external access,
 
 The Express application uses the Kysely migrations under `apps/server/src/db/migrations`. Run `npm run migrate` before starting a new build when `MIGRATIONS_ON_STARTUP=false`. Adaptive Journey migrations 040–042 add onboarding previews, evidence and activity history, and adaptation versions. Migrations `045_assistant_operator` and `046_orbit_project_assistant` add Orbit (`assistant_conversations.mode`/`operator_policy`, `assistant_messages.run_id`, `assistant_runs`, `assistant_tool_calls`, `projects.workspace_root`, `assistant_usage` telemetry columns, and `assistant_rate_buckets`). On startup (`apps/server/src/index.ts`), `recoverStaleAssistantRuns` marks any interrupted `'running'` runs as `'failed'` so concurrency quotas remain accurate across restarts. Existing project rows and evidence are preserved. The application uses built-in Journey templates when the AI provider is unavailable. [Solution Velocity setup](README.md)
 
+### Personal workspace migration
+
+The React/Vite and Express/Kysely app is the Render production entry point. It serves the Vite assets from the Docker image and uses `/api/health` to check PostgreSQL. Apply migration `050_personal_workspaces` with the active application's `npm run migrate` or the existing startup migration mechanism. It adds the project/product foreign key, archive and initialization fields, and per-user resume. Older records remain in place. The Prisma procedures below describe the historical Next.js application.
+
 ### Optional Orbit & Autonomous Server Operator environment variables
 
 Validated at server startup in `apps/server/src/config.ts` (all optional; `operator` mode is gated to `users.is_admin = true` accounts):
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `ASSISTANT_OPERATOR_ENABLED` | `true` | Enables/disables `operator` mode for system administrators |
+| `ASSISTANT_OPERATOR_ENABLED` | `false` (nonproduction only) | Enables/disables `operator` mode for system administrators |
 | `PROJECT_WORKSPACES_ROOT` | `''` (`<os.tmpdir()>/orbit-project-workspaces`) | Base directory for isolated per-project development workspaces and `.orbit-backups/` |
 | `OPERATOR_PROJECT_ROOT` | `''` (`process.cwd()`) | Base working root and `.operator-backups/` snapshot directory |
 | `OPERATOR_ALLOWED_ROOTS` | `''` (`[projectRoot, '/tmp', os.tmpdir()]`) | Comma-separated filesystem roots allowed for operator tools, or `'*'` |
@@ -34,13 +38,13 @@ Validated at server startup in `apps/server/src/config.ts` (all optional; `opera
 
 Reverse proxies fronting `/api/assistant/runs/:runId/stream` should leave response buffering disabled (`X-Accel-Buffering: no` is set by the API) so Server-Sent Events stream in real time. Pre-write file backups are written under `<PROJECT_WORKSPACES_ROOT>/<workspaceId>/<projectId>/.orbit-backups/` (or `<OPERATOR_PROJECT_ROOT>/.operator-backups/` in host operator mode). For multi-instance deployments, Orbit's RPM limits and concurrent run quotas are shared via PostgreSQL (`assistant_rate_buckets` and `assistant_runs`).
 
-Render builds the root Dockerfile and checks `GET /api/health`, which verifies the PostgreSQL connection. The pitch site has a separate GitHub Pages workflow. For automatic pitch publishing, enable GitHub Actions as the Pages source and set the repository variable `DEPLOY_PITCH_TO_PAGES` to `true`. A manual workflow run also requires Pages to be configured.
+Render builds the root Dockerfile and checks `GET /api/health`, which verifies the PostgreSQL connection. The root CI workflow runs on pushes to `main` and the Phase 6, 7, 8, 8B and 9 development branches, and on pull requests; it uses disposable PostgreSQL and does not establish deployed migration, backup or secret status. The pitch site has a separate GitHub Pages workflow. For automatic pitch publishing, enable GitHub Actions as the Pages source and set the repository variable `DEPLOY_PITCH_TO_PAGES` to `true`. A manual workflow run also requires Pages to be configured.
 
 ### Temporary pre-launch page
 
 1. Deploy a build containing the launch page. In the public Render service's **Environment** settings, set `PRE_LAUNCH_MODE=true` and deploy or restart the service to apply it. On the active Docker Compose stack, set the same variable in `.env.production` and run `docker compose --env-file .env.production up -d --build app`.
 2. Verify `/` shows the countdown, `/login` redirects to `/`, `/api/auth/me` returns `503`, and `/api/health` still returns `200` if the database is healthy. Apply the flag to every public instance serving this application, including alternate domains and origins. Purge any proxy cache that serves application HTML or API responses without contacting the origin.
-3. Keep the flag `true` until explicit launch approval. The countdown ends at midnight on December 18 in Asia/Kolkata (`2026-12-17 18:30 UTC`) and switches to a holding message. After approval, set `PRE_LAUNCH_MODE=false` or remove it, then deploy or restart the same build. Verify the regular homepage, sign-in and `/api/health` on the public origin. The default is `false`.
+3. Keep the flag `true` until explicit launch approval. The countdown ends at midnight on December 18 in Asia/Kolkata (`2026-12-17 18:30 UTC`) and switches to a holding message. After explicit approval, follow RELEASE_RUNBOOK.md. Production requires both PRE_LAUNCH_MODE=false and PUBLIC_RELEASE_AUTHORIZED=true. Removing either variable closes access.
 
 Use a separate, access-controlled staging or local environment with its own database and `PRE_LAUNCH_MODE=false` for development and testing. The public gate has no URL, cookie or account bypass. It adds no migration and does not change stored accounts or project records. The countdown uses the visitor's browser clock.
 
@@ -415,3 +419,13 @@ Migration `044_assistant_workspace_batches` extends the existing Assistant actio
 Migration `045_assistant_operator` adds persistent operator runs and tool-call audit tables (`assistant_runs`, `assistant_tool_calls`) plus conversation `mode`/`operator_policy` and message `run_id` columns. Migration `046_orbit_project_assistant` adds `projects.workspace_root`, per-run budget/source/context-hash columns on `assistant_runs`, provider telemetry columns on `assistant_usage`, and `assistant_rate_buckets` for distributed RPM limiting. Deploy both with `npm run migrate` (or `MIGRATIONS_ON_STARTUP=true`).
 
 Journey previews for authenticated accounts use the configured Assistant providers and allowance when available. The separate OpenAI-compatible `AI_BASE_URL` can also be set explicitly for Journey previews. Guest demos use built-in rules. No new migration is required.
+
+Phase 7 candidates require migration 053_studio_preferences. Run the root migration command before starting the new service. The Phase 6 runbook describes the earlier 052 baseline. Do not start an older application against 053 or let an older editor rewrite multi-part models. No production release is authorized.
+
+The final/release-verification push runs CI with native experimental CAD off. The containment fixture requires a loopback test database. Legacy positive transfer assertions remain mandatory and conflict with containment. See FINAL_DEPLOYMENT_ACCEPTANCE.md before any rehearsal.
+
+## SV Core release remediation
+
+See [remediation acceptance](UPDATED_OWNER_ACTIONS.md) for the closed configuration. CI runs the positive sketch smoke on its own temporary test API process. Experimental CAD stays off for release checks. Countdown expiry never changes authorization.
+
+CI uses the disposable PostgreSQL 17 service's own client tools after integration processes exit. It checks a custom archive, restores transactionally into a new recovery_test database and requires identical public table and original integrity reports. The archive stays on the ephemeral runner. This check does not exercise offsite backups, rollback or production recovery targets.

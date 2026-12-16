@@ -1,3 +1,4 @@
+import { accountExport } from '../services/account-export.js';
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { rateLimit } from 'express-rate-limit';
@@ -27,6 +28,8 @@ import { sendPasswordReset, recoveryConfigured } from '../services/account-recov
 import { deliverVerificationEmail, emailVerificationEnforced, issueEmailVerification, redeemEmailVerification, sendEmailVerification } from '../services/email-verification.js';
 import { applyOnboarding, onboardingFor, type OnboardingResult } from '../services/onboarding.js';
 import { loadSampleData } from '../services/sampleData.js';
+import { generateRecoveryPack, redeemRecoveryCode, recoveryPackText, type RecoveryPack } from '../services/recovery-pack.js';
+import { DELETION_CONSEQUENCES, deletionStatus, deletionStatusWithPassword, requestAccountDeletion } from '../services/account-deletion.js';
 import { ensureProjectJourney } from '../services/journey-first.js';
 
 export const authRouter = Router();
@@ -59,7 +62,7 @@ const strictLimiter = rateLimit({
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 export async function loadMe(trx: Db, userId: string, workspaceId: string): Promise<Me> {
-  const user = await trx.selectFrom('users').select(['id', 'email', 'name', 'is_admin', 'created_at', 'email_verified_at']).where('id', '=', userId).executeTakeFirstOrThrow();
+  const user = await trx.selectFrom('users').select(['id', 'email', 'name', 'is_admin', 'created_at', 'email_verified_at', 'recovery_pack_ack_at']).where('id', '=', userId).executeTakeFirstOrThrow();
   const rows = await trx
     .selectFrom('memberships as m')
     .innerJoin('workspaces as w', 'w.id', 'm.workspace_id')
@@ -96,7 +99,8 @@ export async function loadMe(trx: Db, userId: string, workspaceId: string): Prom
     workspaces,
     ...(demo ? { demo: { expiresAt: demo.expires_at.toISOString() } } : {}),
     ...(access ? { access } : {}),
-    ...(onboarding ? { onboarding } : {})
+    ...(onboarding ? { onboarding } : {}),
+    recoveryPackAcked: Boolean(user.recovery_pack_ack_at)
   };
 }
 
@@ -213,16 +217,15 @@ authRouter.post(
     );
 
     const status = accessStatusFor(config.accessPolicy);
-    // Enforcement is decided from configuration, never from whether an
-    // individual message happened to be delivered: a transient SMTP failure
-    // must not silently downgrade a security setting, and it must not create
-    // an account the user cannot activate either — see `sendEmailVerification`.
-    const enforcement = emailVerificationEnforced();
+    // Email verification is never mandatory. When SMTP is configured the
+    // address may optionally be confirmed later; a delivery failure must not
+    // block account creation, and no session is ever withheld for verification.
+    const optionalVerification = mailConfigured();
     let registered: {
       me: Me;
       userId: string;
       issued: { token: string; expiresInHours: number } | null;
-      blocked: boolean;
+      recoveryPack: RecoveryPack;
       onboarding: OnboardingResult | null;
     };
     try {
@@ -243,6 +246,7 @@ authRouter.post(
             name: body.name,
             password_hash: await hashPassword(body.password),
             last_login_at: new Date(),
+            verification_pending: optionalVerification,
             terms_accepted_at: new Date()
           })
           .returning('id')
@@ -269,12 +273,13 @@ authRouter.post(
           ? await applyOnboarding(trx, { workspaceId, userId: user.id, name: body.name, answers: body.onboarding })
           : null;
 
-        // The verification token is written inside the transaction; the message
-        // itself is sent after it commits, so a delivery failure can never leave
-        // an account without a usable token.
-        const issued = enforcement ? await issueEmailVerification(trx, user.id) : null;
+        // Optional verification token (written inside the transaction; the
+        // message itself is sent after it commits) plus the one-time recovery
+        // pack. Plaintext codes exist only in this response — never in logs.
+        const issued = optionalVerification ? await issueEmailVerification(trx, user.id) : null;
+        const recoveryPack = await generateRecoveryPack(trx, user.id, body.email);
         const me = await loadMe(trx, user.id, workspaceId);
-        return { me, userId: user.id, issued, blocked: Boolean(enforcement), onboarding };
+        return { me, userId: user.id, issued, recoveryPack, onboarding };
       });
     } catch (error) {
       // Two concurrent sign-ups for one address: the database unique index is
@@ -285,25 +290,20 @@ authRouter.post(
       throw error;
     }
 
-    // Outside the transaction: deliver the verification message, if enforcing.
+    // Outside the transaction: deliver the optional verification message when configured.
     let emailDelivery: 'sent' | 'unavailable' | 'failed' | 'not_required' = 'not_required';
-    let blocked = registered.blocked;
     if (registered.issued) {
       emailDelivery = await deliverVerificationEmail(registered.me.user.email, registered.me.user.name, registered.issued.token);
       if (emailDelivery !== 'sent') {
-        // Nothing to verify with, so do not hold the account hostage to it.
-        await db.deleteFrom('email_verifications').where('user_id', '=', registered.userId).where('used_at', 'is', null).execute();
-        blocked = false;
-        req.log.warn({ userId: registered.userId, emailDelivery }, 'verification email not delivered; issuing a session');
+        await db.deleteFrom('email_verifications').where('token_hash', '=', hashToken(registered.issued.token)).execute();
+        req.log.warn({ userId: registered.userId, emailDelivery }, 'verification pending after mail failure');
       }
     }
-    if (!blocked) {
-      await db.transaction().execute(async (trx) => {
-        // Re-resolve the membership: an invite-based registration has its own workspace.
-        const membership = await trx.selectFrom('memberships').select('workspace_id').where('user_id', '=', registered.userId).orderBy('created_at').executeTakeFirstOrThrow();
-        await startSession(trx, req, res, registered.userId, membership.workspace_id);
-      });
-    }
+    await db.transaction().execute(async (trx) => {
+      // Re-resolve the membership: an invite-based registration has its own workspace.
+      const membership = await trx.selectFrom('memberships').select('workspace_id').where('user_id', '=', registered.userId).orderBy('created_at').executeTakeFirstOrThrow();
+      await startSession(trx, req, res, registered.userId, membership.workspace_id);
+    });
 
     req.log.info({ userId: registered.me.user.id, emailDelivery }, 'user registered');
     await recordAnalyticsEvent({
@@ -321,22 +321,15 @@ authRouter.post(
       }
     });
 
-    if (blocked) {
-      // No session, no workspace data: only the fact that a verification email
-      // is on its way. The account exists but cannot be used until confirmed.
-      res.status(202).json({
-        verificationRequired: true,
-        email: registered.me.user.email,
-        emailDelivery: 'sent'
-      });
-      return;
-    }
-    res.status(201).json({
+    res.set('Cache-Control', 'no-store').status(201).json({
       ...registered.me,
-      // Reported so the UI can say "check your inbox" without blocking access.
+      // Reported so the UI can offer an optional confirmation email without blocking access.
       emailDelivery,
       // Where onboarding put this founder, when they answered the questions.
-      onboardedProductId: registered.onboarding?.productId ?? null
+      onboardedProductId: registered.onboarding?.productId ?? null,
+      // One-time recovery pack: shown once, downloaded locally, never re-sent.
+      recoveryPack: registered.recoveryPack,
+      recoveryPackText: recoveryPackText(registered.recoveryPack)
     });
   })
 );
@@ -388,9 +381,12 @@ authRouter.post(
   strictLimiter,
   route(async (req, res) => {
     const { email: address } = parse(z.object({ email }).strict(), req.body);
-    const user = await db.selectFrom('users').select(['id', 'email', 'name', 'is_disabled']).where('email', '=', address).executeTakeFirst();
+    const user = await db.selectFrom('users').select(['id', 'email', 'name', 'is_disabled', 'email_verified_at']).where('email', '=', address).executeTakeFirst();
     let delivered = false;
-    if (user && !user.is_disabled) delivered = await sendPasswordReset(db, user);
+    // Password reset by email is only offered for CONFIRMED addresses. An
+    // unverified address is never trusted for recovery — those accounts use
+    // their recovery pack instead.
+    if (user && !user.is_disabled && user.email_verified_at) delivered = await sendPasswordReset(db, user);
     req.log.info({ found: Boolean(user), delivered }, 'password reset requested');
     // One response for every outcome: no account enumeration, and no hint about
     // whether SMTP is configured on this deployment.
@@ -408,7 +404,7 @@ authRouter.post(
     const body = parse(z.object({ email, password: z.string().min(1).max(200) }), req.body);
     let user = await db
       .selectFrom('users')
-      .select(['id', 'password_hash', 'is_disabled', 'failed_logins', 'locked_until'])
+      .select(['id', 'name', 'email', 'verification_pending', 'password_hash', 'is_disabled', 'failed_logins', 'locked_until'])
       .where('email', '=', body.email)
       .executeTakeFirst();
 
@@ -423,6 +419,16 @@ authRouter.post(
     }
 
     const ok = await verifyPassword(body.password, targetUser.password_hash);
+    if (ok && targetUser.is_disabled) {
+      // A correct password on a deactivated account: report deletion status
+      // (the requester already proved account knowledge) without counting a
+      // failed attempt; otherwise fall through to the generic answer.
+      const pending = await db.selectFrom('deletion_requests').select('state').where('user_id', '=', targetUser.id).executeTakeFirst();
+      if (pending?.state === 'pending') {
+        req.log.info({ userId: targetUser.id }, 'login attempt on deletion-pending account');
+        throw new HttpError(403, 'This account has been deactivated while a deletion request is pending. Contact support to review the request.', 'account_deletion_pending');
+      }
+    }
     if (!ok || targetUser.is_disabled) {
       const failed = targetUser.failed_logins + 1;
       await db
@@ -487,6 +493,14 @@ authRouter.get(
   route(async (req, res) => {
     const a = auth(req);
     res.json(await loadMe(db, a.userId, a.workspaceId));
+  })
+);
+
+authRouter.get(
+  '/export',
+  requireAuth,
+  route(async (req, res) => {
+    res.set('Cache-Control', 'private, no-store').attachment('account.json').json(await accountExport(auth(req)));
   })
 );
 
@@ -645,7 +659,7 @@ authRouter.post(
     const me = await db.transaction().execute(async (trx) => {
       const candidate = await trx.selectFrom('password_resets').select('user_id').where('token_hash', '=', hashToken(body.token)).executeTakeFirst();
       if (!candidate) throw new HttpError(410, 'This reset link is invalid or has expired.', 'reset_invalid');
-      const user = await trx.selectFrom('users').select('id').where('id', '=', candidate.user_id).where('is_disabled', '=', false).forUpdate().executeTakeFirst();
+      const user = await trx.selectFrom('users').select(['id', 'verification_pending']).where('id', '=', candidate.user_id).where('is_disabled', '=', false).forUpdate().executeTakeFirst();
       if (!user) throw new HttpError(410, 'This reset link is invalid or has expired.', 'reset_invalid');
       const reset = await trx
         .updateTable('password_resets')
@@ -676,5 +690,132 @@ authRouter.post(
     res.set('Cache-Control', 'no-store');
     if (!me) return res.status(204).end();
     res.json(me);
+  })
+);
+
+// ── Recovery pack ──────────────────────────────────────────────────────────
+// A fresh pack of ten single-use codes. Regenerating invalidates every unused
+// previous code. The plaintext codes appear exactly once, in this response.
+
+authRouter.post(
+  '/recovery-pack',
+  requireAuth,
+  strictLimiter,
+  route(async (req, res) => {
+    const a = auth(req);
+    const user = await db.selectFrom('users').select(['id', 'email']).where('id', '=', a.userId).executeTakeFirstOrThrow();
+    const pack = await db.transaction().execute((trx) => generateRecoveryPack(trx, user.id, user.email));
+    req.log.info({ userId: user.id }, 'recovery pack generated');
+    res.set('Cache-Control', 'no-store').json({ recoveryPack: pack, text: recoveryPackText(pack) });
+  })
+);
+
+authRouter.post(
+  '/recovery-pack/ack',
+  requireAuth,
+  route(async (req, res) => {
+    const a = auth(req);
+    parse(z.object({ acknowledged: z.literal(true) }).strict(), req.body);
+    await db
+      .updateTable('users')
+      .set({ recovery_pack_ack_at: new Date() })
+      .where('id', '=', a.userId)
+      .where('recovery_pack_ack_at', 'is', null)
+      .execute();
+    res.json({ recoveryPackAcked: true });
+  })
+);
+
+// ── Account recovery with a recovery code ──────────────────────────────────
+// No email involved: works for unverified addresses. One code, one redemption,
+// atomic under concurrency; every other session is signed out.
+
+authRouter.post(
+  '/recover',
+  strictLimiter,
+  route(async (req, res) => {
+    const body = parse(
+      z
+        .object({
+          identifier: z.string().trim().min(3).max(254),
+          code: z.string().min(8).max(64),
+          newPassword: password
+        })
+        .strict(),
+      req.body
+    );
+    const reject = () => unauthorized('The account details or recovery code are not correct.');
+    const asId = z.string().uuid().safeParse(body.identifier).data;
+    const normalizedEmail = body.identifier.toLowerCase();
+    const hash = await hashPassword(body.newPassword);
+    const redeemed = await db.transaction().execute(async (trx) => {
+      const user = asId
+        ? await trx.selectFrom('users').select('id').where('id', '=', asId).where('is_disabled', '=', false).executeTakeFirst()
+        : await trx.selectFrom('users').select('id').where('email', '=', normalizedEmail).where('is_disabled', '=', false).executeTakeFirst();
+      if (!user) return false;
+      if (!(await redeemRecoveryCode(trx, user.id, body.code))) return false;
+      await trx.updateTable('users').set({ password_hash: hash, failed_logins: 0, locked_until: null }).where('id', '=', user.id).execute();
+      await trx.deleteFrom('sessions').where('user_id', '=', user.id).execute();
+      return true;
+    });
+    if (!redeemed) {
+      req.log.warn({}, 'recovery code rejected');
+      throw reject();
+    }
+    req.log.info({}, 'recovery code redeemed, sessions revoked');
+    res.json({ ok: true, message: 'Password updated. Sign in with your new password.' });
+  })
+);
+
+// ── Account deletion (two-stage) ───────────────────────────────────────────
+
+authRouter.get(
+  '/deletion',
+  requireAuth,
+  route(async (req, res) => {
+    const a = auth(req);
+    res.set('Cache-Control', 'no-store').json({
+      consequences: DELETION_CONSEQUENCES,
+      status: await deletionStatus(db, a.userId),
+      exportUrl: '/api/auth/export'
+    });
+  })
+);
+
+authRouter.post(
+  '/deletion',
+  requireAuth,
+  strictLimiter,
+  route(async (req, res) => {
+    const a = auth(req);
+    const body = parse(z.object({ password, confirm: z.literal(true) }).strict(), req.body);
+    const { requestedAt } = await db.transaction().execute((trx) => requestAccountDeletion(trx, a.userId, body.password));
+    await recordAnalyticsEvent({
+      eventType: 'action',
+      eventName: 'account.deletion_requested',
+      userId: a.userId,
+      workspaceId: a.workspaceId,
+      ip: req.ip ?? null,
+      userAgent: req.get('user-agent') ?? null,
+      metadata: { requestedAt }
+    });
+    // Every session for this user (including this one) was revoked in the tx.
+    res.set('Cache-Control', 'no-store').status(202).json({
+      state: 'pending',
+      requestedAt,
+      message: 'Your account is deactivated and your deletion request is pending review.'
+    });
+  })
+);
+
+// Status for a locked-out user: requires the password so the endpoint cannot
+// reveal who has a pending request.
+authRouter.post(
+  '/deletion/status',
+  strictLimiter,
+  route(async (req, res) => {
+    const body = parse(z.object({ email, password: z.string().min(1).max(200) }).strict(), req.body);
+    const status = await deletionStatusWithPassword(db, body.email, body.password);
+    res.set('Cache-Control', 'no-store').json(status ?? { state: 'none' });
   })
 );

@@ -37,6 +37,7 @@ const BLOCKED_LOOPBACK_HOSTS = new Set([
 ]);
 
 export function isOperatorEnabled(): boolean {
+  if (config.isProd) return false;
   const raw = process.env.ASSISTANT_OPERATOR_ENABLED;
   if (raw !== undefined) {
     return ['true', '1', 'yes'].includes(raw.trim().toLowerCase());

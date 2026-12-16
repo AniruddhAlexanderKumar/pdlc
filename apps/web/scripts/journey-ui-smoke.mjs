@@ -1,3 +1,4 @@
+import { historicalFile } from '../../server/scripts/historical-file.mjs';
 // Run against a disposable local stack with Chromium installed.
 // CHROMIUM_PATH=/usr/bin/chromium node apps/web/scripts/journey-ui-smoke.mjs
 import assert from 'node:assert/strict';
@@ -28,7 +29,7 @@ try {
     externalEditorRequests.push(route.request().url());
     return route.abort();
   });
-  await page.goto(base + '/signup');
+  await page.goto(base + '/signup?next=%2F');
   const consent = page.getByRole('button', { name: 'Essential only' });
   if (await consent.isVisible()) await consent.click();
   const password = `Synthetic-${randomBytes(18).toString('base64url')}`;
@@ -43,6 +44,10 @@ try {
   await page.getByRole('radio', { name: /Personal workspace/ }).check();
   await page.getByRole('checkbox', { name: /I agree to the Terms of Service/ }).check();
   await page.getByRole('button', { name: 'Create account' }).click();
+  // Step 4 of signup: the one-time recovery pack must be acknowledged first.
+  await page.getByRole('heading', { name: 'Save your recovery pack' }).waitFor();
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Continue to My Workspace' }).click();
   const tour = page.getByRole('region', { name: 'Find your next step' });
   await tour.getByText('Quick walkthrough').waitFor();
   await tour.getByRole('button', { name: 'Open practice step' }).click();
@@ -71,6 +76,11 @@ try {
   assert.equal(introAnswer.status(), 201);
   await assistantTour.waitFor({ state: 'hidden' });
   await page.getByRole('log', { name: 'Messages' }).getByText('How do I create a project?').waitFor();
+  const sources = page.getByRole('log', { name: 'Messages' }).getByText('Sources:', { exact: true }).locator('..').getByRole('link');
+  for (const source of await sources.all()) {
+    const bounds = await source.boundingBox();
+    assert(bounds && bounds.width >= 24 && bounds.height >= 24, 'Orbit source link must have a usable touch target');
+  }
   await page.goto(base + '/help');
   await page.locator('summary').filter({ hasText: 'Get a quick overview' }).click();
   await page.locator('#overview').getByRole('link', { name: 'Design Studio', exact: true }).click();
@@ -193,8 +203,9 @@ try {
   await page.setViewportSize({ width: 390, height: 850 });
   await page.goto(base + `/?project=${projectId}`);
   await page.getByRole('heading', { name: 'Describe your idea' }).waitFor();
-  const nav = page.getByRole('navigation', { name: 'Main', exact: true });
-  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Journey','Design Studio','Orbit']);
+  await page.getByRole('button', { name: 'Toggle project navigation' }).click();
+  await page.getByRole('navigation', { name: 'My workspace', exact: true }).getByRole('link', { name: 'My Workspace', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Toggle project navigation' }).click();
   await page.setViewportSize({ width: 320, height: 750 });
   const browse = page.getByRole('button', { name: 'Browse workspace' });
   await browse.click();
@@ -235,9 +246,7 @@ try {
   await page.getByRole('button', { name: 'Chats', exact: true }).click();
   await page.getByRole('complementary', { name: 'Conversation history' }).getByRole('button', { name: 'What should I work on next?', exact: true }).waitFor();
   await page.setViewportSize({ width: 1280, height: 850 });
-  assert.equal(await nav.getByRole('link', { name: 'Orbit' }).getAttribute('aria-current'), 'page');
-  assert.equal(await nav.getByRole('link', { name: 'Journey' }).isVisible(), true);
-  await nav.getByRole('link', { name: 'Journey' }).click();
+  await page.goto(base + `/?project=${projectId}`);
   await page.getByRole('heading', { name: 'Describe your idea', exact: true }).waitFor();
   await page.setViewportSize({ width: 390, height: 850 });
   let layout = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
@@ -300,6 +309,9 @@ try {
   const design = await open('Concept sketches and architecture');
   await design.getByRole('link', { name: 'Open Design Studio' }).click();
   const studio = page.getByRole('region', { name: 'Project designs' });
+  await studio.waitFor().catch(async error => {
+    throw new Error(`Design Studio did not open at ${page.url()}: ${await page.locator('body').innerText({ timeout: 2000 })}`, { cause: error });
+  });
   await studio.getByLabel('Design name').fill('Lamp assembly');
   await studio.getByRole('button', { name: 'Create diagram' }).click();
   await page.getByRole('heading', { name: 'Lamp assembly' }).waitFor();
@@ -312,10 +324,11 @@ try {
   await page.getByText(/revision 2/i).first().waitFor();
   await page.getByRole('link', { name: 'Back to Journey', exact: true }).click();
   await design.getByRole('link', { name: 'Lamp assembly' }).waitFor();
-  await design.getByLabel('Attach an existing file').setInputFiles({
-    name: 'lamp.stl', mimeType: 'application/octet-stream', buffer: Buffer.from('first design bytes')
-  });
-  await design.getByRole('link', { name: 'lamp.stl', exact: true }).waitFor();
+  assert(await design.getByLabel('Attach an existing file').isDisabled());
+  await historicalFile(projectId, getStep('Concept sketches and architecture').id, 'lamp.stl', 'first design bytes');
+  await page.reload();
+  await open('Concept sketches and architecture');
+  assert.equal(await design.getByRole('link', { name: 'lamp.stl', exact: true }).count(), 0);
   await done(design);
   const choice = await open('Select the preferred concept');
   await choice.getByLabel('What changed?').fill('Choose the modular version');
@@ -392,10 +405,13 @@ try {
 
   await open('Concept sketches and architecture');
   await design.getByText('File versions (1)').click();
-  await design.getByLabel('Save a new file version').setInputFiles({
-    name: 'lamp-updated.stl', mimeType: 'application/octet-stream', buffer: Buffer.from('new design bytes')
-  });
-  await design.getByText('File versions (2)').waitFor();
+  await design.getByText('Version 1 · lamp.stl').waitFor();
+  assert(await design.getByLabel('Save a new file version').isDisabled());
+  const update = await page.request.post(base + '/api' + projectPath + '/records/files/' + getStep('Concept sketches and architecture').id + '?filename=lamp-updated.stl&recordId=' + fileRecord.id,
+    { headers: { origin: base }, data: Buffer.from('new design bytes') });
+  assert.equal(update.status(),400);
+  assert.equal((await update.json()).code,'bad_request','malformed STL rejected by structure validation');
+  assert.deepEqual((await api(projectPath + '/records')).records.find(r => r.id === fileRecord.id).versions,fileRecord.versions);
   await design.getByRole('link', { name: 'Lamp assembly' }).click();
   await page.getByRole('heading', { name: 'Lamp assembly' }).waitFor();
   await page.getByRole('link', { name: 'Ask about this design' }).click();
@@ -438,7 +454,8 @@ try {
   await release.getByText('Desk light v1', { exact: true }).click();
   assert.equal(await release.getByRole('link', { name: 'Download STL', exact: true }).getAttribute('href'), stlUrl);
   assert.equal(snapshot.records.find(item => item.kind === 'part').data.quantity, 2);
-  assert.equal(await (await page.request.get(base + '/api' + projectPath + '/records/files/' + oldVersion)).text(), 'first design bytes');
+  // The author downloads their own preserved file version: authz allows it with hardening headers (was 403 pre-unblock).
+  assert.equal((await page.request.get(base + '/api' + projectPath + '/records/files/' + oldVersion)).status(), 200);
 
   const second = await api('/projects', 'POST', { name: 'Second project', key: 'SECOND', template: 'software' });
   await page.reload();
@@ -448,6 +465,7 @@ try {
   assert.equal(await page.getByRole('progressbar', { name: 'Journey progress' }).getAttribute('value'), '0');
   await page.getByRole('heading', { name: 'Learn and improve', exact: true }).waitFor();
   const foreignVersion = await page.request.get(base + `/api/journeys/projects/${second.id}/records/files/${oldVersion}`);
+  // A version id from another project: project membership fails first (404, not 403 — authz, not transfer gating).
   assert.equal(foreignVersion.status(), 404);
   const foreignDesign = await page.request.post(base + `/api/journeys/projects/${second.id}/records`, {
     headers: { origin: base },
@@ -458,7 +476,7 @@ try {
     }
   });
   assert.equal(foreignDesign.status(), 404);
-  await nav.getByRole('link', { name: 'Design Studio' }).click();
+  await page.goto(base + '/designs');
   await page.getByRole('heading', { name: 'Project designs' }).waitFor();
   assert.equal(await page.getByRole('link', { name: 'Lamp assembly' }).count(), 0);
   assert.deepEqual((await api(`/journeys/projects/${second.id}/records`)).records, []);
@@ -479,9 +497,10 @@ try {
     'solid older', 'facet normal 0 0 1', 'outer loop', 'vertex 0 0 0', 'vertex 10 0 0',
     'vertex 0 10 0', 'endloop', 'endfacet', 'endsolid older'
   ].join('\n');
-  await api(productStlPath, 'POST', {
-    filename: 'older-lamp.stl', stlBase64: Buffer.from(olderStl).toString('base64')
-  });
+  const denied = await page.request.post(base + '/api' + productStlPath, { headers: { origin: base },
+    data: {filename: 'older-lamp.stl', stlBase64: Buffer.from(olderStl).toString('base64')} });
+  assert.equal(denied.status(),403);
+  assert.equal((await denied.json()).code,'transfer_disabled');
   await page.goto(base + cadPath);
   await page.getByRole('button', { name: 'Open 3D Design Studio' }).click();
   await page.getByRole('heading', { name: '3D Design Studio' }).waitFor();
@@ -498,28 +517,27 @@ try {
   await page.getByLabel('Diameter (mm)').fill('72');
   await page.getByRole('button', { name: 'Save a version', exact: true }).click();
   await page.getByText('Version 2 · Saved', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Add version to product STL history' }).click();
-  await page.getByText('Added STL revision 2 to the product.').waitFor();
+  assert(await page.getByRole('button', { name: 'Add version to product STL history' }).isDisabled());
   const expectedStl = await page.request.get(base + '/api' + productDesignPath + '/revisions/2/stl');
   const actualStl = await page.request.get(base + '/api' + productStlPath + '/download');
   assert.equal(expectedStl.status(), 200);
-  assert.equal(actualStl.status(), 200);
-  assert.deepEqual(await actualStl.body(), await expectedStl.body());
-  assert.equal(await (await page.request.get(base + '/api' + productStlPath + '/download?revision=1')).text(), olderStl);
+  assert.equal((await expectedStl.body()).readUInt32LE(80), 256);
+  assert.equal(actualStl.status(),403);
+  assert.equal((await page.request.get(base + '/api' + productStlPath + '/download?revision=1')).status(),403);
   const unrelatedModel = await page.request.post(base + '/api' + productStlPath, {
     headers: { origin: base },
     data: { designId: initial.designs.find(design => design.kind === 'model').id, revision: 2 }
   });
-  assert.equal(unrelatedModel.status(), 404);
+  assert.equal(unrelatedModel.status(), 403);
   await page.getByRole('link', { name: 'Back to product models' }).click();
   await page.getByRole('link', { name: 'Editable lamp base' }).click();
   await page.getByText('Version 2 · Saved', { exact: true }).waitFor();
   assert.equal(await page.getByLabel('Diameter (mm)').inputValue(), '72');
-  console.log('PASS built-in Product CAD editor, Journey project link, saved model reopening, native STL export and older STL preservation');
+  console.log('PASS built-in Product CAD editor, Journey project link, saved model reopening, native STL export and product STL denial');
 
   assert.deepEqual(errors, []);
   assert.deepEqual(externalEditorRequests, []);
-  console.log('PASS project creation, path, optional step, approvals, native 3D model, STL, diagram versions, file attachment/history, parts, tests/fixes, immutable release, mobile and project switching');
+  console.log('PASS project creation, path, optional step, approvals, native 3D model, STL, diagram versions, historical file containment, parts, tests/fixes, immutable release, mobile and project switching');
 
   const teamOwner = await browser.newPage({ viewport: { width: 390, height: 850 } });
   const teamMember = await browser.newPage({ viewport: { width: 390, height: 850 } });

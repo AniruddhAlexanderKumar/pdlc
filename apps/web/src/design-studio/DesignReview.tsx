@@ -1,3 +1,5 @@
+import {ExternalSummary,ReviewActions} from './ArtifactEditor';
+import {Wireframes} from './Wireframes';
 import { DiagramShape } from './DiagramShape';
 import { connectorBounds } from './diagramGeometry';
 import { useMemo, useState } from 'react';
@@ -6,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { makeModelStl } from '@sv/cad-core';
 import type { DesignDetail, DesignRevision, DiagramSource, ModelSource } from '@sv/shared';
 import { get, post } from '../api/client';
+import { useActiveProject, useProjectHref } from '../personal-workspace/context';
 import { useSession } from '../api/hooks';
 import { StlViewer } from '../cad/StlViewer';
 import { Button, Card, Select, Spinner, Textarea } from '../components/ui';
@@ -18,8 +21,9 @@ export function DesignReviewPage() {
   const me = useSession();
   const { id='' } = useParams();
   const [params] = useSearchParams();
-  const key = ['studio-review', me.workspace.id, id];
-  const document = useQuery({queryKey:key,queryFn:() => get<DesignDetail<Source>>(`/designs/${id}`),enabled:!me.demo});
+  const active = useActiveProject();
+  const key = ['studio-review', me.workspace.id, id, active?.id];
+  const document = useQuery({queryKey:key,queryFn:() => get<DesignDetail<Source>>(`/designs/${id}${active ? `?projectId=${active.id}` : ''}`),enabled:!me.demo});
   if (me.demo) return <p className="p-6">Design reviews are available in an account.</p>;
   if (document.isPending) return <Spinner label="Loading design" />;
   if (document.isError) return <p role="alert" className="p-6">{document.error.message}</p>;
@@ -29,6 +33,7 @@ export function DesignReviewPage() {
 
 function RevisionReview({ detail, revision }: {detail:DesignDetail<Source>;revision:string}) {
   const {document} = detail;
+  const projectHref = useProjectHref();
   const base = `/designs/${document.id}`;
   const path = `${base}/revisions/${revision}`;
   const qc = useQueryClient();
@@ -56,15 +61,15 @@ function RevisionReview({ detail, revision }: {detail:DesignDetail<Source>;revis
   });
   const project = document.projectId;
   return <main className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
-    <Link className="text-sm text-blue-700 underline dark:text-blue-300" to={project ? `/designs?project=${project}` : '/designs'}>Back to Design Studio</Link>
+    <Link className="text-sm text-blue-700 underline dark:text-blue-300" to={project ? projectHref(`/designs?project=${project}${document.journeyActivityId?'&step='+document.journeyActivityId:''}`) : '/designs'}>Back to Design Studio</Link>
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div><h1 className="text-2xl font-semibold">{document.title}</h1><p className="text-sm text-zinc-600 dark:text-zinc-400">Design review · Version {revision}</p></div>
       <div className="flex flex-wrap gap-3">
         <Button variant="secondary" onClick={async () => {
-          try {await navigator.clipboard.writeText(new URL(`${base}/review?version=${revision}`,location.origin).href);setShare('Review link copied.');}
+          try {await navigator.clipboard.writeText(new URL(projectHref(`${base}/review?version=${revision}`),location.origin).href);setShare('Review link copied.');}
           catch {setShare('Copy this review’s URL from the address bar.');}
         }}>Copy review link</Button>
-        <Link className="self-center text-sm text-blue-700 underline dark:text-blue-300" to={base}>Open editor</Link>
+        <Link className="self-center text-sm text-blue-700 underline dark:text-blue-300" to={projectHref(base)}>Open editor</Link>
         {document.productId && <Link className="self-center text-sm text-blue-700 underline dark:text-blue-300"
           to={`/products/${document.productId}/materials`}>Product materials and BOM</Link>}
       </div>
@@ -90,7 +95,12 @@ function RevisionReview({ detail, revision }: {detail:DesignDetail<Source>;revis
           {comparison.isError && <p role="alert">{comparison.error.message}</p>}
           {comparison.data && <RevisionComparison current={source} previous={comparison.data.source} revision={revision} compare={compare} />}
         </div>}
-        {'nodes' in source && <>
+        {'entries' in source && source.entries?.map(entry=><details key={entry.id}><summary>{entry.type} · {entry.fields[0].value}</summary>
+          {entry.fields.map((f,i)=><p key={i}>{f.label} · {f.value}</p>)}</details>)}
+        <ReviewActions path={path} current={Number(revision)===document.headRevision}/>
+        {'external' in source && source.external && <ExternalSummary key={revision} value={source.external} path={path}/>}
+        {'screens' in source && source.screens && <Wireframes key={revision} source={source}/>}
+        {'nodes' in source && !source.external && !source.screens && <>
           <Button size="sm" variant="secondary" aria-pressed={marking} onClick={() => setMarking(!marking)}>Place pin</Button>
           {marking && <p className="text-sm">Choose a point on the diagram. With a keyboard, press Enter or Space to pin the center.</p>}
           <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-slate-100 dark:bg-zinc-800">
@@ -135,15 +145,24 @@ function RevisionComparison({current,previous,revision,compare}: {current:Source
         ['Height (mm)',current.height,previous.height],
         ['Depth (mm)',current.profile === 'circle' ? current.width : current.depth,previous.profile === 'circle' ? previous.width : previous.depth]
       ]
+    : 'external' in current && 'external' in previous && current.external && previous.external
+      ? [['File',current.external.file?.name,previous.external.file?.name],['Version',current.external.version,previous.external.version],
+        ['Tool',current.external.tool,previous.external.tool],['Description',current.external.description,previous.external.description],
+        ['Issues',current.external.issues,previous.external.issues],['Reference',current.external.url,previous.external.url]]
+    : 'screens' in current && 'screens' in previous && current.screens && previous.screens
+      ? [['Screens',current.screens.length,previous.screens.length],['Controls',current.screens.flatMap(s=>s.elements).length,previous.screens.flatMap(s=>s.elements).length]]
     : 'nodes' in current && 'nodes' in previous
-      ? [['Diagram boxes',current.nodes.length,previous.nodes.length],['Connections',current.edges.length,previous.edges.length]]
+      ? [['Diagram boxes',current.nodes.length,previous.nodes.length],['Connections',current.edges.length,previous.edges.length],
+         ['Added',current.nodes.filter(n=>!previous.nodes.some(p=>p.id===n.id)).map(n=>n.label).join(', '),''],
+         ['Removed','',previous.nodes.filter(p=>!current.nodes.some(n=>p.id===n.id)).map(p=>p.label).join(', ')],
+         ...current.nodes.flatMap(n=>{const old=previous.nodes.find(p=>p.id===n.id);return old&&old.label!==n.label?[['Label',n.label,old.label]]:[];})]
       : [];
-  return <table className="w-full text-left text-sm">
+  return <div tabIndex={0} role="region" aria-label="Version comparison" className="overflow-auto"><table className="w-full text-left text-sm [overflow-wrap:anywhere]">
     <thead><tr><th scope="col">Property</th><th scope="col">Version {revision}</th><th scope="col">Version {compare}</th></tr></thead>
     <tbody>{rows.map(([label,value,old]) => <tr key={label} className="border-t border-zinc-200 dark:border-zinc-700">
       <th className="py-1 font-medium" scope="row">{label}</th><td>{value}</td><td>{old}</td>
     </tr>)}</tbody>
-  </table>;
+  </table></div>;
 }
 
 function DiagramSnapshot({source}: {source:DiagramSource}) {

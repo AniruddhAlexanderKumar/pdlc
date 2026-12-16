@@ -17,8 +17,10 @@ export function formatProjectBrief(
     const { audience, objective, budget, resources } = profile.data;
     if (audience) output.push(`- Intended users: ${inline(audience)}`);
     if (objective) output.push(`- Goal: ${inline(objective)}`);
-    if (budget) output.push(`- Starting budget estimate: ${inline(budget)}`);
-    if (resources) output.push(`- Starting resources: ${inline(resources)}`);
+    if (budget) output.push(`- Recorded budget: ${inline(budget)}`);
+    if (profile.data.schedule) output.push(`- Recorded schedule · ${inline(profile.data.schedule)}`);
+    for (const assumption of profile.data.assumptions ?? []) output.push(`- Assumption to check · ${inline(assumption)}`);
+    if (resources) output.push(`- Recorded resources: ${inline(resources)}`);
     output.push('');
   }
   output.push('## Progress', '', `- Journey completion: ${context.percent}%`);
@@ -47,8 +49,19 @@ export function formatProjectBrief(
     if (context.designs.length < context.designCount) output.push('', `Showing ${context.designs.length} of ${context.designCount} designs.`);
     output.push('');
   }
+  if (context.requirementLinks.length) {
+    output.push('## Recorded design decisions', '', 'These links describe intent. They do not establish geometry or compliance.', '');
+    for (const link of context.requirementLinks) {
+      output.push(`- ${inline(link.requirement)} v${link.requirementVersion} → ${inline(link.design)} v${link.designRevision} · ${inline(link.decision)}${link.needsReview ? ' · Revisit this decision' : ''}`);
+    }
+    output.push('');
+  }
+  if (context.unlinkedRequirements.length) output.push('## Requirements without a design decision', '',
+    ...context.unlinkedRequirements.map(r => '- ' + inline(r.label)), '');
+  if (context.pendingChanges.length) output.push('## Proposed changes awaiting a decision', '',
+    ...context.pendingChanges.map(p => `- ${inline(p.description)} · ${inline(p.followUp)}${p.version !== p.current ? ' · Preview again' : ''}`), '');
   if (context.recentApprovedChanges.length) {
-    output.push('## Latest approved changes by type', '',
+    output.push('## Recent approved changes', '',
       ...context.recentApprovedChanges.map(change => `- ${inline(change.kind.replaceAll('_', ' '))}: ${inline(change.description)}`), '');
   }
   return output.join('\n');

@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, phase6/market-deployment-readiness, phase7/advanced-design-studio, phase8/ui-ux-refinement, phase8b/complete-product-experience, phase9/core-release-candidate, final/release-verification, final/release-remediation]
   pull_request:
 permissions:
   contents: read
@@ -27,11 +27,14 @@ jobs:
       - run: npm ci
       - name: Verify no exposed credentials in blueprints or deployment configs
         run: |
-          if git grep -En '(postgres|postgresql)://[^:]+:[^@]+@(?!localhost|127\.0\.0\.1|postgres|db:)' render.yaml deploy/ 2>/dev/null; then
-            echo "::error::Detected hardcoded database credentials in blueprint or deployment configuration!"
+          status=0
+          git grep -qP 'postgres(?:ql)?://[^:\s<]+:[^@\s]+@(?!localhost[:/]|127\.0\.0\.1[:/]|postgres[:/]|db[:/])' -- render.yaml deploy/ || status=$?
+          if [ "$status" -ne 1 ]; then
+            echo "::error::Database credential check failed. Review deployment files privately."
             exit 1
           fi
       - run: npm run typecheck
+      - run: node apps/server/scripts/release-config.mjs
       - run: npm test
       - run: npm run build
 
@@ -68,6 +71,7 @@ jobs:
         run: npm run build
       - name: Apply Kysely migrations to disposable PostgreSQL
         run: npm run migrate
+      - run: node apps/server/scripts/release-mail.mjs
       - name: Verify disabled SV Ads infrastructure in an isolated database
         run: |
           node --input-type=module -e 'import pg from "pg"; const c = new pg.Client({connectionString: process.env.DATABASE_URL}); await c.connect(); await c.query("CREATE DATABASE sv_ads_check"); await c.end();'
@@ -94,7 +98,7 @@ jobs:
           DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/sv_intelligence_check APP_URL=http://127.0.0.1:4011 SVI_BROWSER=true node --import tsx apps/server/scripts/sv-intelligence-smoke.mjs
       - name: API and browser integration tests
         env:
-          CAD_NATIVE_EXPERIMENTAL: 'true'
+          CAD_NATIVE_EXPERIMENTAL: 'false'
           HOST: 127.0.0.1
           MIGRATIONS_ON_STARTUP: 'false'
           DESIGN_SMOKE_URL: http://localhost:4000
@@ -120,17 +124,23 @@ jobs:
             sleep 1
           done
           node apps/web/scripts/pre-launch-smoke.mjs
+          SMOKE_URL=http://localhost:4000 node apps/server/scripts/release-containment.mjs
+          node apps/server/scripts/release-digest.mjs > "$RUNNER_TEMP/fixture.digest"
+          grep -Eq '^studio_preferences [1-9]' "$RUNNER_TEMP/fixture.digest"
+          grep -Eq '^workspaces [1-9]' "$RUNNER_TEMP/fixture.digest"
           kill "$prelaunch"; wait "$prelaunch" || true
           unset prelaunch
           node apps/server/scripts/design-studio-smoke.mjs
           node apps/server/scripts/founders-boundary-smoke.mjs
-          node apps/web/scripts/studio-home-integration-smoke.mjs
-          node apps/web/scripts/studio-review-smoke.mjs
-          node apps/web/scripts/studio-home-browser-smoke.mjs
-          node apps/server/scripts/journey-adaptation-smoke.mjs
-          node --import tsx apps/server/scripts/assistant-workspace-smoke.mjs
-          node apps/web/scripts/journey-ui-smoke.mjs
-          node apps/web/scripts/amy-product-smoke.mjs
+          failures=0
+          node apps/web/scripts/studio-review-smoke.mjs || failures=1
+          node apps/web/scripts/studio-home-browser-smoke.mjs || failures=1
+          WORKSPACE_SMOKE_URL=http://localhost:4000 WORKSPACE_SMOKE_DB="$DATABASE_URL" node apps/server/scripts/workspace-modes-smoke.mjs || failures=1
+          node --import tsx apps/server/scripts/assistant-workspace-smoke.mjs || failures=1
+          node apps/web/scripts/journey-ui-smoke.mjs || failures=1
+          node apps/web/scripts/amy-product-smoke.mjs || failures=1
+          node apps/server/scripts/personal-project-failure-smoke.mjs || failures=1
+          node apps/web/scripts/personal-workspace-smoke.mjs || failures=1
           # The product designer is a separate HTML entry with its own frame policy.
           node --import tsx --input-type=module -e 'import {createApp} from "./apps/server/src/app.ts"; createApp().listen(4173,"127.0.0.1");' > "$RUNNER_TEMP/sv-designer.log" 2>&1 & designer=$!
           node -e 'require("http").createServer((q,r)=>{r.writeHead(200,{"Content-Type":"text/html"});r.end("<iframe src=\"http://localhost:4173/product-designer.html\" style=\"width:100%;height:900px\"></iframe>")}).listen(4174,"127.0.0.1")' > "$RUNNER_TEMP/sv-embed.log" 2>&1 & embed=$!
@@ -139,8 +149,13 @@ jobs:
             if [ "$i" -eq 20 ]; then cat "$RUNNER_TEMP/sv-designer.log" "$RUNNER_TEMP/sv-embed.log"; exit 1; fi
             sleep 1
           done
-          DESIGNER_TEST_URL=http://localhost:4173 node apps/web/scripts/product-designer-smoke.mjs
+          DESIGNER_TEST_URL=http://localhost:4173 node apps/web/scripts/product-designer-smoke.mjs || failures=1
           # Verify the default-off gate in a separate server process.
+          kill "$api"; wait "$api" || true
+          # Isolate the experimental sketch regression from the closed release configuration.
+          CAD_NATIVE_EXPERIMENTAL=true node apps/server/dist/index.js > "$RUNNER_TEMP/sv-sketch.log" 2>&1 & api=$!
+          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://localhost:4000/api/health
+          node apps/web/scripts/studio-home-integration-smoke.mjs || failures=1
           kill "$api"; wait "$api" || true
           CAD_NATIVE_EXPERIMENTAL=false node apps/server/dist/index.js > "$RUNNER_TEMP/sv-api-disabled.log" 2>&1 & api=$!
           for i in $(seq 1 40); do
@@ -149,4 +164,30 @@ jobs:
             sleep 1
           done
           export BROWSER_EXECUTABLE="$(node -e 'console.log(require("playwright-core").chromium.executablePath())')"
-          CAD_BROWSER_URL=http://localhost:5173 PLAYWRIGHT_MODULE="$STUDIO_PLAYWRIGHT_MODULE" node apps/web/scripts/cad-disabled-smoke.mjs
+          CAD_BROWSER_URL=http://localhost:5173 PLAYWRIGHT_MODULE="$STUDIO_PLAYWRIGHT_MODULE" node apps/web/scripts/cad-disabled-smoke.mjs || failures=1
+          CHROMIUM_PATH="$BROWSER_EXECUTABLE" SMOKE_URL=http://localhost:4000 node apps/web/scripts/studio-levels.mjs || failures=1
+          # Require transfer denial alongside native workflows.
+          SMOKE_URL=http://localhost:4000 node apps/server/scripts/design-artifacts-smoke.mjs || failures=1
+          SMOKE_URL=http://localhost:4000 node --import tsx apps/server/scripts/studio-formats.mjs || failures=1
+          node apps/server/scripts/journey-adaptation-smoke.mjs || failures=1
+          node apps/server/scripts/product-type-evaluation.mjs > "$RUNNER_TEMP/sv-categories.log" || failures=1
+          SMOKE_URL=http://localhost:4000 DESIGN_USER_MIB=1 node --import tsx apps/server/scripts/storage-accounting.mjs personal || failures=1
+          SMOKE_URL=http://localhost:4000 DESIGN_PROJECT_MIB=1 node --import tsx apps/server/scripts/storage-accounting.mjs project || failures=1
+          SMOKE_URL=http://localhost:4000 DESIGN_WORKSPACE_MIB=1 node --import tsx apps/server/scripts/storage-accounting.mjs workspace || failures=1
+          exit "$failures"
+      - name: Restore isolated PostgreSQL archive and compare all public tables
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$GITHUB_WORKSPACE"
+          archive="$RUNNER_TEMP/fixture.dump"
+          node apps/server/scripts/release-digest.mjs > "$RUNNER_TEMP/source.digest"
+          docker exec "$PG_CONTAINER" pg_dump -U postgres -Fc founders_boundary_test > "$archive"
+          sha256sum "$archive" > "$archive.sha256"
+          docker exec "$PG_CONTAINER" createdb -U postgres recovery_test
+          sha256sum -c "$archive.sha256"
+          docker exec -i "$PG_CONTAINER" pg_restore -U postgres --single-transaction -d recovery_test < "$archive"
+          DATABASE_URL="${DATABASE_URL%/*}/recovery_test" node apps/server/scripts/release-digest.mjs > "$RUNNER_TEMP/recovered.digest"
+          cmp "$RUNNER_TEMP/source.digest" "$RUNNER_TEMP/recovered.digest"

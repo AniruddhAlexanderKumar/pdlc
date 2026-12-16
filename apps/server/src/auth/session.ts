@@ -42,6 +42,11 @@ function cookieOptions(expires: Date) {
 }
 
 export async function startSession(trx: Db, req: Request, res: Response, userId: string, workspaceId: string, expiresAt?: Date) {
+  // Sessions are never withheld for email verification (verification is an
+  // optional step). Only disabled accounts — e.g. a pending deletion — fail.
+  const eligible = await trx.selectFrom('users').select('id').where('id', '=', userId)
+    .where('is_disabled', '=', false).forShare().executeTakeFirst();
+  if (!eligible) throw forbidden('Account unavailable.');
   const { token, hash } = newToken();
   const expires = expiresAt ?? new Date(Date.now() + config.SESSION_TTL_DAYS * DAY);
   await trx
@@ -150,6 +155,9 @@ export function verifyOrigin(req: Request, _res: Response, next: NextFunction) {
   const origin = req.get('origin') ?? (req.get('referer') ? safeOrigin(req.get('referer')!) : null);
   if (origin) {
     if (origin === config.appOrigin) return next();
+    // Local Vite and API may use different ports. Commercial writes must
+    // match the single configured browser origin, including scheme and port.
+    if (config.isProd) return next(forbidden('Cross-origin request blocked'));
     const originHost = safeHost(origin);
     const reqHost = (req.get('x-forwarded-host') || req.get('host') || '').split(':')[0];
     if (originHost && (originHost === reqHost || originHost === 'pdlc.dalvigroup.co.in' || originHost === 'pdlc-platform.onrender.com')) {

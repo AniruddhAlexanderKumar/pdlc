@@ -1,3 +1,7 @@
+import { rejectEmbeddedImage, safeDownloadName } from './file-policy.js';
+import { identify } from '../services/studio-artifacts.js';
+import { ORIGINAL_FILE_WARNING } from '@sv/shared';
+import { projectTrace, recordDesignDecision, traceInput } from '../services/project-trace.js';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { CURRENCIES, type JourneyPartQuote } from '@sv/shared';
@@ -38,7 +42,7 @@ journeyRecordsRouter.get(base, route(async (req, res) => {
 journeyRecordsRouter.get(base + '/brief', route(async (req, res) => {
   const actor = auth(req);
   const project = await requireProject(actor.workspaceId, parse(uuid, param(req, 'projectId')));
-  const context = await assistantProjectContext(actor.workspaceId, project.id);
+  const context = await assistantProjectContext(actor.workspaceId, project.id, undefined, undefined, actor);
   res.set('Cache-Control', 'no-store').attachment(`${project.project_key}-brief.md`).type('text/markdown')
     .send(formatProjectBrief(project, context));
 }));
@@ -187,8 +191,11 @@ journeyRecordsRouter.post(base + '/files/:activityId', raw({ type: 'application/
   const project = await requireProject(actor.workspaceId, parse(uuid, param(req, 'projectId')));
   const activityId = parse(uuid, param(req, 'activityId'));
   const query = parse(z.object({ filename: label, recordId: uuid.optional() }), req.query);
-  if (/[\x00-\x1f\x7f]/.test(query.filename)) throw badRequest('Choose a file with a valid name');
   if (!Buffer.isBuffer(req.body) || !req.body.length) throw badRequest('Choose a non-empty file');
+  // Same allowlist and structure checks as Design Studio originals: supported
+  // formats only, executables and HTML rejected, SHA-256 recorded.
+  const identified = identify(query.filename, req.body);
+  let fileId = '';
   await db.transaction().execute(async trx => {
     const activity = await activityForEvidence(trx, actor, project.id, activityId);
     const record = query.recordId
@@ -198,15 +205,16 @@ journeyRecordsRouter.post(base + '/files/:activityId', raw({ type: 'application/
           VALUES (${project.id}::uuid,${activity.id}::uuid,'file',${query.filename})
           ON CONFLICT (activity_id,kind,label) DO UPDATE SET updated_at=now() RETURNING id`.execute(trx);
     if (!record.rows[0]) throw notFound('File');
-    const saved = await sql<{ id: string }>`INSERT INTO journey_file_versions (record_id,filename,bytes)
-      VALUES (${record.rows[0].id}::uuid,${query.filename},${req.body}) RETURNING id`.execute(trx);
+    const saved = await sql<{ id: string }>`INSERT INTO journey_file_versions (record_id,filename,bytes,sha256)
+      VALUES (${record.rows[0].id}::uuid,${query.filename},${req.body},${identified.sha256}) RETURNING id`.execute(trx);
+    fileId = saved.rows[0].id;
     await invalidateJourneyReview(trx, activity.id, project.id, actor.userId);
     if (activity.completion_policy) await appendJourneyRevision(trx, {
       projectId: project.id, activityId, actorId: actor.userId, action: 'evidence_saved',
       detail: `Uploaded ${query.filename}.`, evidence: { versionId: saved.rows[0].id }
     });
   });
-  res.status(201).json({ ok: true });
+  res.status(201).json({ ok: true, file: { id: fileId, name: identified.name, bytes: identified.bytes, sha256: identified.sha256, scanStatus: 'unscanned', warning: ORIGINAL_FILE_WARNING } });
 }));
 
 journeyRecordsRouter.get(base + '/files/:versionId', route(async (req, res) => {
@@ -219,7 +227,10 @@ journeyRecordsRouter.get(base + '/files/:versionId', route(async (req, res) => {
   `.execute(db);
   const file = result.rows[0];
   if (!file) throw notFound('File version');
-  res.attachment(file.filename).type('application/octet-stream').send(file.bytes);
+  res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
+      'Content-Security-Policy':"default-src 'none'; sandbox",'X-File-Scan-Status':'unscanned',
+      'X-File-Warning':ORIGINAL_FILE_WARNING})
+    .attachment(safeDownloadName(file.filename)).type('application/octet-stream').send(file.bytes);
 }));
 
 journeyRecordsRouter.get(base + '/release/:recordId', route(async (req, res) => {
@@ -229,5 +240,17 @@ journeyRecordsRouter.get(base + '/release/:recordId', route(async (req, res) => 
   const result = await sql<{data: unknown}>`SELECT data FROM journey_records
     WHERE project_id=${project.id}::uuid AND id=${id}::uuid AND kind='release'`.execute(db);
   if (!result.rows.length) throw notFound('Release');
+  rejectEmbeddedImage(result.rows[0].data);
   res.attachment('release.json').json(result.rows[0].data);
+}));
+
+journeyRecordsRouter.get(base + '/trace', route(async (req, res) => {
+  const actor = auth(req);
+  const id = parse(uuid, param(req, 'projectId'));
+  res.set('Cache-Control', 'no-store').json(await db.transaction().setIsolationLevel('repeatable read')
+    .execute(trx => projectTrace(trx, actor.workspaceId, id)));
+}));
+
+journeyRecordsRouter.post(base + '/trace', route(async (req, res) => {
+  res.json(await recordDesignDecision(auth(req), parse(uuid, param(req, 'projectId')), parse(traceInput, req.body)));
 }));

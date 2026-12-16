@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ISSUE_PRIORITIES, ISSUE_STATUSES, ISSUE_TYPES, JOURNEY_TEMPLATES, STAGE_IDS, TASK_STATUSES } from '@sv/shared';
-import { money, shortText, url, uuid } from './http.js';
+import { money, shortText, uuid } from './http.js';
 
 // Shared by manual entry and voice import. Keep mapping-specific restrictions
 // (an imported issue must also fit a product task) in the voice validator.
@@ -8,7 +8,7 @@ export const productFields = z.object({
   name: shortText(120).min(1, 'Give the product a name'),
   category: shortText(60),
   description: shortText(2000),
-  imageUrl: url,
+  imageUrl: z.literal('', { error: 'External images are disabled pending security review.' }),
   notes: shortText(10000),
   targetSellingPrice: money.nullable(),
   costs: z.object({ labour: money, packaging: money, overhead: money }).partial(),

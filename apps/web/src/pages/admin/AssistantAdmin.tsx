@@ -203,8 +203,8 @@ export function AssistantAdminPage() {
             </div>
 
             {/* Top Workspaces & Users */}
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2 rounded-xl border border-zinc-200 p-3.5 dark:border-zinc-800">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="min-w-0 space-y-2 rounded-xl border border-zinc-200 p-3.5 dark:border-zinc-800">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">
                   Top Workspaces (24h)
                 </h3>
@@ -224,7 +224,7 @@ export function AssistantAdminPage() {
                 )}
               </div>
 
-              <div className="space-y-2 rounded-xl border border-zinc-200 p-3.5 dark:border-zinc-800">
+              <div className="min-w-0 space-y-2 rounded-xl border border-zinc-200 p-3.5 dark:border-zinc-800">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">
                   <Users className="h-3.5 w-3.5" aria-hidden="true" />
                   Top Users (24h)

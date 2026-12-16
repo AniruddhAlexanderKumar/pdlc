@@ -17,7 +17,11 @@ const schema = z.object({
   /** Preserve legacy automatic migrations by default. Controlled deployments may disable them. */
   MIGRATIONS_ON_STARTUP: bool.default(true),
   /** Close public product entry while serving the temporary launch page. */
-  PRE_LAUNCH_MODE: bool.default(false),
+  PRE_LAUNCH_MODE: bool.optional(),
+  PUBLIC_RELEASE_AUTHORIZED: bool.default(false),
+  DESIGN_USER_MIB: z.coerce.number().int().min(1).max(1000000).default(250),
+  DESIGN_PROJECT_MIB: z.coerce.number().int().min(1).max(1000000).default(500),
+  DESIGN_WORKSPACE_MIB: z.coerce.number().int().min(1).max(1000000).default(1000),
   /** Session lifetime in days. Sessions slide forward while in use. */
   SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
   /**
@@ -33,12 +37,19 @@ const schema = z.object({
    */
   ALLOW_SIGNUP: bool.optional(),
   /**
-   * Whether new registrations must confirm their email address before a
-   * session is issued. Off by default: no SMTP transport is configured on
-   * every deployment, so making verification mandatory would lock new users
-   * out of their own workspace. Set to true once RESET_SMTP_* is configured.
+   * Legacy flag. Email verification is never mandatory: registration always
+   * issues a session immediately and SMTP is never required to create or use
+   * an account. When SMTP is configured a verification email is still offered
+   * as an optional step; unverified addresses are never presented as verified
+   * and are never used for password recovery.
    */
   REQUIRE_EMAIL_VERIFICATION: bool.optional(),
+  /**
+   * Whether administrators may complete pending account-deletion requests
+   * (irreversible PII removal). Stays false until the operator approves a
+   * retention policy — no retention period is assumed by default.
+   */
+  DELETION_COMPLETION_ENABLED: bool.default(false),
   /** Trust X-Forwarded-* headers from this many proxies (set to 1 behind nginx/Caddy). */
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   RESET_SMTP_HOST: z.string().default(''),
@@ -79,7 +90,7 @@ const schema = z.object({
   /** Whisper model tag if required by the server */
   WHISPER_MODEL: z.string().default('whisper-1'),
   /** Enable the autonomous operator mode in the AI assistant. */
-  ASSISTANT_OPERATOR_ENABLED: bool.default(true),
+  ASSISTANT_OPERATOR_ENABLED: bool.default(false),
   /** Project root used by operator tools; empty string falls back to process.cwd() at runtime. */
   OPERATOR_PROJECT_ROOT: z.string().default(''),
   /** Comma-separated filesystem roots allowed for operator tools, or '*'. */
@@ -122,8 +133,16 @@ const legacySignupClosed = parsed.data.ALLOW_SIGNUP === false;
 // an operator has deliberately chosen a different policy.
 const accessPolicy = legacySignupClosed && parsed.data.ACCESS_POLICY === DEFAULT_ACCESS_POLICY ? 'invite-only' : parsed.data.ACCESS_POLICY;
 
+const production = parsed.data.NODE_ENV === 'production';
 export const config = {
   ...parsed.data,
+  PRE_LAUNCH_MODE: production
+    ? !(parsed.data.PUBLIC_RELEASE_AUTHORIZED && parsed.data.PRE_LAUNCH_MODE === false && new URL(parsed.data.APP_URL).protocol === 'https:')
+    : parsed.data.PRE_LAUNCH_MODE ?? false,
+  ASSISTANT_OPERATOR_ENABLED: !production && parsed.data.ASSISTANT_OPERATOR_ENABLED,
+  CAD_NATIVE_EXPERIMENTAL: !production && parsed.data.CAD_NATIVE_EXPERIMENTAL,
+  FOUNDER_AUTH_EXPERIMENTAL: !production && parsed.data.FOUNDER_AUTH_EXPERIMENTAL,
+  FOUNDER_MANAGEMENT_EXPERIMENTAL: !production && parsed.data.FOUNDER_MANAGEMENT_EXPERIMENTAL,
   accessPolicy,
   isProd: parsed.data.NODE_ENV === 'production',
   appOrigin: new URL(parsed.data.APP_URL).origin,

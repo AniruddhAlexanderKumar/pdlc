@@ -1,3 +1,4 @@
+import { denyTransfer } from './file-policy.js';
 import express, { Router } from 'express';
 import { createHash } from 'node:crypto';
 import { sql } from 'kysely';
@@ -18,6 +19,7 @@ import { recordAnalyticsEvent } from '../services/analytics.js';
 import { mutate } from './util.js';
 
 export const voiceRouter = Router();
+voiceRouter.post(['/transcribe', '/process-audio'], denyTransfer);
 
 const processInput = z.object({
   transcript: z.string().trim().min(5, 'Spoken transcript must have at least 5 characters').max(12000)

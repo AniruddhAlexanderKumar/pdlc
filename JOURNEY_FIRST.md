@@ -1,5 +1,19 @@
 # Project Journey
 
+## Connect a design with a requirement
+
+Save a requirement in Journey and a design in the same project. Open **Requirements and designs** in Journey, Design Studio or Orbit’s project documents. An owner or admin chooses the requirement and saved design, writes the design decision and reviews both versions before confirming. Other members can read the link. Open the current design or ask Orbit about it from that link.
+
+When either version changes, **Revisit this decision** flags the older choice. Compare the revised work. Record a new decision if appropriate or choose **Draft a Journey follow-up**. Preview its effects before approval. The original work and earlier decisions stay in history. The project brief lists the saved choices and pending work. Each link describes what the team intended. Only recorded checks and reviews establish what has actually been tested.
+
+## Start where you are
+
+Describe what exists, who it helps and any deadline you know. If you already have a working version, attach a record of what exists. Testing and required reviews still need evidence. Open **Product idea and planning assumptions** to check how the planner interpreted your idea.
+
+The top card explains which step you can take and why. **Other work you can start** lists independent options when available. A locked step names the work it needs. Each milestone reports required work, supporting evidence and any workspace approvals. Optional work can remain after a milestone. Your Journey percentage also counts applicable optional steps and linked tasks. A completed milestone records internal progress. A release decision or external certification needs its own review.
+
+Use **Journey updates** to change the audience, goal, schedule, resources or budget. Enter the new value and describe why it matters. Preview the affected work before approval. Rejecting a proposal leaves the plan unchanged. Approving adds a follow-up, so the completion percentage can fall even though earlier work is preserved.
+
 **Journey** opens on the selected project. **AI Assistant** and **Design Studio** use that project and can open from a specific step.
 
 | Destination | Route | What you can do |
@@ -7,6 +21,10 @@
 | Journey | `/` | Review the recommended step, see readiness checks, and open work, evidence, discussion and review in context. |
 | AI Assistant | `/assistant` | Get guidance and draft a task, requirement or document. Open a draft in Journey updates to review and submit it. |
 | Design Studio | `/designs` | Create, revise and link designs, attach files, and return to the same Journey step. |
+
+## Start from My Workspace
+
+Personal accounts enter **My Workspace** after sign-in. **Create new product** accepts a single description and opens the new project's Journey after saving. The server prepares the plan, validates it, and commits the linked project and product together. The first screen identifies whether it used AI personalization or built-in guidance. **Continue project** opens the destination saved to your account, even in another browser. Existing teams and the older bookmarked routes can still use the guided project creation flow.
 
 ## Start a project
 

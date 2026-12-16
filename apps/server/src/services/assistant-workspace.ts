@@ -6,7 +6,7 @@ import type { AuthContext } from '../auth/session.js';
 import { db, type Db } from '../db/index.js';
 import { badRequest, conflict, forbidden, notFound, parse, shortText, uuid } from '../lib/http.js';
 import { appendJourneyRevision, assertAcyclicJourneyDependency, assertCanDoJourneyWork, canEditJourneyDesign, lockJourneyProject } from './journey-progression.js';
-import { modelSourceSchema } from './design-validation.js';
+import { modelPartSchema, modelSourceSchema } from './design-validation.js';
 import { generateAssistantReply } from './assistant-ai.js';
 
 const title = shortText(120).min(1);
@@ -17,7 +17,7 @@ const commands = [
   z.object({ kind: z.literal('stage_order'), ...id, order: z.array(uuid).min(2).max(60) }).strict(),
   z.object({ kind: z.literal('guidance'), ...id, guidance: z.enum(['guided', 'concise']).nullable() }).strict(),
   z.object({ kind: z.literal('dependency'), ...id, prerequisiteId: uuid, linked: z.boolean() }).strict(),
-  z.object({ kind: z.literal('model'), ...id, ...modelSourceSchema.omit({ schemaVersion: true }).partial().shape }).strict(),
+  z.object({ kind: z.literal('model'), ...id, ...modelPartSchema.pick({ width:true, height:true, depth:true, profile:true }).partial().shape }).strict(),
   z.object({ kind: z.literal('project'), ...id, name: title.optional(), description: shortText(2000).optional() }).strict(),
   z.object({ kind: z.literal('stage'), ...id, name: title.optional(), description: shortText(2000).optional() }).strict(),
   z.object({ kind: z.literal('step'), ...id, title: shortText(200).min(1).optional(), description: shortText(4000).optional(),

@@ -1,3 +1,4 @@
+import { focusedDesignRecord, projectReview } from '../services/project-review.js';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { sql } from 'kysely';
@@ -113,7 +114,7 @@ assistantRouter.get(
   '/conversations',
   route(async (req, res) => {
     const a = auth(req);
-    const q = parse(z.object({ q: shortText(100).optional() }), req.query);
+    const q = parse(z.object({ q: shortText(100).optional(), projectId: uuid.optional() }), req.query);
     const query = `%${(q.q ?? '').replace(/[\\%_]/g, '\\$&')}%`;
     const r = await sql<Conversation>`
       SELECT c.id, c.project_id, c.title, c.mode, c.operator_policy AS "operatorPolicy",
@@ -121,6 +122,15 @@ assistantRouter.get(
       FROM assistant_conversations c
       LEFT JOIN projects p ON p.id = c.project_id AND p.workspace_id = c.workspace_id
       WHERE c.workspace_id = ${a.workspaceId}::uuid AND c.user_id = ${a.userId}::uuid
+        AND (${q.projectId ?? null}::uuid IS NULL OR (
+          c.project_id = ${q.projectId ?? null}::uuid AND NOT EXISTS (
+            SELECT 1 FROM assistant_runs historical
+            WHERE historical.conversation_id = c.id AND historical.project_id IS DISTINCT FROM c.project_id
+          ) AND NOT EXISTS (
+            SELECT 1 FROM assistant_messages historical
+            WHERE historical.conversation_id = c.id AND historical.run_id IS NULL
+          )
+        ))
         AND (c.title ILIKE ${query} OR EXISTS (
           SELECT 1 FROM assistant_messages m WHERE m.conversation_id = c.id AND m.role = 'user' AND m.content ILIKE ${query}
         ))
@@ -159,11 +169,23 @@ assistantRouter.get(
   route(async (req, res) => {
     const a = auth(req);
     const c = await conversation(convId(req), a.userId, a.workspaceId);
+    const { projectId } = parse(z.object({ projectId: uuid.optional() }), req.query);
+    if (projectId) {
+      if (c.project_id !== projectId) throw notFound('Conversation');
+      const incompatible = await sql<{ id: string }>`
+        SELECT id FROM assistant_runs WHERE conversation_id = ${c.id}::uuid AND project_id IS DISTINCT FROM ${projectId}::uuid
+        UNION ALL
+        SELECT id FROM assistant_messages WHERE conversation_id = ${c.id}::uuid AND run_id IS NULL
+        LIMIT 1`.execute(db);
+      if (incompatible.rows.length) throw notFound('Conversation');
+    }
     const rows = await sql<Msg>`
-      SELECT id, role, content, sources, created_at, run_id AS "runId"
-      FROM assistant_messages
-      WHERE conversation_id = ${c.id}::uuid
-      ORDER BY created_at, id
+      SELECT m.id, m.role, m.content, m.sources, m.created_at, m.run_id AS "runId"
+      FROM assistant_messages m
+      LEFT JOIN assistant_runs r ON r.id=m.run_id AND r.conversation_id=m.conversation_id
+      WHERE m.conversation_id = ${c.id}::uuid
+        AND (${projectId ?? null}::uuid IS NULL OR (r.id IS NOT NULL AND r.project_id = ${c.project_id}::uuid))
+      ORDER BY m.created_at, m.id
       LIMIT 500
     `.execute(db);
     const allowed = await db
@@ -273,14 +295,8 @@ assistantRouter.patch(
       throw forbidden('Server operator mode requires administrator privileges and ASSISTANT_OPERATOR_ENABLED=true.');
     }
 
-    if (b.projectId !== undefined && b.projectId !== null) {
-      const p = await db
-        .selectFrom('projects')
-        .select('id')
-        .where('id', '=', b.projectId)
-        .where('workspace_id', '=', a.workspaceId)
-        .executeTakeFirst();
-      if (!p) throw notFound('Project');
+    if (b.projectId !== undefined && b.projectId !== existing.project_id) {
+      throw conflict('Start a separate chat when switching projects. Your previous chat stays with its project.');
     }
 
     const nextTitle = b.title ?? existing.title;
@@ -398,6 +414,7 @@ assistantRouter.post(
       z
         .object({
           content: z.string().trim().min(1).max(200_000),
+          expectedProjectId: uuid.optional(),
           activityId: uuid.optional(),
           designId: uuid.optional(),
           mode: z.enum(ASSISTANT_MODES).optional(),
@@ -413,6 +430,7 @@ assistantRouter.post(
       actor: a,
       conversationId: id,
       content: b.content,
+      expectedProjectId: b.expectedProjectId,
       activityId: b.activityId,
       designId: b.designId,
       mode: b.mode,
@@ -714,13 +732,17 @@ assistantRouter.post(
     );
     if ((b.activityId || b.designId) && !c.project_id) throw badRequest('Select a project for this Journey step or design.');
     const activeJourney = c.project_id
-      ? await assistantProjectContext(a.workspaceId, c.project_id, b.activityId, b.designId).catch((error) => {
+      ? await assistantProjectContext(a.workspaceId, c.project_id, b.activityId, b.designId, a).catch((error) => {
           if (b.activityId || b.designId || !(error instanceof HttpError) || error.status !== 404) throw error;
           return null;
         })
       : null;
     const previous = await sql<{ content: string }>`
-      SELECT content FROM assistant_messages WHERE conversation_id=${c.id}::uuid AND role='user' ORDER BY created_at DESC LIMIT 4
+      SELECT m.content FROM assistant_messages m
+      LEFT JOIN assistant_runs r ON r.id = m.run_id AND r.conversation_id = m.conversation_id
+      WHERE m.conversation_id = ${c.id}::uuid AND m.role = 'user'
+        AND (${c.project_id}::uuid IS NULL OR r.project_id = ${c.project_id}::uuid)
+      ORDER BY m.created_at DESC LIMIT 4
     `.execute(db);
     await sql`INSERT INTO assistant_messages(conversation_id,role,content) VALUES(${c.id}::uuid,'user',${b.content})`.execute(db);
     await sql`UPDATE assistant_conversations SET title=CASE WHEN title='New conversation' THEN ${b.content.slice(0, 80)} ELSE title END,updated_at=now() WHERE id=${c.id}::uuid`.execute(
@@ -751,8 +773,27 @@ assistantRouter.post(
       } else {
         const projectRequest = text.match(/^create (?:a )?project (?:named |called )?["“]([^"”]+)["”] with key ([a-z0-9]+)[.!]?$/i);
         const taskRequest = text.match(/^create (?:a )?task (?:named |called )?["“]([^"”]+)["”][.!]?$/i);
-        if (projectRequest || taskRequest) {
-          if (projectRequest && a.role === 'member') throw forbidden('Only owners and admins can create projects');
+        const update = text.match(/^set task ([a-z][a-z0-9]{1,9})-(\d{1,9}) (priority|status) to ([a-z ]+?)[.!]?$/i);
+        if (update) {
+          if (!c.project_id) throw badRequest('Choose a project before changing a task.');
+          if (c.project_key !== update[1].toUpperCase()) throw badRequest('This task is not in the selected project.');
+          const issue = await db.selectFrom('issues').select(['id','summary','priority','status','issue_number','stage_id','assignee_id'])
+            .where('project_id', '=', c.project_id).where('issue_number', '=', Number(update[2])).executeTakeFirst();
+          if (!issue) throw badRequest('Task not found.');
+          const status = update[3].toLowerCase() === 'status';
+          if (status && issue.stage_id) assertCanDoJourneyWork(a, issue);
+          const next = (status ? ISSUE_STATUSES : ISSUE_PRIORITIES).find(value => value.toLowerCase() === update[4].toLowerCase());
+          if (!next) throw badRequest('Choose a supported task status or priority.');
+          if (next === (status ? issue.status : issue.priority)) throw badRequest('The task already has this value.');
+          const payload = { projectId: c.project_id, issueId: issue.id, summary: issue.summary,
+            issueKey: `${c.project_key}-${issue.issue_number}`,
+            ...(status ? { previousStatus: issue.status, nextStatus: next } : { previousPriority: issue.priority, nextPriority: next }) };
+          await sql`INSERT INTO assistant_actions(conversation_id,workspace_id,user_id,kind,payload)
+            SELECT id,workspace_id,user_id,${status ? 'update_issue_status' : 'update_issue_priority'},${JSON.stringify(payload)}::jsonb
+            FROM assistant_conversations WHERE id=${c.id}::uuid AND workspace_id=${a.workspaceId}::uuid AND user_id=${a.userId}::uuid`.execute(db);
+          editReply = 'Review and confirm the proposed task change.';
+        } else if (projectRequest || taskRequest) {
+          if (projectRequest && a.role === 'member') throw forbidden('Only workspace owners and admins can create projects');
           if (taskRequest && !c.project_id) throw badRequest('Choose a project before creating a task');
           const payload = projectRequest
             ? { name: parse(shortText(120).min(1), projectRequest[1]), key: parse(projectKey, projectRequest[2]) }
@@ -876,7 +917,21 @@ assistantRouter.post(
     ];
 
     const quickJourneyQuestion = /^(summari[sz]e (this )?journey|what should i (work on|do) next\??|show blockers and pending approvals)$/i.test(text);
-    if (activeJourney && c.project_id && /^what am i missing[?]?$/i.test(text)) {
+    const review = activeJourney && !quickJourneyQuestion && projectReview(activeJourney, text);
+    if (review && c.project_id) {
+      reply = review.text;
+      sources = review.refs.map(([id,title]) => ({type:'project',recordId:c.project_id!,title,url:'/?project='+c.project_id+'&step='+id}));
+    } else if (!c.project_id && /^(?:show|list) (?:my |the )?projects[?.]?$/i.test(text)) {
+      reply = workspaceProjects.length ? workspaceProjects.map(p => p.project_key + ' · ' + p.name).join('\n') : 'There are no projects in this workspace.';
+      sources = workspaceProjects.map(p => ({ type: 'project', recordId: p.id, title: p.name, url: '/?project=' + p.id }));
+    } else if (c.project_id && /^summari[sz]e (?:this )?project progress[?.]?$/i.test(text)) {
+      reply = [activeJourney ? 'Journey progress · ' + activeJourney.percent + '%' : 'No Journey recorded.',
+        ...currentProjectIssues.map(i => i.summary + ' · ' + i.status)].join('\n');
+      sources = currentProjectIssues.map(i => ({ type: 'issue', recordId: i.id, title: i.summary, url: '/projects/' + c.project_id + '/issues?issueId=' + i.id }));
+    } else if (!c.project_id && guides.length && /^how\b/i.test(text)) {
+      reply = guides.map(d => d.title + '\n' + d.body).join('\n\n');
+      sources = guides.map(d => ({ type: 'help', title: d.title, slug: d.slug, url: '/help/' + d.slug }));
+    } else if (activeJourney && c.project_id && /^what am i missing[?]?$/i.test(text)) {
       const readiness = activeJourney.readiness;
       const gaps = readiness?.blockers.slice(0, 3) ?? [];
       const next = activeJourney.nextAction;
@@ -940,14 +995,14 @@ Separate recorded project information from your suggestions and assumptions. Fla
         );
         isAiGenerated = true;
       } catch (error) {
-        if (error instanceof HttpError && error.status === 429) {
+        if (error instanceof HttpError && [402, 429].includes(error.status)) {
           reply = error.message;
           sources = [];
         } else if (activeJourney?.focusedDesign) {
           const design = activeJourney.focusedDesign;
           reply = [
             `### Saved design · ${design.label}`,
-            `The selected project has this ${design.kind} saved at version ${design.revision}.`,
+            focusedDesignRecord(activeJourney),
             activeJourney.focusedActivity ? `**Journey step:** ${activeJourney.focusedActivity.title}.` : '',
             'AI design guidance is unavailable right now.'
           ]
@@ -1044,7 +1099,7 @@ assistantRouter.post(
           return resolveWorkspaceBatch(trx, a, act as unknown as Parameters<typeof resolveWorkspaceBatch>[2], 'confirm');
         let outcome: { url: string; label: string };
         if (act.kind === 'create_project') {
-          if (a.role === 'member') throw forbidden('Only owners and admins can create projects');
+          if (a.role === 'member') throw forbidden('Only workspace owners and admins can create projects');
           const p = parse(z.object({ name: shortText(120).min(1), key: z.string().regex(/^[A-Z][A-Z0-9]{1,9}$/) }).strict(), act.payload);
           const existing = await trx
             .selectFrom('projects')

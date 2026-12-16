@@ -99,12 +99,30 @@ export interface RecordPatch {
 
 /** Upserts a metadata row. The activity key is trusted only after route validation. */
 export async function upsertRecord(db: Db, productId: string, activityKey: string, patch: RecordPatch): Promise<void> {
-  const values = {
+  // The conflict update set must name the table's snake_case columns. Spreading
+  // the camelCase patch directly emitted SQL like `"startedAt" = $n`, which
+  // PostgreSQL rejects at plan time with undefined-column (42703) — so every
+  // status, assignment and review write through this upsert failed with a 500.
+  const patchColumns: Record<keyof RecordPatch, string> = {
+    status: 'status',
+    assigneeId: 'assignee_id',
+    reviewState: 'review_state',
+    reviewRequestedAt: 'review_requested_at',
+    reviewedBy: 'reviewed_by',
+    reviewedAt: 'reviewed_at',
+    reviewNote: 'review_note',
+    startedAt: 'started_at',
+    completedAt: 'completed_at',
+    completedBy: 'completed_by'
+  };
+  const updateSet: Record<string, unknown> = {
     product_id: productId,
     activity_key: activityKey,
-    ...patch,
     updated_at: new Date()
   };
+  for (const key of Object.keys(patch) as (keyof RecordPatch)[]) {
+    if (patch[key] !== undefined) updateSet[patchColumns[key]] = patch[key];
+  }
   await db
     .insertInto('activity_records')
     .values({
@@ -122,7 +140,7 @@ export async function upsertRecord(db: Db, productId: string, activityKey: strin
       completed_by: patch.completedBy ?? null,
       updated_at: new Date()
     })
-    .onConflict((oc) => oc.columns(['product_id', 'activity_key']).doUpdateSet(values))
+    .onConflict((oc) => oc.columns(['product_id', 'activity_key']).doUpdateSet(updateSet))
     .execute();
 }
 

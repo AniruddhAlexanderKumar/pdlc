@@ -201,7 +201,12 @@ export function useCreateProduct() {
 
 export function useUpdateProduct(productId: string) {
   const setProduct = useSetProduct();
-  return useXpMutation((body: ProductPatch) => patch<WithXp<Product>>(`/products/${productId}`, body), setProduct);
+  const cache = useQueryClient();
+  return useXpMutation((body: ProductPatch) => patch<WithXp<Product>>(`/products/${productId}`, body), product => {
+    setProduct(product);
+    void cache.invalidateQueries({ queryKey: ['personal-projects'] });
+    void cache.invalidateQueries({ queryKey: ['personal-project'] });
+  });
 }
 
 /** For the board, where the product changes per call. */

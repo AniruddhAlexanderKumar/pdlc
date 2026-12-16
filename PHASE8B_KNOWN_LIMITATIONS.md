@@ -1,0 +1,11 @@
+# Phase 8B remaining limits
+
+**Commercial release remains NO-GO. Phase 8B acceptance is partial.**
+
+1. Source inventory includes aliases, restricted routes and both project route declarations. An ordinary user’s redirect does not prove the privileged screen works. The separate product designer, graph, older catalogue and admin tools have less interaction coverage than the core paths. No production data or credentials were used.
+2. Chromium responsive sampling is not a real mobile device or cross-engine study. A narrow preview may require scrolling between properties and canvas. Wide drawings and generated tables intentionally scroll within their containers. Soft keyboards, touch-only assistive navigation, very long content and sustained GPU load need device testing.
+3. Axe and keyboard samples do not certify conformance. Screen-reader behavior, every chart and SVG, dark mode in every state, focus during all recovery paths and complete target sizing remain open. No independent usability study with students or founders was performed.
+4. Verification and recovery used local mail fixtures. Orbit used controlled or fallback responses. Live provider quality, cost, long streaming sessions, actual mail delivery, restore and rollback rehearsals, operational monitoring, independent security, capacity, privacy and legal review remain separate release gates. See PHASE6_HANDOVER.md, RELEASE_FINDINGS.md, RELEASE_CHECKLIST.md, PHASE7_HANDOVER.md and DESIGN_STUDIO_CAPABILITIES.md.
+5. No vendor synchronisation, electrical simulation, certified CAD, new engineering engine or automatic validation of tolerances is implied. The existing experimental flag and file limits remain in force. Review of a design and approval of a Journey step are separate.
+6. The old Actions run returned action_required. GitHub supplied no specific policy reason in the accessible metadata. Repository owners can inspect the historical Actions banner or organization audit record. New runs executed without changing approval policy.
+7. Scope remained frontend presentation, documentation and adding this branch to the existing CI push list. There is no new backend contract. The project card uses the available last-opened time and next action, not a new activity feed. The audit is not a claim of a custom redesign for every secondary screen.

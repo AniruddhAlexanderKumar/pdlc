@@ -233,7 +233,7 @@ export function CadTab({ product }: CadTabProps) {
       {/* Hidden file input for direct STL upload */}
       <input
         ref={fileInputRef}
-        type="file"
+        type="file" disabled
         accept=".stl"
         onChange={handleFileUpload}
         className="hidden"
@@ -259,14 +259,14 @@ export function CadTab({ product }: CadTabProps) {
             3D Physical Modeling &amp; Enclosures
           </h2>
           <p className="mt-1.5 text-sm text-slate-600 dark:text-zinc-400">
-            Create parts in the built-in 3D Design Studio or upload STL files. Preview saved revisions and estimate prototyping costs for your Bill of Materials.
+            Use the built-in 3D Design Studio. STL uploads, previews and downloads are disabled pending security review.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           {model && (
             <a
-              href={`/api/products/${product.id}/cad-model/download`}
+              aria-disabled="true"
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
             >
               <Download className="h-4 w-4" />
@@ -280,7 +280,7 @@ export function CadTab({ product }: CadTabProps) {
             onClick={() => fileInputRef.current?.click()}
             icon={<FileUp className="h-4 w-4" />}
             className="text-xs font-medium"
-            disabled={saveMutation.isPending}
+            disabled
           >
             {saveMutation.isPending ? 'Uploading…' : 'Upload STL'}
           </Button>
@@ -545,7 +545,7 @@ export function CadTab({ product }: CadTabProps) {
                           </button>
 
                           <a
-                            href={`/api/products/${product.id}/cad-model/download?revision=${rev.revision}`}
+              aria-disabled="true"
                             className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
                             title={`Download revision ${rev.revision} STL binary`}
                           >

@@ -176,7 +176,14 @@ export function ProductPage() {
             <span className="text-xs text-zinc-500">Next: {journey.nextActivity.stage}</span>
           )}
         </div>
-        <nav className="-mb-px mt-3 flex gap-1 overflow-x-auto" aria-label="Product sections">
+        <label className="mt-3 block text-sm font-medium md:hidden">
+          Product section
+          <select value={activeTab} onChange={event => goTab(event.target.value as TabId)}
+            className="mt-1 block min-h-11 w-full rounded-md border bg-white px-3 dark:bg-zinc-900">
+            {TABS.map(section => <option key={section.id} value={section.id}>{section.label}</option>)}
+          </select>
+        </label>
+        <nav className="-mb-px mt-3 hidden md:flex gap-1 overflow-x-auto" aria-label="Product sections">
           {TABS.map((t) => (
             <button
               key={t.id}

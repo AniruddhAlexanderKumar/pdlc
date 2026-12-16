@@ -336,7 +336,7 @@ export async function getAvailableToolDefinitions(
     });
   }
 
-  if (hasProject || isOperator) {
+  if (!config.isProd && (hasProject || isOperator)) {
     for (const spec of SYSTEM_TOOL_SPECS) {
       const scope = getToolScope(spec.name);
       if (scope === 'admin_server' && !isOperator) continue;
@@ -399,7 +399,7 @@ export async function getOperatorCapabilities(
 
   let mcpServers: OperatorMcpServerStatus[] = [];
 
-  if (hasProject || availableToUser) {
+  if (!config.isProd && (hasProject || availableToUser)) {
     for (const spec of SYSTEM_TOOL_SPECS) {
       const scope = getToolScope(spec.name);
       if (scope === 'admin_server' && !availableToUser) continue;
@@ -538,7 +538,7 @@ export async function inspectToolCall(
       };
     }
 
-    if (scope === 'project_dev' && !isOperator && !projectId) {
+    if (scope === 'project_dev' && (config.isProd || (!isOperator && !projectId))) {
       return {
         toolName,
         category: systemSpec.category,
@@ -550,7 +550,7 @@ export async function inspectToolCall(
         redactedArgs,
         requiresApproval: false,
         blockedByPolicy: true,
-        blockReason: 'Select a project to use project development tools.'
+        blockReason: config.isProd ? 'Host development tools are disabled.' : 'Select a project to use project development tools.'
       };
     }
 

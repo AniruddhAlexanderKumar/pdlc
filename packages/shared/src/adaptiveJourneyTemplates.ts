@@ -1,6 +1,6 @@
 import {
   adaptivePlanSchema,
-  inferAdaptiveCategory,
+  inferAdaptiveCategory, productSignals,
   interpretAdaptiveProfile,
   type AdaptiveActivity,
   type AdaptiveCategory,
@@ -63,11 +63,26 @@ const evidenceGuidance: Record<Evidence, Guidance> = {
 
 type Topic = [name: string, task: string, evidence: Evidence, description: string, why: string];
 
-const commonDiscover: Topic = [
-  'Problem discovery', 'Describe the problem and who has it', 'note',
-  'Explain what you want to make, who it helps and what happens without it today.',
-  'A clear problem helps you choose what to build first.'
-];
+const discovery: Partial<Record<AdaptiveCategory, Topic>> = {
+  physical: ['Use setting', 'Describe where someone would use the product', 'note',
+    'Name the user, the task, the surroundings and what is awkward about existing products.',
+    'Real use conditions guide size, material and durability choices.'],
+  electronics: ['System purpose', 'Describe what the electronics should detect or control', 'note',
+    'Name the user, input, expected response and conditions that might interfere.',
+    'A clear input and response help you judge component options.'],
+  mechanical: ['Engineering need', 'Describe the movement or support someone needs', 'note',
+    'Record the task, what must move or stay fixed, and the space available. Mark unknown limits.',
+    'The intended motion and fit guide the choice of mechanism.'],
+  software: ['User workflow', 'Describe a task the application should simplify', 'note',
+    'Name the user, their current steps and where they lose time or make errors.',
+    'An observed difficulty gives the first screen a purpose.'],
+  digital: ['Platform value', 'Identify the outcome people need from the platform', 'note',
+    'Describe who provides information, who uses the result and what a poor result would cost them.',
+    'The cost of errors helps set access and quality checks.'],
+  hybrid: ['Connected experience', 'Describe what the device and software do together', 'note',
+    'Record the user action, the device response and what the software should show, including when offline.',
+    'A shared scenario tells each subsystem what it must provide.']
+};
 
 const commonImprove: Topic = [
   'Improve', 'Choose the next improvement', 'decision',
@@ -77,7 +92,7 @@ const commonImprove: Topic = [
 
 type CategoryTopics = Record<Exclude<AdaptiveLifecycle, 'discover' | 'improve'>, Topic>;
 
-const categoryTopics: Record<AdaptiveCategory, CategoryTopics> = {
+const categoryTopics: Record<Exclude<AdaptiveCategory, 'digital' | 'marketplace' | 'service' | 'other'>, CategoryTopics> = {
   physical: {
     validate: ['Customer validation', 'Find out whether people need it', 'research', 'Talk to likely customers about the last time they had the problem. Compare how existing products handle it.', 'Real examples tell you which problems are worth solving.'],
     plan: ['Product requirements', 'Decide what the product needs to do', 'requirement', 'Choose the necessary functions, user constraints and target cost for the first version.', 'Testable requirements make it easier to choose a design and tell when it works.'],
@@ -252,17 +267,18 @@ const appliedTopics = {
 } satisfies Record<string, Partial<Record<AdaptiveLifecycle, Topic>>>;
 
 function classify(input: AdaptiveProfile) {
-  const text = [input.idea, input.audience, input.objective].filter(Boolean).join(' ');
+  const text = [input.idea, input.audience, input.objective, input.industry, input.technology].filter(Boolean).join(' ');
+  const specialist = /\b(?:hazardous materials?|medtech|high[- ]?voltage|life.support|surgical|prescription|radiation|explosives?|firearms?|weapons?|pathogens?|toxic chemicals?|mains.powered|industrial pressure vessels?)\b/i.test(text);
   const signals = {
-    marketplace: /\b(marketplace|staffing|two.sided|match.*(?:hirers|workers|buyers|sellers))\b/i.test(text),
+    learning: /\b(education(al)?|learning|tutoring|lessons?)\b/i.test(text) && /\b(applications?|apps?|software|websites?|platforms?)\b/i.test(text),
+    packaging: /\b(packaging|reusable cartons?|shipping boxes)\b/i.test(text),
     clothing: /\b(clothing|fashion|garment|apparel|textiles?)\b/i.test(text),
     nonprofit: /\b(nonprofit|non.profit|charity|community programme|education(al)? program)\b/i.test(text),
     food: /\b(restaurant|food|beverage|cafe|café|menu|bakery|catering)\b/i.test(text),
-    computation: /\b(simulat\w*|computational|numerical study|literature review)\b/i.test(text) && /\b(research|study|analysis|aerospace|thesis)\b/i.test(text),
+    computation: !specialist && /\b(simulat\w*|computational|numerical study|literature review)\b/i.test(text) && /\b(research|study|analysis|aerospace|thesis)\b/i.test(text),
     robotics: /\b(robot\w*|actuators?|autonomous system)\b/i.test(text),
-    service: /\b(service|consulting|appointment|workshop|coaching)\b/i.test(text),
-    regulated: /\b(medical|clinical|diagnos\w*|therapeutic|implant\w*|pacemaker|patient\w*|safety.critical|aircraft|aerospace|drone|aviation|rocket\w*|high.voltage|food|beverage|restaurant|bakery|catering|cafe|robot\w*)\b/i.test(text),
-    noBuild: /\b(medical|clinical|diagnos\w*|therapeutic|implant\w*|pacemaker|patient\w*|high.voltage|safety.critical|aircraft|aerospace|drone|aviation|rocket\w*)\b/i.test(text),
+    regulated: specialist || /\b(medical|clinical|diagnos\w*|therapeutic|implant\w*|pacemaker|patient\w*|safety.critical|aircraft|aerospace|drone|aviation|rocket\w*|high.voltage|food|beverage|restaurant|bakery|catering|cafe|robot\w*)\b/i.test(text),
+    noBuild: specialist || /\b(medical|clinical|diagnos\w*|therapeutic|implant\w*|pacemaker|patient\w*|high.voltage|safety.critical|aircraft|aerospace|drone|aviation|rocket\w*)\b/i.test(text),
     complex: /\b(multidisciplinary|integrat\w*|multiple|sensor\w*|partner\w*|hardware and software)\b/i.test(text)
   };
   return signals;
@@ -285,12 +301,26 @@ const followUpTopics: Record<Focus, Topic> = {
 export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { requireReleaseReview?: boolean; requireStudio?: boolean; focus?: readonly Focus[] } = {}): AdaptivePlan {
   const input = interpretAdaptiveProfile(rawProfile);
   const fit = classify(input);
-  const category = input.category ?? (fit.computation ? 'research' : fit.robotics ? 'mechanical' : inferAdaptiveCategory(input.idea)) ?? 'hybrid';
-  const profile = { ...input, category };
-  const fields = Object.keys(appliedTopics) as Array<keyof typeof appliedTopics>;
-  const domain = fields.find(field => fit[field]);
-  const research = fit.computation || (category === 'research' && !fit.nonprofit && !domain);
-  const operational = Boolean(fit.marketplace || fit.clothing || fit.nonprofit || fit.food || fit.service);
+  const category = input.category ?? inferAdaptiveCategory(input.idea) ?? 'other';
+  const profile = { ...input, category, ...productSignals(input, category) };
+  for (const key of ['industry', 'technology', 'businessModel'] as const) {
+    profile.provenance = { ...profile.provenance, [key]: input[key] ? 'explicit' : profile[key] ? 'inferred' : 'unknown' };
+  }
+  if (category === 'other') {
+    profile.assumptions = ['The product format is unclear. Check whether a service, a physical item or software fits the idea.', ...(input.assumptions ?? []).slice(0, 5)];
+    if (!input.category) profile.provenance = { ...profile.provenance, category: 'unknown' };
+  }
+  const research = category === 'research';
+  const digital = category === 'software' || category === 'digital';
+  const domain = category === 'marketplace' ? 'marketplace'
+    : category === 'service' ? fit.nonprofit ? 'nonprofit' : fit.food ? 'food' : 'service'
+    : category === 'physical' && fit.clothing ? 'clothing'
+    : research && fit.computation ? 'computation'
+    : category === 'mechanical' && fit.robotics ? 'robotics' : undefined;
+  fit.packaging &&= category === 'physical';
+  fit.learning &&= digital;
+  fit.computation &&= research;
+  const operational = Boolean(domain && !research || category === 'other');
   const advanced = Boolean(input.stage && !['discover', 'validate', 'plan'].includes(input.stage));
   const pastPrototype = input.stage && ['test', 'deliver', 'launch', 'improve'].includes(input.stage);
   const resourced = Boolean(input.budget || input.resources);
@@ -305,13 +335,68 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
     || (Number.isFinite(budgetAmount) && !/\b(?:thousand|million|lakh|crore)\b|\d\s*k\b/i.test(budget)
       && (budgetAmount === 0 || budgetInRupees && budgetAmount <= 5000 || budgetInMajorCurrency && budgetAmount <= 100));
   const guided = input.guidance ? input.guidance === 'guided' : /new|beginner|first|none|learn/i.test(input.experience ?? '');
-  const complex = fit.complex || fit.robotics || category === 'electronics' || category === 'mechanical';
-  const topics = { discover: commonDiscover, ...categoryTopics[category], improve: commonImprove };
-  if (category === 'hybrid' && !complex) Object.assign(topics, appliedTopics.service);
+  const complex = category === 'hybrid' || fit.complex || domain === 'robotics' || category === 'electronics' || category === 'mechanical';
+  const base = category === 'digital' ? 'software'
+    : ['service', 'marketplace', 'other'].includes(category) ? 'hybrid' : category as keyof typeof categoryTopics;
+  const topics = { discover: discovery[category] ?? categoryTopics[base].validate, ...categoryTopics[base], improve: commonImprove };
+  if (category === 'service') Object.assign(topics, {
+    discover: ['Customer needs', 'Describe a request you could fulfil', 'note', 'Record the customer, the occasion and the outcome they want.', 'This sets the boundaries of the service.'],
+    validate: ['Demand', 'Interview potential customers', 'research', 'Record the last time someone needed help, how they arranged it and what was missing.', 'Past requests show which problems recur.'],
+    plan: ['Service promise', 'Define what a booking includes', 'requirement', 'List the promised result, exclusions and response time.', 'Staff and customers need the same expectations.'],
+    ...appliedTopics.service,
+    test: ['Service quality', 'Compare customer feedback with the promise', 'test', 'Record actual waiting times, missed commitments and customer comments.', 'A trial can expose hidden delays.'],
+    deliver: ['Operations', 'Prepare a repeatable delivery guide', 'file', 'Save the booking workflow, escalation contacts and cover arrangements.', 'Consistent handoffs protect service quality.'],
+    launch: ['Capacity', 'Decide when to accept more bookings', 'decision', 'Record capacity limits and when to add staff.', 'Demand can exceed available time.']
+  } satisfies Partial<Record<AdaptiveLifecycle, Topic>>);
+  if (category === 'other') Object.assign(topics, {
+    discover: ['Intended outcome', 'Describe one situation that should change', 'note', 'Who needs this, and what would be different for them?', 'An example keeps the format open.'],
+    plan: ['Possible formats', 'Compare two ways to meet the need', 'decision', 'Record two options, the main uncertainty and what would settle it.', 'A format choice affects later work.'],
+    design: ['First scenario', 'Describe the experience in one example', 'note', 'Write the starting situation and expected outcome.', 'A concrete example is easier to discuss.'],
+    prototype: ['Exploration', 'Share a low-cost example', 'research', 'Record reactions, unanswered questions and a possible format.', 'Feedback can narrow the choices.'],
+    test: ['Learning review', 'Compare reactions with the original need', 'decision', 'Record supporting and conflicting feedback and what remains unknown.', 'Exploration can rule out an unsuitable format.'],
+    deliver: ['Next decision', 'Choose a direction or request more evidence', 'decision', 'Record the proposed format and any unresolved risks.', 'Evidence should guide the next commitment.'],
+    launch: ['Follow-up', 'Agree on the next investigation', 'note', 'Name an open question and who could answer it.', 'Keep unresolved assumptions visible.']
+  } satisfies Partial<Record<AdaptiveLifecycle, Topic>>);
+  if (research && !fit.computation) Object.assign(topics, {
+    design: ['Methodology', 'Document how observations will be made', 'file', 'Attach the method, sampling rules, consent needs and conditions for excluding data.', 'A written method reduces bias.'],
+    prototype: ['Pilot study', 'Try the method on a small sample', 'research', 'Record missing values, unclear instructions and any changes to the protocol.', 'A pilot identifies collection issues early.'],
+    test: ['Analysis', 'Compare observations with the research question', 'file', 'Attach your analysis including negative or inconclusive results and possible sources of bias.', 'Evidence can contradict the initial hypothesis.']
+  } satisfies Partial<Record<AdaptiveLifecycle, Topic>>);
   if (domain) Object.assign(topics, appliedTopics[domain]);
-  if (fit.nonprofit) Object.assign(topics, { prototype: appliedTopics.service.prototype });
+  if (domain === 'marketplace') {
+    if (!/staffing|hirers/i.test(input.idea)) topics.validate = ['Supply discovery', 'Check who can fulfil a request', 'research', 'Record provider availability, coverage and constraints.', 'Requests need willing providers.'];
+    topics.plan = ['Liquidity', 'Set a target for successful matches', 'requirement', 'Specify the area, acceptable waiting time and minimum share of requests fulfilled.', 'Both sides need reliable matches.'];
+    topics.launch = ['Expansion', 'Decide where to expand matching', 'decision', 'Compare match rates and costs by area before expanding.', 'Expansion can reduce local availability.'];
+  }
+  if (domain === 'clothing') topics.discover = [
+    'First collection', 'Choose a wearer and an occasion', 'note',
+    'Describe a garment, who would wear it and what makes existing options uncomfortable or hard to find.',
+    'An occasion gives you a way to judge fit, fabric and price.'
+  ];
+  if (domain === 'marketplace') topics.discover = [
+    'First exchange', 'Describe one request and who could fulfil it', 'note',
+    'Name both sides, where the exchange happens and what each side needs before agreeing.',
+    'A marketplace depends on both sides having a reason to participate.'
+  ];
+  if (research) topics.discover = [
+    'Research question', 'Describe a question your study could answer', 'note',
+    'Write what is uncertain, who could use the findings and what observations could change your view.',
+    'An answerable question helps separate evidence from expectations.'
+  ];
+  if (fit.learning && !domain && !research && !fit.noBuild) Object.assign(topics, {
+    discover: ['Learning goal', 'Identify one task learners find difficult', 'note', 'Name the learners, the task and the point where they get stuck. Separate observations from guesses.', 'A concrete difficulty gives you a way to judge whether the lesson helps.'],
+    validate: ['Learner observations', 'Observe a learner trying the task', 'research', 'With consent, record where help was needed without collecting identifying details.', 'Observed difficulties help you choose what to teach first.'],
+    test: ['Accessible lesson', 'Try the lesson with keyboard navigation and error recovery', 'test', 'Record where focus moves, what happens after an error and whether progress is saved.', 'Learners need to recover from mistakes without losing work.']
+  } satisfies Partial<Record<AdaptiveLifecycle, Topic>>);
+  if (fit.packaging && !domain && !fit.noBuild) Object.assign(topics, {
+    discover: ['Use conditions', 'Describe what the package must protect', 'note', 'Record the contents, handling conditions and intended reuse. Mark unknown conditions for follow-up.', 'A material that works in storage may fail during delivery.'],
+    plan: ['Packaging requirements', 'Define acceptable protection and reuse', 'requirement', 'Record a measurable acceptance condition for each handling risk and the limits of any environmental claim.', 'These limits let you compare samples fairly.'],
+    test: ['Protection checks', 'Compare the sample with its intended use', 'test', 'Record actual conditions, damage and how the sample compares with each acceptance condition.', 'A material claim alone cannot demonstrate protection.']
+  } satisfies Partial<Record<AdaptiveLifecycle, Topic>>);
+  if (pastPrototype && digital) topics.plan = ['Release gaps', 'Identify unresolved needs in the current version', 'requirement', 'Compare the existing flow with user feedback. Write one check for each release blocker.', 'The current version gives you a starting point for deciding what still needs attention.'];
   if (fit.noBuild && !fit.computation) {
     Object.assign(topics, {
+      discover: ['Scope for review', 'Describe the intended purpose for a qualified reviewer', 'note', 'Record who could be affected, the intended outcome and questions for independent review. Keep this at concept level.', 'A qualified reviewer needs this context to assess limits and risks.'],
       validate: ['Existing evidence', 'Collect public background and open questions', 'research', 'Summarise public references and questions to take to a qualified professional.', 'A review starts with a clear account of what you know and what is uncertain.'],
       plan: ['Intended use', 'Document the proposed use and its limits', 'requirement', 'Describe the proposed use, who it affects and questions for qualified review.', 'A clear scope lets reviewers assess what further work is appropriate.'],
       design: ['Concept review', 'Record options for professional review', 'decision', 'Compare proposed concepts at a high level and save questions for a qualified reviewer.', 'Early review can clarify risks and limits before implementation.'],
@@ -326,7 +411,15 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
   function phase(key: AdaptiveLifecycle, prerequisites: string[]) {
     const step = activity(`${key}-work`, topics[key], prerequisites);
     if (guided) step.completionPolicy.effortMinutes = Math.min(480, step.completionPolicy.effortMinutes + 10);
-    if (key === 'discover' && input.audience) step.completionPolicy.instructions.push('Check the audience you entered against what you learn.');
+    if (key === 'discover' && !fit.regulated) {
+      step.completionPolicy.criteria = 'Save a note in your own words. ' + step.description;
+      if (input.audience) step.completionPolicy.instructions.push(`Check whether this fits the audience you described (“${input.audience.slice(0, 135)}”).`);
+      else if (!research) step.completionPolicy.instructions.push('Who would use this first? Record what you know or mark it as an open question.');
+    }
+    if (key === 'plan' && profile.industry && !fit.regulated) {
+      step.completionPolicy.instructions.push('Check which constraints apply in “' + profile.industry.slice(0, 120) + '”. Record unknowns instead of assuming a standard.');
+    }
+    if (key === 'plan' && !input.objective && !fit.regulated) step.completionPolicy.instructions.push('What result would tell you this worked? Use that result to choose what matters most.');
     if (key === 'plan' && input.objective) step.completionPolicy.instructions.push('Check each requirement against your stated goal.');
     return step;
   }
@@ -349,16 +442,35 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
   }
 
   if (!advanced) {
-    group('validate', topics.validate[0], phase('validate', start));
-    start = ['validate-work'];
+    const validation = [phase('validate', start)];
+    if (category === 'marketplace' && !fit.noBuild) validation.push(activity('buyer-demand', [
+      'Demand', 'Collect examples of buyer requests', 'research', 'Record frequency, urgency and what buyers would accept.', 'Provider availability alone cannot establish demand.'
+    ], start));
+    group('validate', topics.validate[0], ...validation);
+    start = validation.map(step => step.key);
   }
   const plan = phase('plan', start);
   const planning = [plan];
+  if (input.schedule) planning.push(activity('schedule-scope', [
+    'Time available', 'Choose what fits the stated schedule', 'decision',
+    `For “${input.schedule}”, list essential work, review time and what can wait. Record any conflict.`,
+    'Reducing scope protects time for checks that cannot be skipped.'
+  ], start, { criteria: 'Record the time constraint, the scope you chose and what will wait.' }));
+  if (domain === 'clothing' && !fit.regulated) planning.push(activity('fabric-supply', [
+    'Fabric supply', input.resources && /supplier/i.test(input.resources) ? 'Check what your supplier can provide' : 'Compare sources for sample fabric', 'research',
+    'Record fabric availability, minimum order size and sample costs. Label estimates and confirm them before ordering.',
+    'A material that fits your design may be unavailable in the quantity you need.'
+  ], start));
+  if (fit.packaging && !fit.regulated && !domain) planning.push(activity('material-options', [
+    'Material options', 'Compare materials and sourcing limits', 'research',
+    'Record supplier sources, sample availability and evidence for reuse or disposal claims. Flag missing information.',
+    'Availability and documented properties narrow the options worth sampling.'
+  ], [], { criteria: 'Save material alternatives with sources and unresolved limitations.' }));
   if (resourced) {
     planning.push(activity('plan-budget', budgetTopic, start));
     if (costConstrained) planning.push(activity('plan-tradeoff', tradeoffs, ['plan-work', 'plan-budget']));
   }
-  if (guided) planning.push(activity('plan-practice', beginnerTrial, ['plan-work']));
+  if (guided && !fit.noBuild) planning.push(activity('plan-practice', beginnerTrial, ['plan-work']));
   if (team) planning.push(activity('plan-ownership', coordination, start));
   if (teamSize >= 5) planning.push(activity('plan-handoffs', [
     'Team handoffs', 'Agree how the workstreams will hand work over', 'decision',
@@ -370,10 +482,14 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
     'Record who can host the first session and what access or support they can offer.',
     'A confirmed partner makes the first session possible.'
   ], start));
-  group('plan', topics.plan[0], ...planning);
+  group('plan', topics.plan[0], ...planning.slice(0, 8));
+  if (planning.length > 8) group('coordination', 'Coordination', ...planning.slice(8));
   let prior = [
     ...(costConstrained ? ['plan-tradeoff'] : resourced ? ['plan-work', 'plan-budget'] : ['plan-work']),
-    ...(guided ? ['plan-practice'] : []),
+    ...(domain === 'clothing' && !fit.regulated ? ['fabric-supply'] : []),
+    ...(input.schedule ? ['schedule-scope'] : []),
+    ...(fit.packaging && !fit.regulated && !domain ? ['material-options'] : []),
+    ...(guided && !fit.noBuild ? ['plan-practice'] : []),
     ...(team ? [teamSize >= 5 ? 'plan-handoffs' : 'plan-ownership'] : []),
     ...(domain === 'nonprofit' ? ['plan-partner'] : [])
   ];
@@ -384,14 +500,67 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
     return adaptivePlanSchema.parse({ name: localName(profile.idea), profile, stages });
   }
 
-  const studioRequired = options.requireStudio && !fit.regulated;
+  // Each parallel record gates the next outcome through the existing dependency graph.
+  function record(key: string, title: string, evidence: Evidence, result: string, why: string, deps = prior) {
+    return activity(key, [title, title, evidence, result, why], deps, { criteria: result });
+  }
+  function checkpoint(key: string, name: string, ...steps: AdaptiveActivity[]) {
+    group(key, name, ...steps);
+    prior = steps.map(step => step.key);
+  }
+  if (!pastPrototype && !fit.regulated) {
+    if (category === 'physical' && !domain && !fit.packaging) checkpoint('sourcing', 'Materials and supply',
+      record('supply-limits', 'Compare materials and component suppliers', 'research', 'Save two options with dimensions, availability, cost and supplier references.', 'Supply limits affect the shape and price of a sample.'));
+    if (category === 'electronics') checkpoint('architecture', 'System architecture',
+      record('signal-map', 'Map components and firmware interfaces', 'file', 'Attach a block diagram with inputs, outputs and any firmware responsibilities.', 'Interfaces determine which parts can work together.'),
+      record('parts', 'Check component supply', 'research', 'Record availability and a compatible alternative for critical parts.', 'A missing component can delay integration.'));
+    if (category === 'mechanical') checkpoint('fabrication-options', 'Assembly constraints',
+      record('process', 'Choose materials and a fabrication process', 'decision', 'Record the material, process, achievable tolerances and how they affect assembly fit.', 'Parts must fit after fabrication.'));
+    if (digital) {
+      checkpoint('architecture', 'User stories and architecture',
+        record('stories', 'Describe one user story and its acceptance checks', 'requirement', 'Record who does what, the expected result and one failure case.', 'The same examples can guide debugging.'),
+        record('security', 'Map data flow and access controls', 'decision', 'Record system boundaries, stored data, access rules and recovery steps.', 'Unnecessary data increases exposure.'));
+      if (category === 'digital') checkpoint('platform', 'Platform boundaries',
+        /\b(ai|machine learning|artificial intelligence)\b/i.test([input.idea, input.technology].join(' '))
+          ? record('model-evaluation', 'Define model evaluation cases', 'file', 'Attach representative cases, unacceptable outputs and a human fallback.', 'An average score can hide harmful errors.')
+          : record('roles', 'Define access across platform roles', 'requirement', 'List allowed and denied operations for each role.', 'Different groups share the platform.'));
+    }
+    if (category === 'service') checkpoint('capacity', 'Staffing and pricing',
+      record('staff', 'Assign coverage for each service step', 'decision', 'Record roles, tools, available hours and backup coverage.', 'A booking needs a responsible person.'),
+      record('price', 'Estimate the cost of one booking', 'budget', 'Record time, expenses and a proposed price or funding source.', 'A trial should reveal whether delivery is sustainable.'));
+    if (category === 'marketplace') checkpoint('trust', 'Trust and fulfilment',
+      record('disputes', 'Set payment and dispute rules', 'decision', 'Record payment timing, failed fulfilment, refunds and escalation.', 'Both sides need a way to resolve failures.'),
+      record('trust-rules', 'Define participant safeguards', 'requirement', 'Record eligibility, reporting and review rules for unsafe listings.', 'A pilot needs safeguards before matching begins.'));
+    if (research) checkpoint('protocol', 'Study design',
+      record('hypothesis', 'State the hypothesis or exploratory objective', 'note', 'Record the expected result or open question and what would challenge it.', 'This separates predictions from later observations.'));
+  }
+  if (category === 'hybrid' && !fit.regulated) {
+    topics.design = ['Connected system', 'Diagram the device and app boundaries', 'design', 'Show the data path, handoffs and recovery when the connection fails.', 'Interfaces can be checked before integration.'];
+    topics.prototype = ['First integration', 'Connect the device and software in a limited trial', 'prototype', 'Save a record of one complete exchange across the agreed interfaces.', 'A working exchange exposes incompatible assumptions.'];
+    const outputs = {
+      device: 'Record physical constraints and connection points.',
+      mechanics: 'Attach an assembly drawing with fit and clearance checks.',
+      electronics: 'Attach a block diagram showing signal boundaries.',
+      firmware: 'Record supported messages and recovery states.',
+      software: 'Record the app flow for connection, data exchange and offline recovery.'
+    };
+    checkpoint('subsystems', 'Subsystem interfaces', ...profile.subsystems.map(part =>
+      record('part-' + part, 'Review the ' + part + ' interface', ['electronics','mechanics'].includes(part) ? 'file' : 'requirement',
+        outputs[part], 'The connected system depends on agreement across interfaces.')));
+    checkpoint('integration', 'Integration agreement',
+      record('interface-contract', 'Reconcile subsystem interfaces', 'decision', 'Compare each handoff, resolve mismatched formats and assign an owner for each remaining gap.', 'Independent parts can disagree at their boundaries.'));
+    topics.test = ['Integrated trial', 'Test the connected system end to end', 'test', 'Record observed data transfer, disconnection and recovery against the agreed interfaces.', 'Subsystem checks alone cannot demonstrate recovery.'];
+  }
+
+  const studioRequired = options.requireStudio && !fit.regulated && !research
+    && !(pastPrototype && digital) && !['service', 'marketplace', 'other'].includes(category);
   function studioDesign(step: AdaptiveActivity) {
     step.completionPolicy.studioRequired = true;
     step.completionPolicy.instructions = [
-      'Open Design Studio and create a diagram, sketch or simple 3D model that shows your idea.',
+      'Open Design Studio. ' + step.description.slice(0, 215),
       'Save your design on this step and mark the design task complete.'
     ];
-    step.completionPolicy.criteria = 'Save a design with work in it in Design Studio, then finish this step.';
+    step.completionPolicy.criteria = 'Save an eligible native design or attach a documented external design revision in Studio, then finish this step.';
     return step;
   }
   function standaloneStudioDesign() {
@@ -407,6 +576,7 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
     const extraStudio = studioRequired && !useStudioForDesign ? [standaloneStudioDesign()] : [];
     if (useStudioForDesign) studioDesign(design);
     const prototype = phase('prototype', ['design-work', ...(useStudioForDesign ? prior : extraStudio.map(step => step.key))]);
+    if (useStudioForDesign && digital && !prototype.dependencies.includes('plan-work')) prototype.dependencies.push('plan-work');
     if (complex) {
       const integration = activity('design-integration', [
         'Parallel checks', 'Document what must work together', 'requirement',
@@ -428,16 +598,57 @@ export function makeAdaptivePlan(rawProfile: AdaptiveProfile, options: { require
     prior = [...prior, design.key];
   }
 
+  if (research && !fit.regulated) checkpoint('observations', 'Data collection',
+    record('dataset', 'Collect observations using the agreed method', 'file', 'Attach a permitted dataset or an anonymised collection log with exclusions.', 'The analysis needs a traceable source.'));
   const checks = [...new Set(options.focus ?? [])];
-  if (domain === 'clothing' && !checks.includes('supplier')) checks.push('supplier');
+  if (domain === 'clothing' && checks.includes('supplier')) checks.splice(checks.indexOf('supplier'), 1);
   if (domain === 'marketplace' && !checks.includes('privacy')) checks.push('privacy');
   if (checks.length && !fit.regulated) group('extra-checks', 'Extra checks for this project', ...checks.map(focus =>
     activity(`focus-${focus}`, followUpTopics[focus], prior, { optional: true })));
   group('test', topics.test[0], phase('test', prior));
-  const delivery = phase('deliver', ['test-work']);
+  let deliveryGate = 'test-work';
+  if (fit.learning && !fit.regulated && !domain && !research) {
+    group('pilot', 'Learning pilot', activity('pilot-results', [
+      'Learning pilot', 'Check whether learners can complete the task', 'test',
+      'Invite a small consenting group to try the lesson. Compare attempts before and after, noting where help was needed.',
+      'A working interface alone cannot show whether the lesson helped.'
+    ], ['test-work'], { criteria: 'Record anonymised observations, limitations and one improvement based on the pilot.' }));
+    deliveryGate = 'pilot-results';
+  } else if (fit.packaging && !fit.regulated && !domain) {
+    group('sourcing', 'Pilot feasibility', activity('sourcing-decision', [
+      'Pilot feasibility', 'Decide whether to order a pilot batch', 'decision',
+      'Compare sample results, supplier limits and applicable compliance questions. Refer unresolved claims to a qualified reviewer.',
+      'A successful sample may still be hard to source consistently.'
+    ], ['test-work', 'material-options']));
+    deliveryGate = 'sourcing-decision';
+  }
+  prior = [deliveryGate];
+  if (!fit.regulated) {
+    if (category === 'electronics') checkpoint('system', 'System verification',
+      record('system-test', 'Check the integrated system beyond the bench', 'test', 'Record observed behaviour under intended conditions and any interface failures.', 'Individual measurements can miss system faults.'));
+    if (category === 'mechanical') checkpoint('iteration', 'Drawing revision',
+      record('tolerances', 'Review measured dimensions against the CAD assembly', 'decision', 'Record deviations, drawing revision and required retests before fabrication.', 'Inspection needs current dimensions.'));
+    if (category === 'marketplace') checkpoint('economics', 'Transaction economics',
+      record('margin', 'Calculate the cost of a completed match', 'budget', 'Record revenue, support costs, failed matches and cost per fulfilled request.', 'Transaction volume can conceal losses.'));
+    if (research) checkpoint('replication', 'Reproducibility',
+      record('replicate', 'Check whether the analysis can be repeated', 'file', 'Record repeat results, differences, limitations and unresolved uncertainty.', 'A reader needs to understand the limits of the findings.'));
+    if (digital && !fit.learning) checkpoint('operations', 'Maintenance',
+      record('monitor', 'Plan monitoring and bug triage', 'decision', 'Name failure signals, who investigates them and how fixes will be retested.', 'Maintenance needs an owner after deployment.'));
+  }
+  deliveryGate = prior[0];
+  const delivery = phase('deliver', [deliveryGate]);
   const finalSteps = [delivery];
+  if (category === 'physical' && !fit.regulated && !domain) {
+    topics.launch = ['Distribution and support', 'Plan first deliveries and after-sales support', 'note',
+      'Record shipping checks, return handling and how you will track recurring faults after delivery.',
+      'Early returns can reveal problems missed during sample testing.'];
+  }
   const needsReview = options.requireReleaseReview || fit.regulated;
-  if (needsReview) finalSteps.push(activity('deliver-review', reviewTopic, ['deliver-work'], {
+  const review: Topic = research ? ['Study review', 'Review the research record', 'note',
+    'Check the method, evidence and limitations before sharing findings.', 'Review keeps unsupported claims out of the report.']
+    : category === 'other' ? ['Direction review', 'Review the proposed direction', 'note',
+      'Summarise remaining uncertainties for review.', 'The format still needs confirmation.'] : reviewTopic;
+  if (needsReview) finalSteps.push(activity('deliver-review', review, ['deliver-work'], {
     reviewRequired: true, readinessRequired: Boolean(fit.regulated)
   }));
   const gate = needsReview ? 'deliver-review' : 'deliver-work';

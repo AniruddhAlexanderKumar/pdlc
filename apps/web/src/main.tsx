@@ -7,13 +7,15 @@ import './lib/theme';
 import { ApiError } from './api/client';
 import { keys, useMe } from './api/hooks';
 import { CelebrateProvider } from './components/Celebrate';
+import { NewPersonalProjectPage, PersonalWorkspacePage } from './personal-workspace/PersonalWorkspace';
+import { ProjectFrame } from './personal-workspace/ProjectFrame';
 import { Layout } from './components/Layout';
 import { ToastProvider } from './components/Toast';
 import { Button, ConfirmProvider, Spinner } from './components/ui';
 import { AchievementsPage } from './pages/Achievements';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
 import { SvIntelligencePage } from './pages/SvIntelligence';
-import { AuthPage, ForgotPasswordPage, JoinPage, ResetPage, VerifyEmailPage } from './pages/auth/Auth';
+import { AuthPage, ForgotPasswordPage, JoinPage, RecoverPage, ResetPage, VerifyEmailPage } from './pages/auth/Auth';
 const AssistantPage = lazy(() => import('./pages/Assistant').then(m => ({ default: m.AssistantPage })));
 import { AssistantAdminPage } from './pages/admin/AssistantAdmin';
 import { DashboardPage } from './pages/Dashboard';
@@ -92,6 +94,11 @@ function RequireAuth() {
   return <Outlet />;
 }
 
+function WorkspaceEntry() {
+  const { data } = useMe();
+  return <Navigate to={data?.workspace.mode === 'solo' && !data.demo ? '/workspace' : '/'} replace />;
+}
+
 function RequireAdmin() {
   const { data, isLoading, error, refetch, isFetching } = useMe();
   const location = useLocation();
@@ -139,7 +146,7 @@ function GuestOnly() {
   if (isLoading) return <Spinner />;
   if (data) {
     const next = new URLSearchParams(location.search).get('next');
-    return <Navigate to={safeReturnPath(next) ?? '/'} replace />;
+    return <Navigate to={safeReturnPath(next) ?? (data.workspace.mode === 'solo' && !data.demo ? '/workspace' : '/')} replace />;
   }
   return <Outlet />;
 }
@@ -149,7 +156,7 @@ function RootApp() {
   useEffect(() => {
     const pathname = location.pathname.replace(/\/+$/, '') || '/';
     const publicPage = pathname === '/' || pathname === '/request-access' || pathname === '/terms' || pathname === '/privacy';
-    const pageName = ({ '/request-access': 'Contact & Access', '/terms': 'Terms of Service', '/privacy': 'Privacy Policy', '/forgot-password': 'Reset Password', '/verify-email': 'Verify Email', '/login': 'Log In', '/signup': 'Get Started', '/register': 'Get Started', '/try-demo': 'Sample Workspace', '/products': 'Products', '/projects': 'Projects', '/assistant': 'Orbit', '/teamwork-graph': 'Teamwork Graph', '/materials': 'Materials', '/suppliers': 'Suppliers', '/settings': 'Settings', '/onboarding': 'Get Started', '/achievements': 'Achievements', '/admin': 'Administration' } as Record<string, string>)[pathname];
+    const pageName = ({ '/request-access': 'Contact & Access', '/terms': 'Terms of Service', '/privacy': 'Privacy Policy', '/forgot-password': 'Reset Password', '/recover': 'Recover Account', '/verify-email': 'Verify Email', '/login': 'Log In', '/signup': 'Get Started', '/register': 'Get Started', '/try-demo': 'Sample Workspace', '/products': 'Products', '/projects': 'Projects', '/assistant': 'Orbit', '/teamwork-graph': 'Teamwork Graph', '/materials': 'Materials', '/suppliers': 'Suppliers', '/settings': 'Settings', '/onboarding': 'Get Started', '/achievements': 'Achievements', '/admin': 'Administration' } as Record<string, string>)[pathname];
     const title = pathname === '/' ? 'Solution Velocity | Engineering Product Development Lifecycle Management' : `${/^\/founders(?:\/|$)/i.test(pathname) ? (import.meta.env.VITE_FOUNDER_AUTH_EXPERIMENTAL === 'true' ? 'Founder authentication (experimental)' : 'Founders Console unavailable') : pageName ?? 'Engineering Workspace'} | Solution Velocity`;
     const description = pathname === '/request-access'
       ? 'Contact the Solution Velocity team about your engineering workflow, a team or education deployment, or create your account and get started today.'
@@ -191,6 +198,7 @@ const router = createBrowserRouter([
       { path: '/reset', element: <ResetPage /> },
       { path: '/reset/:token', element: <ResetPage /> },
       { path: '/forgot-password', element: <ForgotPasswordPage /> },
+      { path: '/recover', element: <RecoverPage /> },
       { path: '/verify-email', element: <VerifyEmailPage /> },
       { path: '/terms', element: <TermsPage /> },
       { path: '/privacy', element: <PrivacyPage /> },
@@ -224,6 +232,22 @@ const router = createBrowserRouter([
             children: [
               // Journey is the product's home screen: the single place project work happens.
               { path: '/', element: <JourneyPage /> },
+              { path: '/workspace-entry', element: <WorkspaceEntry /> },
+              { path: '/workspace', element: <PersonalWorkspacePage /> },
+              { path: '/projects/new', element: <NewPersonalProjectPage /> },
+              {
+                path: '/projects/:projectId',
+                element: <ProjectFrame />,
+                children: [
+                  { path: 'journey', element: <JourneyPage /> },
+                  { path: 'design', element: <Suspense fallback={<Spinner label="Loading Design" />}><DesignStudioHomePage /></Suspense> },
+                  { path: 'design/:id', element: <Suspense fallback={<Spinner label="Loading design" />}><DesignEditorPage /></Suspense> },
+                  { path: 'design/:id/review', element: <Suspense fallback={<Spinner label="Loading design review" />}><DesignReviewPage /></Suspense> },
+                  { path: 'design/cad/:id', element: <CadDocumentPage /> },
+                  { path: 'design/sketches', element: <StudioHomePage /> },
+                  { path: 'orbit', element: <Suspense fallback={<Spinner label="Loading Orbit" />}><AssistantPage /></Suspense> }
+                ]
+              },
               { path: '/dashboard', element: <DashboardPage /> },
               { path: '/products', element: <ProductsPage /> },
               { path: '/projects', element: <ProjectsPage /> },

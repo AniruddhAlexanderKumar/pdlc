@@ -1,3 +1,4 @@
+import { denyTransfer } from './file-policy.js';
 import express from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
@@ -6,6 +7,7 @@ import { analyzeTrafficSign, analyzeWithNvidiaVision, type NvidiaVisionMessage }
 import { route } from '../lib/http.js';
 
 export const nvidiaVisionRouter = express.Router();
+nvidiaVisionRouter.use(denyTransfer);
 
 const trafficSignBody = z.object({
   imageUrl: z.string().min(1).describe('URL of the traffic sign image'),

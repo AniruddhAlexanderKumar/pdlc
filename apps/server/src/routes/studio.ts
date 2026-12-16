@@ -1,3 +1,4 @@
+import { denyTransfer, transferMessage } from './file-policy.js';
 import { Router } from 'express';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -8,6 +9,7 @@ import { lockJourneyProject } from '../services/journey-progression.js';
 import { param } from './util.js';
 
 export const studioRouter = Router();
+studioRouter.get('/projects/:projectId/concepts/:id/image', denyTransfer);
 const image = z.string().max(120_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/).refine(value => {
   const bytes = Buffer.from(value.slice('data:image/jpeg;base64,'.length),'base64');
   return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9;
@@ -45,6 +47,7 @@ studioRouter.get(base + '/:id/image', route(async (req,res) => {
 studioRouter.post(base, route(async (req,res) => {
   const project = parse(uuid,param(req,'projectId'));
   const actor = auth(req);
+  if (req.body?.image != null) throw forbidden(transferMessage);
   const input = parse(concept,req.body);
   const result = await db.transaction().execute(async trx => {
     await lockJourneyProject(trx,actor.workspaceId,project);
@@ -71,6 +74,7 @@ studioRouter.patch(base + '/:id', route(async (req,res) => {
   const project = parse(uuid,param(req,'projectId'));
   const id = parse(uuid,param(req,'id'));
   const actor = auth(req);
+  if (req.body?.image != null) throw forbidden(transferMessage);
   const body = parse(z.object({lane:concept.shape.lane, title:concept.shape.title, notes:concept.shape.notes, color:concept.shape.color,image:image.optional()}).strict(),req.body);
   await db.transaction().execute(async trx => {
     await lockJourneyProject(trx,actor.workspaceId,project);

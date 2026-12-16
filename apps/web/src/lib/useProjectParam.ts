@@ -1,3 +1,4 @@
+import { useActiveProject } from '../personal-workspace/context';
 import { useEffect } from 'react';
 import { useSearchParams } from 'react-router';
 import { setSelectedProjectId, useSelectedProjectId } from './projectContext';
@@ -10,7 +11,8 @@ import { setSelectedProjectId, useSelectedProjectId } from './projectContext';
  */
 export function useProjectParam(workspaceId: string): [string | null, (projectId: string) => void] {
   const [params, setParams] = useSearchParams();
-  const param = params.get('project');
+  const active = useActiveProject();
+  const param = active?.id ?? params.get('project');
   const contextId = useSelectedProjectId(workspaceId);
 
   useEffect(() => {
@@ -19,6 +21,7 @@ export function useProjectParam(workspaceId: string): [string | null, (projectId
 
   const selected = param ?? contextId;
   const select = (projectId: string) => {
+    if (active) return;
     setParams(
       (next) => {
         const updated = new URLSearchParams(next);

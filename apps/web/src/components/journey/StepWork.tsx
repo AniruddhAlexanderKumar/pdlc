@@ -7,6 +7,7 @@ import { get, post } from '../../api/client';
 import { recordsKey, recordsPath, uploadJourneyFile, useJourneyRecords, type ReleaseContents, type WorkRecord } from '../../api/journeyRecords';
 import { journeyKeys, useActivityReview, useJourneyMembers, useUpdateActivity } from '../../api/projectJourney';
 import { useSession, useWorkspaceData } from '../../api/hooks';
+import { useProjectHref } from '../../personal-workspace/context';
 import { useMoney } from '../../lib/money';
 import { Button, Input, Select, Textarea } from '../ui';
 import { stepLabel } from './stepLabels';
@@ -24,6 +25,7 @@ const reviewStatusText = {
 
 export function StepWork({ projectId, activity, locked = false, onContinue, defaultGuidance }: { projectId: string; activity: JourneyActivity; defaultGuidance?: 'guided' | 'concise'; locked?: boolean; onContinue?: () => void }) {
   const me = useSession();
+  const projectHref = useProjectHref();
   const step = stepLabel(activity);
   const policy = activity.completionPolicy;
   const data = useJourneyRecords(projectId);
@@ -75,16 +77,16 @@ export function StepWork({ projectId, activity, locked = false, onContinue, defa
   }
 
   return <div className="min-w-0 space-y-5 p-4 text-sm sm:p-5">
-    {policy && completed && onContinue && <div className="flex flex-wrap items-center justify-between gap-2">
+    {policy && completed && <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="font-medium text-emerald-700 dark:text-emerald-300">{activity.skipped ? 'Step marked not applicable' : 'Step complete'}</p>
-      <Button size="sm" onClick={onContinue}>Go to next step</Button>
+      {onContinue && <Button size="sm" onClick={onContinue}>Go to next step</Button>}
     </div>}
     <StepGuidance activity={activity} defaultGuidance={defaultGuidance} />
-    {!me.demo && <Link className="inline-flex min-h-8 items-center gap-1.5 font-medium text-blue-700 underline underline-offset-4 dark:text-blue-300" to={`/assistant?project=${projectId}&step=${activity.id}`}>
+    {!me.demo && <Link className="inline-flex min-h-8 items-center gap-1.5 font-medium text-blue-700 underline underline-offset-4 dark:text-blue-300" to={projectHref(`/assistant?project=${projectId}&step=${activity.id}`)}>
       <Sparkles className="size-4" aria-hidden="true" /> Help me with this
     </Link>}
     {changeDraft && <Link className="ml-2 inline-flex min-h-8 items-center font-medium text-blue-700 underline dark:text-blue-300"
-      to={`/?project=${projectId}&step=${activity.id}`}
+      to={projectHref(`/?project=${projectId}&step=${activity.id}`)}
       state={{ journeyDraft: { projectId, activityId: activity.id, ...changeDraft } }}>
       See how this affects the plan
     </Link>}
@@ -105,7 +107,8 @@ export function StepWork({ projectId, activity, locked = false, onContinue, defa
       : 'A workspace owner or admin must assign this step before work can be submitted.'}</p>}
     {activity.skipped && activity.skipReason && <p className="break-words"><strong>Marked not applicable</strong> · {activity.skipReason}</p>}
     {policy && activity.state === 'available' && canWrite && <Button size="sm" variant="secondary" loading={status.isPending} onClick={() => status.mutate({ activityId: activity.id, status: 'in_progress' })}>Start work</Button>}
-    {needDesign && canWrite && !me.demo && <Link className="inline-flex min-h-10 items-center rounded-md bg-[#16598d] px-4 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500" to={`/designs?project=${projectId}&step=${activity.id}`}>Open Design Studio</Link>}
+    {needDesign && canWrite && !me.demo && <Link className="inline-flex min-h-10 items-center rounded-md bg-[#16598d] px-4 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500" to={projectHref(`/designs?project=${projectId}&step=${activity.id}`)}>Open Design Studio</Link>}
+    {needDesign && canWrite && !me.demo && <p className="text-sm">Use a built-in Studio editor, or start an external design in Design Studio to upload original files. External links are never fetched automatically.</p>}
     {data.isError ? <div role="alert">
       <p>{data.error.message}</p>
       <Button className="mt-2" variant="secondary" size="sm" onClick={() => void data.refetch()}>Retry loading work</Button>
@@ -141,10 +144,10 @@ export function StepWork({ projectId, activity, locked = false, onContinue, defa
         {canWrite && !policy && <RecordForm kind="change" pending={save.isPending} onSave={(body, done) => save.mutate(body, { onSuccess: done })} />}
       </details>}
       {reviewRequired && <div className="space-y-2">
-        <p className="font-medium">{reviewStatusText[activity.reviewState]}</p>
-        {activity.reviewNote && <p className="whitespace-pre-wrap break-words">{activity.reviewNote}</p>}
+        <p className="font-medium" role="status">{reviewStatusText[activity.reviewState]}</p>
+        {activity.reviewNote && <p className="whitespace-pre-wrap break-words border-l-2 border-blue-500 pl-3"><strong>Review feedback</strong><br />{activity.reviewNote}</p>}
         {!completed && !hold && activity.reviewState !== 'approved' && (pendingReview ? canReview && (!team || Boolean(activity.assigneeId)) : !denied) && <>
-          <label className="block">Review notes <Textarea maxLength={1000} value={reviewNote} onChange={event => setReviewNote(event.target.value)} /></label>
+          <label className="block">Review notes {pendingReview && <span className="text-xs">(required to request changes)</span>} <Textarea maxLength={1000} value={reviewNote} onChange={event => setReviewNote(event.target.value)} /></label>
           <div className="flex flex-wrap gap-2">
             {pendingReview ? <>
               <Button loading={review.isPending} onClick={() => handleReview('approve')}>Approve</Button>
@@ -395,6 +398,7 @@ export function RecordForm({ kind, record, pending, adaptive, canComplete, onSav
 }
 
 export function StepFiles({ projectId, activity, disabled }: { projectId: string; activity: JourneyActivity; disabled?: boolean }) {
+  const projectHref = useProjectHref();
   const qc = useQueryClient();
   const query = useJourneyRecords(projectId);
   const records = query.data?.records.filter(record => record.activityId === activity.id) ?? [];
@@ -419,24 +423,24 @@ export function StepFiles({ projectId, activity, disabled }: { projectId: string
   const available = query.data?.designs.filter(item => !linkedIds.has(item.id)) ?? [];
   const uploadInput = (name: string, recordId?: string) => <label className="block min-w-0">
     <span className="block font-medium">{name}</span>
-    <input className="block w-full text-sm" aria-label={name} type="file" disabled={upload.isPending} onChange={event => {
+    <input className="block w-full text-sm" aria-label={name} type="file" disabled onChange={event => {
       const file = event.target.files?.[0];
       if (file) upload.mutate({ file, recordId });
       event.target.value = '';
     }} />
   </label>;
   return <div className="min-w-0 space-y-3 break-words">
-    {linked.map(design => <p key={design.id}><Link className={linkStyle} to={designUrl(design.kind, design.id, projectId, activity.id)}>{design.label}</Link> · Version {design.revision}</p>)}
-    {activity.artifacts.filter(item => !linked.some(design => design.id === item.id)).map(item => <p key={item.id}><Link className={linkStyle} to={designUrl(item.type, item.id, projectId, activity.id)}>{item.title}</Link></p>)}
+    {linked.map(design => <p key={design.id}><Link className={linkStyle} to={projectHref(designUrl(design.kind, design.id, projectId, activity.id))}>{design.label}</Link> · Version {design.revision}</p>)}
+    {activity.artifacts.filter(item => !linked.some(design => design.id === item.id)).map(item => <p key={item.id}><Link className={linkStyle} to={projectHref(designUrl(item.type, item.id, projectId, activity.id))}>{item.title}</Link></p>)}
     {records.filter(record => record.kind === 'file').map(record => <div key={record.id} className={listStyle}>
-      <a className={linkStyle} href={`/api${recordsPath(projectId)}/files/${record.versions[0]?.id}`}>{record.label}</a>
+      <span>{record.label}</span>
       <details><summary className="cursor-pointer">File versions ({record.versions.length})</summary>
-        {record.versions.map((version, index) => <p key={version.id}><a className={linkStyle} href={`/api${recordsPath(projectId)}/files/${version.id}`}>Version {record.versions.length - index} · {version.filename}</a></p>)}
+        {record.versions.map((version, index) => <p key={version.id}><span>Version {record.versions.length - index} · {version.filename}</span></p>)}
         {!disabled && uploadInput('Save a new file version', record.id)}
       </details>
     </div>)}
     {!disabled && <>{uploadInput('Attach an existing file')}
-      <p className="text-xs text-zinc-500">Up to 10 MB per file.</p>
+      <p className="text-xs text-zinc-500">Uploaded files are user-provided and have not undergone antivirus certification. Saved versions are retained.</p>
     </>}
     {!disabled && available.length > 0 && <label className="block">Link a design
       <Select value="" disabled={link.isPending} onChange={event => event.target.value && link.mutate(event.target.value)}>
@@ -487,7 +491,7 @@ function ReleaseList({ projectId, contents }: { projectId: string; contents: Rel
   return <ul className="space-y-1 py-2">
     {contents.designs.map(item => <li key={item.id}>{item.label} · Design version {item.revision}{item.kind === 'model' && <> · <a className={linkStyle} href={`/api/designs/${item.id}/revisions/${item.revision}/stl`}>Download STL</a></>}</li>)}
     {contents.records.map(item => <li key={item.id} className="break-words">{item.version
-      ? <a className={linkStyle} href={`/api${recordsPath(projectId)}/files/${item.version.id}`}>{item.version.filename} · Saved file</a>
+      ? <span>{item.version.filename} · Saved file</span>
       : item.kind === 'part' ? <><strong>{item.label}</strong><PartCost record={item} />{item.data.text ? String(item.data.text) : ''}</>
       : `${item.label} · ${item.data.text}${item.data.fix ? ' · ' + (item.data.fixed ? 'Fixed: ' : 'Open fix: ') + item.data.fix : ''}`}</li>)}
     {!contents.designs.length && !contents.records.length && <li>There are no designs, files, parts, or tests in this release.</li>}

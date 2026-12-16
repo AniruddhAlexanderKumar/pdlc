@@ -135,7 +135,7 @@ const { data: adaptive } = await owner('POST', '/projects', {
 }, 201);
 const adaptiveRoot = `/journeys/projects/${adaptive.id}`;
 const { data: adaptiveJourney } = await owner('GET', adaptiveRoot, undefined, 200);
-const [discover, validate, planning, designing] = adaptiveJourney.stages;
+const [discover, validate, planning, architecture, designing] = adaptiveJourney.stages;
 const discovery = discover.activities[0];
 const research = validate.activities[0];
 const [requirements, budget] = planning.activities;
@@ -176,8 +176,10 @@ await assignTo(prototypeTask);
 await owner('PATCH', activity(prototypeTask), { status: 'in_progress' }, 400);
 await owner('POST', `${activity(designTask)}/skip`, { reason: 'Try to skip the design' }, 400);
 await addRecord(designTask, { kind: 'part', label: 'Test tablet', quantity: 1, text: 'Borrow for usability tests' });
-await owner('POST', `${adaptiveRoot}/records/files/${designTask.id}?filename=external-design.txt`,
-  'Sample drawing notes', 201, 'application/octet-stream');
+const denied = await owner('POST', `${adaptiveRoot}/records/files/${designTask.id}?filename=external-design.txt`,
+  'Sample drawing notes', 400, 'application/octet-stream');
+assert.equal(denied.data.code, 'bad_request', 'unsupported .txt is rejected by format validation');
+assert.equal((await owner('GET', adaptiveRoot + '/records', undefined, 200)).data.records.some(r => r.kind === 'file'), false);
 await complete(designTask, 400);
 const { data: diagram } = await owner('POST', '/designs', { title: 'Tool screen', projectId: adaptive.id, productId: null }, 201);
 await addRecord(designTask, { kind: 'diagram', designId: diagram.document.id });
@@ -189,6 +191,15 @@ await owner('PUT', `/designs/${diagram.document.id}`, {
 await complete(designTask, 400);
 await addRecord(designTask, { kind: 'diagram', designId: diagram.document.id });
 await complete(designTask);
+// A saved screen alone cannot unlock a software build.
+await owner('PATCH', activity(prototypeTask), { status: 'in_progress' }, 400);
+const [story, access] = architecture.activities;
+assert.deepEqual(architecture.activities.map(a => a.completionPolicy.evidence), ['requirement','decision']);
+await assignTo(story);
+await assignTo(access);
+await addRecord(story, { kind:'requirement', label:'Borrowing flow', state:'Done', text:'A borrower can reserve an available tool but cannot double book.' });
+await complete(story);
+await addRecord(access, { kind:'decision', label:'Access rules', text:'Only librarians can edit inventory to avoid accidental changes.', complete:true });
 await owner('PATCH', activity(prototypeTask), { status: 'in_progress' }, 200);
 const { data: completed } = await owner('GET', adaptiveRoot, undefined, 200);
 assert.ok(completed.summary.percent > 0 && completed.summary.percent < 100);
@@ -269,3 +280,23 @@ const { data: designChat } = await owner('GET', `/assistant/conversations/${chat
 assert.match(designChat.messages.at(-1).content, /Saved design · Handed-off model/);
 assert.match(designChat.messages.at(-1).content, /version 2/);
 console.log('PASS mandatory team assignment, separated approval and completion, and stage-linked task access');
+
+const tracePath = adaptiveRoot + '/records/trace';
+const {data: trace} = await owner('GET',tracePath,undefined,200);
+const inventory = trace.requirements.find(r=>r.label==='Show available tools');
+const decision = { requirementId:inventory.id, requirementVersion:inventory.version, designId:teamDesign.document.id,
+  designRevision:2, decision:'Use the inventory view for the availability check.', previous:null };
+await member('POST',tracePath,decision,403);
+await other('GET',tracePath,undefined,404);
+await owner('POST',tracePath,decision,200);
+const {data: change} = await owner('PATCH',adaptiveRoot+'/records/'+inventory.id,{
+  label:'Show tools by location',text:'Include the pickup site.'
+},201);
+assert(change.relatedRecords.some(r=>r.id===teamDesign.document.id && r.revision===2));
+assert(change.affectedActivities.some(a=>a.id===designTask.id));
+const {data: linked} = await member('GET',tracePath,undefined,200);
+assert.equal(linked.links.length,1);
+await owner('POST',tracePath,{...decision,decision:'Use the recorded pickup location.',previous:linked.links[0].id},200);
+await owner('POST',adaptiveRoot+'/adaptations/'+change.id+'/approve',{},409);
+assert.equal((await owner('GET',tracePath,undefined,200)).data.requirements.find(r=>r.id===inventory.id).version,inventory.version);
+console.log('PASS decision permissions, explicit design impact and stale decision conflict');

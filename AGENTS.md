@@ -10,6 +10,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # PDLC Platform — Autonomous Agent Guidelines
 
+## Active Solution Velocity application
+
+Production runs the React/Vite and Express/Kysely workspace under `apps/` and `packages/`. The root Dockerfile builds and serves that application. The retained Next.js/Prisma directives and source apply only when working on the historical Next.js application. For the active app, use `npm run migrate`, `npm run typecheck`, `npm test` and `npm run build`.
+
 ## 1. System Overview & Domain
 
 The **PDLC Platform** is a Product Development Life Cycle platform designed as a modular monolith, for regulated and complex engineering across any industry — aerospace, automotive, medical devices, energy, rail, and more (`ENGINEERING_INDUSTRIES` in `src/domain/organization.ts` lists all fifteen; an organization picks its own, and the model, schema, and every engine are identical regardless of which):
