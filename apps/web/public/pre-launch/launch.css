@@ -188,6 +188,23 @@ h1 span {
   letter-spacing: -.02em;
 }
 
+.contact {
+  margin-top: .65rem;
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+.contact a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.contact a:hover,
+.contact a:focus-visible {
+  color: #112f47;
+}
+
 .site-footer {
   padding: 18px 0;
   border-top: 1px solid var(--rule);
