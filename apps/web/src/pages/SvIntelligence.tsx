@@ -34,6 +34,11 @@ export function SvIntelligencePage() {
   if (dimension) query.set('dimension',dimension);
   if (from) query.set('from',from);
   if (to) query.set('to',to);
+  const source = useQuery({
+    queryKey:['sv-intelligence-source'],
+    queryFn:() => get<{provider:string; eligibilityViewVisible:boolean; commercialEnabled:boolean}>('/intelligence/admin/source'),
+    retry:false, gcTime:0
+  });
   const data = useQuery({
     queryKey:['sv-intelligence',query.toString()],
     queryFn:() => get<{cells:Cell[];truncated:boolean;exportEnabled:boolean}>(`/intelligence/admin/dashboard?${query}`),
@@ -69,6 +74,9 @@ export function SvIntelligencePage() {
       </div>
     </header>
     <div className="mx-auto max-w-screen-2xl space-y-5 px-5 py-5 sm:px-8">
+      {source.data ? <p className="text-sm">
+        PostgreSQL provider hint · {source.data.provider} · Eligibility view {source.data.eligibilityViewVisible ? 'visible' : 'unavailable'} · Commercial collection flag {source.data.commercialEnabled ? 'on' : 'off'}
+      </p> : source.isError ? <p role="status">Source details unavailable.</p> : null}
       <nav aria-label="Intelligence sections" className="flex flex-wrap gap-2">
         {intelligenceSections.map(key => <Button key={key} size="sm" variant={section === key ? 'primary' : 'secondary'}
           aria-pressed={section === key} onClick={() => {

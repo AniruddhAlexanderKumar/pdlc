@@ -1,3 +1,5 @@
+import { config } from '../config.js';
+import { providerHint } from '../services/intelligence/provider.js';
 import { randomBytes, createHash } from 'node:crypto';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -21,6 +23,20 @@ intelligenceRouter.use((_req,res,next) => {
   next();
 });
 intelligenceRouter.use('/admin',requireAuth,requireAdmin,internal);
+
+internal.get('/source',route(async (_req,res) => {
+  const { rows } = await sql<{ visible: boolean }>`
+    SELECT EXISTS (
+      SELECT 1 FROM information_schema.views
+      WHERE table_schema='sv_intelligence' AND table_name='eligible_product_creators'
+    ) AS visible
+  `.execute(db);
+  res.json({
+    provider: providerHint(config.DATABASE_URL),
+    eligibilityViewVisible: rows[0]?.visible === true,
+    commercialEnabled: intelligenceFlag('SV_INTELLIGENCE_COMMERCIAL_COLLECTION_ENABLED')
+  });
+}));
 
 internal.get('/dashboard',route(async (req,res) => {
   const query = parse(intelligenceQuery, req.query);
