@@ -29,3 +29,13 @@ The future commercial event contract is allowlisted and uses an explicit, expiri
 | `SV_INTELLIGENCE_AI_LICENSING_ENABLED` | false |
 
 Before enabling any partner access, establish trusted dataset producers and eligibility, data retention and deletion procedures, legal review, and review of the complete set of intended releases for re-identification risk. Use staged, separately approved aggregates for a pilot. Keep commercial flags off during ordinary deployment. GitHub CI exercises these flows with synthetic data in an isolated database.
+
+## Product category pilot
+
+Deploy only intelligence/portal as a static Vercel project root on the existing f4-sv-intelligence project to send visitors to the first-party admin dashboard. No proxy, privileged key or data goes to Vercel. The dashboard shows operational releases only. Commercial drafts and licenses stay separate.
+
+After the reviews above, a trusted eligibility provider must expose sv_intelligence.eligible_product_creators in SV PostgreSQL. Require one current row per product_id, user_id and workspace_id, a verified independent business_id, verified-adult-business audience excluding education, students, guests, demo accounts and minors, explicit commercial_consent for product category reporting, granted_at and expires_at (timestamptz) and nullable revoked_at. Exclude deleted accounts and withdrawn grants at source. Do not substitute workspace IDs for businesses. Without the view the query fails closed.
+
+Run intelligence/categories.sql in a restricted read-only session after UTC month end. It counts new, linked products by known category for the previous month, excluding archived projects. It does not measure sales or intent to purchase. Zero rows means no release. Keep draft counts internal. Recheck eligibility and disclosure risk before submission. Only after evidence review add provenance set to approved-first-party-aggregate and submit through the existing admin datasets API. Require independent approval. For internal reporting obtain separate operational authorization and use the operational scope. Never publish draft counts. Discard drafts after review and reassess any affected releases upon withdrawal.
+
+To reproduce the isolated query checks install @electric-sql/pglite in a disposable checkout and run node intelligence/test.mjs from the repository root. No production database is used.
