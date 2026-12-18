@@ -1,3 +1,6 @@
+import { useProjectHref } from '../personal-workspace/context';
+import { materializrProject } from './materializr';
+import { download, exportFilename } from './export';
 import {formatMoney,materialLineCost,type JourneyPartQuote} from '@sv/shared';
 import {useJourneyRecords} from '../api/journeyRecords';
 import {PartDrawing,display,factors,type Unit} from './PartDrawing';
@@ -22,6 +25,7 @@ function unpack({schemaVersion,parts,unit,...main}:ModelSource):Assembly{
 }
 
 export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<ModelSource>; workspaceId: string }) {
+  const projectHref = useProjectHref();
   const [saved,setSaved]=useState(initial);
   const [baseline,setBaseline]=useState(()=>unpack(initial.source));
   const [state,setState]=useState(baseline);
@@ -203,6 +207,22 @@ export function ModelEditor({ initial, workspaceId }: { initial: DesignDetail<Mo
         return <p key={record.id}>{record.label} · {quantity} {q&&<>{q.unit} · {q.supplierName} · estimated {formatMoney(materialLineCost(quantity,q.unitPrice),q.currency)}</>}</p>;
       })}
     </details>
+    <Card className="space-y-2 p-4">
+      <h2 className="font-semibold">Materializr</h2>
+      <p className="text-sm">Open the .mzr file in Materializr to edit a sketch for each part. Extrude each sketch by the height in its name. For the assembled mesh, use Download STL in version history.</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" variant="secondary" disabled={busy || dirty || !geometry.bytes}
+          onClick={() => download(new Blob([materializrProject(saved.source)], { type: 'application/octet-stream' }),
+            exportFilename(`${document.title} v${document.headRevision}`, 'mzr'))}>
+          Export Materializr sketches
+        </Button>
+        <a href="https://github.com/materializr-cad/materializr/releases/latest" target="_blank" rel="noopener noreferrer"
+          className="text-sm text-blue-700 underline dark:text-blue-300">Get Materializr</a>
+        {document.projectId && <Link className="text-sm text-blue-700 underline dark:text-blue-300"
+          to={projectHref(`/designs?project=${document.projectId}&view=inspect`)}>Inspect an STL locally</Link>}
+      </div>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">{dirty ? 'Save a version before exporting.' : `Exports all parts from version ${document.headRevision} in millimetres.`} Changes in Materializr stay on your device.</p>
+    </Card>
     {document.productId && <Card className="space-y-2 p-4">
       <h2 className="font-semibold">Product STL</h2>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">Product STL transfers are disabled pending security review. Saved model versions are retained.</p>

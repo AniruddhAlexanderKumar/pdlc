@@ -27,12 +27,12 @@ export function diagramSvg(source: DiagramSource): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1200" viewBox="0 0 1920 1200"><rect width="1920" height="1200" fill="white"/><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#36586e"/></marker></defs>${edges}${boxes}</svg>`;
 }
 
-export function exportFilename(title: string, extension: 'svg' | 'png' | 'json' | 'dxf'): string {
+export function exportFilename(title: string, extension: 'svg' | 'png' | 'json' | 'dxf' | 'mzr'): string {
   const stem = title.trim().replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 80) || 'diagram';
   return `${stem}.${extension}`;
 }
 
-function download(blob: Blob, filename: string) {
+export function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url; link.download = filename; link.click();

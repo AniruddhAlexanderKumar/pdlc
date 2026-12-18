@@ -292,3 +292,9 @@ For the Phase 7 candidate, see [Studio capabilities](DESIGN_STUDIO_CAPABILITIES.
 ## SV Core release remediation
 
 See [SV Core remediation](FINAL_REMEDIATION_HANDOVER.md). Historical attachment and storage accounting fixtures require NODE_ENV=test and a disposable PostgreSQL database on 127.0.0.1 with a name ending in _test. Use the exact commands in .github/workflows/ci.yml.
+
+### Materializr in Design Studio
+
+Open a saved 3D model and choose **Export Materializr sketches**. Drag the downloaded .mzr onto [Materializr](https://github.com/materializr-cad/materializr) or use File → Open Project. Each part is an editable sketch in millimetres on its own positioned plane. Extrude in the positive normal direction by the height in its name. For a mesh of the whole assembly use Download STL in version history. To check a mesh exported from Materializr, select **Inspect an STL locally**.
+
+This is a one-way sketch export. It does not sync edits, import .mzr files, generate solid feature history or transfer materials, notes, constraints, tolerances or approvals. Save a version before exporting. Check dimensions before use.

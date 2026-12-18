@@ -34,3 +34,33 @@ test('styled boxes survive SVG and CAD export, and alignment leaves unrelated bo
   assert.match(dxf,/1\r\nOval caption\r\n/);
   assert.match(dxf,/0\r\nEOF\r\n$/);
 });
+
+import { materializrProject } from './materializr';
+
+test('Materializr writes closed profiles in local millimetres on independent planes', () => {
+  const base = {schemaVersion:1, profile:'rectangle', width:24, depth:8, height:12, unit:'in'} as const;
+  const part = {id:'private-id',name:'Post',width:10,depth:2,height:30,x:-3,y:4,z:9,rotation:-90};
+  const file = materializrProject({...base, parts:[
+    {...part,profile:'circle'}, {...part,profile:'triangle',name:'Brace'}
+  ]});
+  assert.ok(file.startsWith('MATERIALIZR_PROJECT v2\nBODY_COUNT 0\nSKETCH_COUNT 3\n'));
+  assert.ok(file.includes('P 3 24 8 0 0 -1\nP 4 0 8 0 0 -1'));
+  assert.ok(file.includes('L 8 4 1 0 0'));
+  assert.ok(file.includes('PLANE -3 4 9 0 0 1 0 -1 0 1 0 0'));
+  assert.ok(file.includes('CIRCLE_COUNT 1\nC 2 1 5 0'));
+  assert.ok(file.includes('P 3 5 2 0 0 -1'));
+  assert.ok(file.includes('L 6 3 1 0 0'));
+  assert.ok(file.endsWith('SKETCH_END\nEND\n'));
+  assert.equal(file.match(/^SKETCH_END$/gm)?.length,3);
+  assert.doesNotMatch(file,/private-id/);
+  assert.throws(()=>materializrProject({...base,rotation:NaN}));
+});
+
+test('Materializr names cannot introduce records or disclose part notes', () => {
+  const file = materializrProject({schemaVersion:1,profile:'circle',width:2,height:4,depth:5,
+    name:'A"\r\nEND\u2028BODY_COUNT 9\u0000',note:'private note',material:'private material'});
+  assert.equal(file.match(/^END$/gm)?.length,1);
+  assert.equal(file.match(/^BODY_COUNT/gm)?.length,1);
+  assert.equal(file.match(/"/g)?.length,2);
+  assert.doesNotMatch(file,/private|\r|\u0000|\u2028/);
+});

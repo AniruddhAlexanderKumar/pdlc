@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 // Disposable local PostgreSQL and compiled application. No provider required.
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
@@ -106,6 +107,17 @@ try{
   await page.getByText(/Version \d+ · Saved/).first().waitFor();
   const model='/designs/'+new URL(page.url()).pathname.split('/').pop();
   const before=await api(model);
+  const [projectFile] = await Promise.all([
+    page.waitForEvent('download'),
+    button('Export Materializr sketches').click()
+  ]);
+  assert.equal(projectFile.suggestedFilename(), 'Stand v'+before.document.headRevision+'.mzr');
+  const mzr = await readFile(await projectFile.path(), 'utf8');
+  assert.ok(mzr.startsWith('MATERIALIZR_PROJECT v2\nBODY_COUNT 0\nSKETCH_COUNT 2\n'));
+  assert.ok(mzr.includes('SKETCH_START 2 "Plate - extrude 12.7 mm" 1 -1 0\nPLANE 50.8 0 0 0 0 1 0 1 0 -1 0 0'));
+  assert.equal(await page.getByRole('link',{name:'Inspect an STL locally'}).getAttribute('href'),
+    '/projects/'+projects.mechanical+'/design?view=inspect');
+  console.log('PASS Materializr download, placement, units and local inspection route');
   assert.equal(before.source.width,25.4);assert.equal(before.source.parts[0].height,12.7);
   assert.equal(before.source.parts[0].x,50.8);assert.equal(before.source.parts[0].rotation,90);
   await switchTo('beginner');

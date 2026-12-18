@@ -173,3 +173,9 @@ Migration 053 stores the current user's design level by project and user. Expres
 ## SV Core release remediation
 
 The authenticated export route delegates to apps/server/src/services/account-export.ts for a single snapshot with an explicit projection. No persistence or migration was added. See [scope](ACCOUNT_DATA_RIGHTS.md).
+
+### Materializr project exchange
+
+The browser serializes the saved ModelSource into the plain-text v2 sketch subset accepted by [Materializr ProjectIO](https://github.com/materializr-cad/materializr/blob/e9f48de0fd843f1423b9dba92368d6f89e03f3ed/src/io/ProjectIO.cpp). ModelEditor uses materializr.ts and the existing local Blob download helper. No upstream executable, library, service or project reader ships with SV. Positions and rotations map to per-part planes. Profile coordinates follow cad-core model-stl.ts. No BREP bodies are emitted. Only part names, dimensions and placement enter the file, with the design title and revision used for the filename.
+
+Verified with Materializr 1.8.0 for Linux by dropping a generated project into the native window and confirming three sketches (Base, Post and Brace) with heights 3, 20 and 5 mm. Studio's Chromium levels smoke checks the downloaded project, unit conversion, rotation, project route and unchanged saved state. The export tests cover all profiles and record delimiters. Physical or manufacturing accuracy requires separate validation.

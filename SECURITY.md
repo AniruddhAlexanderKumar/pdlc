@@ -108,3 +108,5 @@ Original transfers and external design references are closed without a runtime o
 ## SV Core release remediation
 
 GET /api/auth/export uses session identity and active membership, denies demo accounts, and restricts project metadata to sole-owner personal workspaces. See [rights scope](ACCOUNT_DATA_RIGHTS.md) and [original containment](FILE_SECURITY_ACCEPTANCE.md).
+
+Materializr export uses only authorized saved model geometry and part names in the browser. The name field strips quoted-record delimiters, backslashes, control and line separator characters. The download is a local generated file. No provider receives design data, no .mzr parser is registered, and existing transfer restrictions still apply. The external release link suppresses the referrer. Treat exported files as project data when sharing them.
