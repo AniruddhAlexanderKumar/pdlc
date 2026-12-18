@@ -25,7 +25,7 @@ function Bars({title,counts,empty}:{title:string;counts:Counts;empty:string}) {
   </Card>;
 }
 
-export function Operations() {
+export function Operations({productsOnly}:{productsOnly:boolean}) {
   const result = useQuery({
     queryKey:['sv-internal-operations'], queryFn:()=>get<Snapshot>('/intelligence/admin/operations'),
     gcTime:0, retry:false, refetchInterval:60000, staleTime:15000
@@ -49,10 +49,11 @@ export function Operations() {
   ];
   return <section aria-label="Internal operations" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="text-xl font-semibold">Live operations</h2>
+      <div><h2 className="text-xl font-semibold">{productsOnly ? 'Products and sourcing' : 'Live operations'}</h2>
         <p className="text-xs opacity-75">Internal use only · Updated {new Date(d.refreshed).toLocaleString()} · Refreshes every minute</p>
       </div>{refresh}
     </div>
+    {!productsOnly && <>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {cards.map(([label,value,detail])=><Card key={label} className="p-4">
         <p className="text-sm font-medium">{label}</p>
@@ -73,16 +74,27 @@ export function Operations() {
       </div>
       <p className="mt-4 text-xs leading-5 opacity-75">Counts distinct enabled accounts with a recorded login, page view, action or interaction. Includes staff and excludes demo guests. Windows include today. Consent settings and event retention affect coverage. Zero means no qualifying activity recorded.</p>
     </Card>
-    <div className="grid gap-4 lg:grid-cols-3">
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Bars title="Feature visitors · 30 days" counts={d.features} empty="No signed-in page views for tracked tools." />
+      <Card className="space-y-4 p-5 text-sm">
+        <h3 className="font-semibold">Explore SV</h3>
+        <Link to="?view=products" className="block underline">{fmt(d.products)} products · View categories and stages</Link>
+        <Link to="?view=users" className="block underline">Find a user or workspace</Link>
+        <Link to="?view=revenue" className="block underline">Review subscription quotes</Link>
+      </Card>
+    </div>
+    </>}
+    {productsOnly && <>
+    <div className="grid gap-4 lg:grid-cols-2">
       <Bars title={'Product categories · '+fmt(d.products)+' products'} counts={d.categories} empty="No products in active inventory." />
       <Bars title="Products by stage" counts={d.stages} empty="No stages recorded." />
-      <Bars title="Feature visitors · 30 days" counts={d.features} empty="No signed-in page views for tracked tools." />
     </div>
     <Card className="p-5">
       <h3 className="font-semibold">Material and supplier coverage</h3>
       <p className="mt-2 text-sm">{fmt(d.sourced)} products use {fmt(d.materials)} distinct materials. {fmt(d.quoted)} of those materials have quotes from {fmt(d.suppliers)} distinct suppliers.</p>
       <p className="mt-2 text-xs opacity-75">Inventory excludes demo workspaces and archived projects. Quotes indicate sourcing activity, not purchases.</p>
     </Card>
+    </>}
     <div className="flex flex-wrap gap-5 text-sm font-semibold text-blue-700 underline dark:text-blue-300">
       <Link to="/admin?tab=users">Manage users</Link>
       <Link to="/admin?tab=analytics">Server analytics</Link>

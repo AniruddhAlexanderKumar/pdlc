@@ -1,4 +1,4 @@
-import { operations } from '../services/intelligence/operations.js';
+import { operations, pipeline } from '../services/intelligence/operations.js';
 import { config } from '../config.js';
 import { providerHint } from '../services/intelligence/provider.js';
 import { randomBytes, createHash } from 'node:crypto';
@@ -24,6 +24,10 @@ intelligenceRouter.use((_req,res,next) => {
   next();
 });
 intelligenceRouter.use('/admin',requireAuth,requireAdmin,internal);
+
+internal.get('/pipeline', rateLimit({ windowMs: 60_000, limit: 30 }), route(async (_req,res) => {
+  res.json(await pipeline());
+}));
 
 internal.get('/operations', rateLimit({ windowMs: 60_000, limit: 30 }), route(async (_req,res) => {
   res.json(await operations());

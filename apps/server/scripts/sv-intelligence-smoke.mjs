@@ -48,6 +48,20 @@ try {
   await guest.call('GET',root+'/admin/operations',401);
   await viewer.call('GET',root+'/admin/operations',403);
   // The test target above is a disposable local database.
+  await guest.call('GET',root+'/admin/pipeline',401);
+  await viewer.call('GET',root+'/admin/pipeline',403);
+  const marker = randomUUID();
+  await sql`INSERT INTO access_requests (name,email,organization,role,industry,team_size,product_stage,goals,status,pricing_snapshot,proposed_pricing_snapshot)
+    SELECT 'example','test@example.invalid',${marker},'lead','sample','small','idea','trial',state,
+      '{"currency":"USD","effectiveMonthlyCents":1000}'::jsonb,
+      '{"currency":"USD","effectiveMonthlyCents":2000}'::jsonb
+    FROM (VALUES ('pending'),('declined'),('approved')) s(state)`.execute(db);
+  const pipeline = await editor.call('GET',root+'/admin/pipeline',200);
+  assert.equal(pipeline.monthly,2000);
+  assert.equal(pipeline.priced,1);
+  assert.equal(pipeline.declined,1);
+  assert.ok(!JSON.stringify(pipeline).includes(marker));
+  await sql`DELETE FROM access_requests WHERE organization=${marker}`.execute(db);
   const member = await viewer.call('GET','/auth/me',200);
   await sql`INSERT INTO analytics_events(event_type,event_name,user_id,page_path,created_at)
     SELECT 'page_view','page_view',${member.user.id}::uuid,'/projects/private-example/journey',now()-age*interval '24 hours'
@@ -136,6 +150,19 @@ try {
       await page.getByRole('heading',{name:'Live operations'}).waitFor();
       await page.getByRole('button',{name:'Refresh activity'}).click();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const openView = name => page.getByRole('link',{name,exact:true}).click();
+      await openView('Users');
+      await page.getByLabel('Search accounts').fill('Ordinary owner');
+      await page.getByText('1 of 3 accounts').waitFor();
+      await page.getByText('Ordinary owner',{exact:false}).first().click();
+      await openView('Products');
+      await page.getByRole('heading',{name:'Products and sourcing'}).waitFor();
+      await openView('Revenue');
+      await page.getByRole('heading',{name:'Subscription opportunities'}).waitFor();
+      await page.getByRole('slider').fill('50');
+      await page.getByText('Assumed share of quoted value won · 50%').waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await openView('Reports');
       await page.getByText('Insufficient approved data for these filters.').waitFor();
       await page.getByRole('button',{name:'Market Intelligence',exact:true}).click();
       await page.getByLabel('Metric').selectOption('materials');

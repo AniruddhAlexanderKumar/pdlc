@@ -85,3 +85,28 @@ export async function operations() {
   `.execute(db);
   return row;
 }
+
+// One quote per inbound request. A counterproposal supersedes the original.
+export async function pipeline() {
+  const { rows: [row] } = await sql`
+    WITH requests AS (
+      SELECT status, coalesce(proposed_education_pricing_snapshot, proposed_pricing_snapshot,
+        education_pricing_snapshot, pricing_snapshot) AS quote
+      FROM access_requests
+    ), values_usd AS (
+      SELECT status, CASE WHEN quote->>'currency'='USD'
+        AND quote->>'effectiveMonthlyCents' ~ '^[0-9]{1,12}$'
+        THEN (quote->>'effectiveMonthlyCents')::bigint END AS cents
+      FROM requests
+    )
+    SELECT count(*) FILTER (WHERE status='pending') AS pending,
+      count(*) FILTER (WHERE status='reviewing') AS reviewing,
+      count(*) FILTER (WHERE status='needs_info') AS waiting,
+      count(*) FILTER (WHERE status='approved') AS approved,
+      count(*) FILTER (WHERE status='declined') AS declined,
+      count(cents) FILTER (WHERE status IN ('pending','reviewing','needs_info')) AS priced,
+      coalesce(sum(cents) FILTER (WHERE status IN ('pending','reviewing','needs_info')),0)::bigint AS monthly
+    FROM values_usd
+  `.execute(db);
+  return row;
+}

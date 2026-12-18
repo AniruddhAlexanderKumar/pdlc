@@ -1,7 +1,8 @@
 import { Operations } from './Operations';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router';
+import { Directory, Revenue } from './IntelligencePanels';
+import { Link, useSearchParams } from 'react-router';
 import { intelligenceFunnelStages, intelligenceMetrics, intelligenceSections, type IntelligenceSection } from '@sv/shared';
 import { ApiError, get } from '../api/client';
 import { Button, Card, Input, Select, Spinner } from '../components/ui';
@@ -23,6 +24,10 @@ const format = (value: number, unit: string) => value.toLocaleString() + (labels
 const labelBucket = (bucket: string) => bucket === 'overall' ? 'Overall' : bucket.replaceAll('-',' ');
 
 export function SvIntelligencePage() {
+  const [params] = useSearchParams();
+  const views = {overview:'Overview',users:'Users',products:'Products',revenue:'Revenue',reports:'Reports'};
+  const requested = params.get('view') ?? '';
+  const view = Object.hasOwn(views,requested) ? requested : 'overview';
   const [section,setSection] = useState<IntelligenceSection>('behaviour');
   const [metric,setMetric] = useState('daily_active');
   const [dimension,setDimension] = useState('');
@@ -38,12 +43,12 @@ export function SvIntelligencePage() {
   const source = useQuery({
     queryKey:['sv-intelligence-source'],
     queryFn:() => get<{provider:string; eligibilityViewVisible:boolean; commercialEnabled:boolean}>('/intelligence/admin/source'),
-    retry:false, gcTime:0
+    retry:false, gcTime:0, enabled:view === 'reports'
   });
   const data = useQuery({
     queryKey:['sv-intelligence',query.toString()],
     queryFn:() => get<{cells:Cell[];truncated:boolean;exportEnabled:boolean}>(`/intelligence/admin/dashboard?${query}`),
-    enabled:validRange,
+    enabled:validRange && view === 'reports',
     retry:false
   });
   const metrics: Record<string,string> = intelligenceMetrics[section];
@@ -75,10 +80,21 @@ export function SvIntelligencePage() {
       </div>
     </header>
     <div className="mx-auto max-w-screen-2xl space-y-5 px-5 py-5 sm:px-8">
+      <nav aria-label="Dashboard pages" className="sticky top-0 z-10 grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm sm:grid-cols-5 dark:border-zinc-700 dark:bg-zinc-900">
+        {Object.entries(views).map(([key,name])=><Link key={key}
+          to={key==='overview' ? '/intelligence' : '/intelligence?view='+key}
+          aria-current={view===key ? 'page' : undefined}
+          className={'rounded-lg py-3 text-center text-sm font-semibold '+(view===key ? 'bg-blue-700 text-white' : 'hover:bg-slate-100 dark:hover:bg-zinc-800')}>
+          {name}
+        </Link>)}
+      </nav>
+      {view==='users' ? <Directory /> : view==='revenue' ? <Revenue /> :
+        view!=='reports' ? <Operations productsOnly={view==='products'} /> : <>
+      <details className="text-sm"><summary className="cursor-pointer">Data source and permissions</summary>
       {source.data ? <p className="text-sm">
         PostgreSQL provider hint · {source.data.provider} · Eligibility view {source.data.eligibilityViewVisible ? 'visible' : 'unavailable'} · Commercial collection flag {source.data.commercialEnabled ? 'on' : 'off'}
       </p> : source.isError ? <p role="status">Source details unavailable.</p> : null}
-      <Operations />
+      </details>
       <div className="border-t pt-6">
         <h2 className="text-xl font-semibold">Approved reports</h2>
         <p className="text-sm opacity-75">These filters apply only to reviewed releases. Live operations above update independently.</p>
@@ -166,6 +182,7 @@ export function SvIntelligencePage() {
             {viewed.length > 80 && <p className="mt-2 text-sm text-slate-600 dark:text-zinc-300">Showing the latest 80 rows. Filter by date or group for earlier rows.</p>}
           </Card>
         </>}
+      </>}
       </>}
     </div>
   </main>;

@@ -49,3 +49,9 @@ Run intelligence/categories.sql in a restricted read-only session after UTC mont
 To reproduce the isolated query checks install @electric-sql/pglite in a disposable checkout and run node intelligence/test.mjs from the repository root. No production database is used.
 
 GET /api/intelligence/admin/source is system-admin only. It shows a hostname-based PostgreSQL provider hint, eligibility view visibility and the commercial flag. It reads schema metadata only. Visibility does not verify consent or grant permission to process data. Proxies and aliases may obscure the provider.
+
+## Navigation and subscription estimates
+
+Use /intelligence for Overview, or choose Users, Products, Revenue and Reports. The view query parameter supports bookmarking. Directory search and filters run locally and clear on leaving the tab. The Users page is for system administrator support only and uses the existing account directory. Reports retains reviewed releases and source diagnostics.
+
+Revenue summarizes inbound access requests, not product usage. The estimate uses the monthly USD equivalent of each open request’s proposed quote or, if absent, original quote. Only pending, reviewing and needs_info requests contribute. Missing or nonnumeric quotes are excluded. The slider models the share of total quoted value won. Multiple requests from one organization count separately. Approved access does not establish a sale. The calculation never charges anyone or exports customer information.

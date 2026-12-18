@@ -114,3 +114,5 @@ SV Intelligence source diagnostics use the existing authenticated admin router a
 System administrators can open /admin/login for SV Intelligence. The dedicated form uses the regular SV session and existing server-side system role checks. A workspace administrator who lacks that role can sign out and switch accounts.
 
 Live operations at GET /api/intelligence/admin/operations are restricted to authenticated system administrators with Intelligence enabled. The no-store, rate-limited snapshot contains exact internal counts including small populations. Keep these confidential. It accepts no reporting filters, returns only fixed labels and numbers with dates, and has no export or commercial license path. Account management and activity logs retain their separate existing authorization.
+
+The Intelligence Users tab reuses the system-admin directory for support. No search terms are placed in URLs. The separate no-store /api/intelligence/admin/pipeline endpoint returns aggregate request counts and quote totals only. It does not join user activity, contact details or private projects to commercial estimates.

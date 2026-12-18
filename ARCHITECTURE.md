@@ -175,3 +175,5 @@ Migration 053 stores the current user's design level by project and user. Expres
 The authenticated export route delegates to apps/server/src/services/account-export.ts for a single snapshot with an explicit projection. No persistence or migration was added. See [scope](ACCOUNT_DATA_RIGHTS.md).
 
 SV Intelligence reads an internal operations snapshot in one PostgreSQL statement via services/intelligence/operations.ts. The dashboard refreshes every minute while visible. Existing application events and domain records remain the source of truth. No event copies, migrations, background jobs or changes to reviewed datasets are involved.
+
+SV Intelligence uses a view query parameter for navigation. Only the selected panel mounts. The access request summary uses a single aggregate SQL statement in the operations service. It requires no new database objects or billing integration.
