@@ -110,3 +110,5 @@ Original transfers and external design references are closed without a runtime o
 GET /api/auth/export uses session identity and active membership, denies demo accounts, and restricts project metadata to sole-owner personal workspaces. See [rights scope](ACCOUNT_DATA_RIGHTS.md) and [original containment](FILE_SECURITY_ACCEPTANCE.md).
 
 SV Intelligence source diagnostics use the existing authenticated admin router and no-store policy. Only a fixed provider label and two booleans leave the server. Never log connection URLs or parser errors.
+
+System administrators can open /admin/login for SV Intelligence. The dedicated form uses the regular SV session and existing server-side system role checks. A workspace administrator who lacks that role can sign out and switch accounts.

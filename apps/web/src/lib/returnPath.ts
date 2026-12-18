@@ -10,3 +10,12 @@ export function safeReturnPath(value: string | null): string | null {
     return null;
   }
 }
+
+/** Restrict admin sign-in to protected routes. Never redirect back to login. */
+export function adminDestination(value: string | null): string | null {
+  const path = safeReturnPath(value);
+  if (!path) return null;
+  return ['/admin', '/admin/help', '/admin/assistant', '/intelligence'].includes(
+    path.split(/[?#]/)[0]!.replace(/\/+$/, '')
+  ) ? path : null;
+}

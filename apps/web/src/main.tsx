@@ -1,10 +1,10 @@
 import { StrictMode, Suspense, lazy, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useMutation, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from 'react-router';
 import './index.css';
 import './lib/theme';
-import { ApiError } from './api/client';
+import { ApiError, post } from './api/client';
 import { keys, useMe } from './api/hooks';
 import { CelebrateProvider } from './components/Celebrate';
 import { NewPersonalProjectPage, PersonalWorkspacePage } from './personal-workspace/PersonalWorkspace';
@@ -46,7 +46,7 @@ import { CadDocumentsPage, CadDocumentPage } from './pages/CadDocuments';
 import { FoundersExperimental } from './pages/FoundersExperimental';
 import { SuppliersPage } from './pages/Suppliers';
 import { CookieBanner } from './components/CookieBanner';
-import { safeReturnPath } from './lib/returnPath';
+import { adminDestination, safeReturnPath } from './lib/returnPath';
 import { useAnalyticsPageView } from './lib/analytics';
 
 const DesignStudioHomePage = lazy(() => import('./pages/DesignStudioHome').then(module => ({ default: module.DesignStudioHomePage })));
@@ -99,6 +99,23 @@ function WorkspaceEntry() {
   return <Navigate to={data?.workspace.mode === 'solo' && !data.demo ? '/workspace' : '/'} replace />;
 }
 
+function AdminAccessDenied() {
+  const logout = useMutation({
+    mutationFn: () => post('/auth/logout'),
+    onSuccess: () => window.location.replace('/admin/login')
+  });
+  return <main className="grid min-h-screen place-items-center bg-slate-100 p-5">
+    <section className="max-w-md rounded-2xl bg-white p-8 text-slate-900 shadow-sm">
+      <p className="text-sm font-semibold text-blue-700">Solution Velocity</p>
+      <h1 className="my-3 text-2xl font-semibold">System administrator access required</h1>
+      <p className="mb-6 text-sm leading-6">Your current account can’t open this page. Workspace administrators also need the system administrator role.</p>
+      <Button loading={logout.isPending} onClick={() => logout.mutate()}>Sign out and switch accounts</Button>
+      {logout.isError && <p role="alert">Sign out failed. Please try again.</p>}
+      <a className="mt-5 block text-sm underline" href="/">Return to workspace</a>
+    </section>
+  </main>;
+}
+
 function RequireAdmin() {
   const { data, isLoading, error, refetch, isFetching } = useMe();
   const location = useLocation();
@@ -113,10 +130,8 @@ function RequireAdmin() {
       </div>
     );
   }
-  if (!data) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
-  if (!data.user.isAdmin) {
-    return <Navigate to="/" replace />;
-  }
+  if (!data) return <Navigate to={`/admin/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
+  if (!data.user.isAdmin) return <AdminAccessDenied />;
   return <Outlet />;
 }
 
@@ -144,6 +159,14 @@ function GuestOnly() {
   const { data, isLoading } = useMe();
   const location = useLocation();
   if (isLoading) return <Spinner />;
+  const target = adminDestination(new URLSearchParams(location.search).get('next'));
+  if (location.pathname === '/login' && target) {
+    return <Navigate to={`/admin/login?next=${encodeURIComponent(target)}`} replace />;
+  }
+  if (location.pathname === '/admin/login') {
+    if (!data) return <Outlet />;
+    return data.user.isAdmin ? <Navigate to={target ?? '/intelligence'} replace /> : <AdminAccessDenied />;
+  }
   if (data) {
     const next = new URLSearchParams(location.search).get('next');
     return <Navigate to={safeReturnPath(next) ?? (data.workspace.mode === 'solo' && !data.demo ? '/workspace' : '/')} replace />;
@@ -156,7 +179,7 @@ function RootApp() {
   useEffect(() => {
     const pathname = location.pathname.replace(/\/+$/, '') || '/';
     const publicPage = pathname === '/' || pathname === '/request-access' || pathname === '/terms' || pathname === '/privacy';
-    const pageName = ({ '/request-access': 'Contact & Access', '/terms': 'Terms of Service', '/privacy': 'Privacy Policy', '/forgot-password': 'Reset Password', '/recover': 'Recover Account', '/verify-email': 'Verify Email', '/login': 'Log In', '/signup': 'Get Started', '/register': 'Get Started', '/try-demo': 'Sample Workspace', '/products': 'Products', '/projects': 'Projects', '/assistant': 'Orbit', '/teamwork-graph': 'Teamwork Graph', '/materials': 'Materials', '/suppliers': 'Suppliers', '/settings': 'Settings', '/onboarding': 'Get Started', '/achievements': 'Achievements', '/admin': 'Administration' } as Record<string, string>)[pathname];
+    const pageName = ({ '/request-access': 'Contact & Access', '/terms': 'Terms of Service', '/privacy': 'Privacy Policy', '/forgot-password': 'Reset Password', '/recover': 'Recover Account', '/verify-email': 'Verify Email', '/admin/login': 'System administrator sign-in', '/login': 'Log In', '/signup': 'Get Started', '/register': 'Get Started', '/try-demo': 'Sample Workspace', '/products': 'Products', '/projects': 'Projects', '/assistant': 'Orbit', '/teamwork-graph': 'Teamwork Graph', '/materials': 'Materials', '/suppliers': 'Suppliers', '/settings': 'Settings', '/onboarding': 'Get Started', '/achievements': 'Achievements', '/admin': 'Administration' } as Record<string, string>)[pathname];
     const title = pathname === '/' ? 'Solution Velocity | Engineering Product Development Lifecycle Management' : `${/^\/founders(?:\/|$)/i.test(pathname) ? (import.meta.env.VITE_FOUNDER_AUTH_EXPERIMENTAL === 'true' ? 'Founder authentication (experimental)' : 'Founders Console unavailable') : pageName ?? 'Engineering Workspace'} | Solution Velocity`;
     const description = pathname === '/request-access'
       ? 'Contact the Solution Velocity team about your engineering workflow, a team or education deployment, or create your account and get started today.'
@@ -189,6 +212,7 @@ const router = createBrowserRouter([
       {
         element: <GuestOnly />,
         children: [
+          { path: '/admin/login', element: <AuthPage mode="login" /> },
           { path: '/login', element: <AuthPage mode="login" /> },
           { path: '/signup', element: <AuthPage mode="register" /> },
           { path: '/register', element: <AuthPage mode="register" /> }

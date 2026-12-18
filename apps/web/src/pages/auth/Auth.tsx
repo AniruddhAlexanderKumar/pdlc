@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   ArrowLeft,
   Check,
@@ -24,7 +24,7 @@ import {
   type Me
 } from '@sv/shared';
 import { ApiError, get, post } from '../../api/client';
-import { safeReturnPath } from '../../lib/returnPath';
+import { adminDestination, safeReturnPath } from '../../lib/returnPath';
 import { useMe, useResetSession } from '../../api/hooks';
 import { Button, Field, Input, Select, Spinner, cx } from '../../components/ui';
 import { LaunchCountdownBanner } from '../../components/LaunchCountdown';
@@ -213,6 +213,7 @@ function TermsConsent({ checked, onChange }: { checked: boolean; onChange: (chec
 }
 
 function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) {
+  const adminLogin = useLocation().pathname === '/admin/login';
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const signedIn = useSignedIn();
@@ -249,7 +250,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
     mutationFn: async () => {
       // Routing hint in the explicitly enabled local experiment only. This does
       // not grant access: the separate founder endpoint verifies password + MFA.
-      if (import.meta.env.VITE_FOUNDER_AUTH_EXPERIMENTAL === 'true' && form.email.trim().toLowerCase() === INITIAL_FOUNDER_EMAIL) {
+      if (!adminLogin && import.meta.env.VITE_FOUNDER_AUTH_EXPERIMENTAL === 'true' && form.email.trim().toLowerCase() === INITIAL_FOUNDER_EMAIL) {
         try {
           const result = await post<{ step: 'enroll' | 'verify' }>('/founders/login', { email: form.email, password: form.password });
           return { kind: 'founder' as const, step: result.step };
@@ -270,6 +271,10 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
       }
       signedIn(result.me);
       const next = params.get('next');
+      if (adminLogin) {
+        navigate(adminDestination(next) ?? '/intelligence', { replace: true });
+        return;
+      }
       navigate(safeReturnPath(next) ?? (result.me.user.isAdmin ? '/admin' : result.me.workspace.mode === 'solo' ? '/workspace' : '/'));
     }
   });
@@ -380,10 +385,10 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
         <Link to="/" className="mb-6 inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-blue-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600 dark:text-blue-400">
           <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to landing page
         </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">Welcome back</h1>
-        <p className="mt-1.5 text-sm text-zinc-500">Log in to keep your products moving.</p>
+        <h1 className="text-2xl font-semibold tracking-tight">{adminLogin ? 'System administrator sign-in' : 'Welcome back'}</h1>
+        <p className="mt-1.5 text-sm text-zinc-500">{adminLogin ? 'Use your Solution Velocity system administrator account to access SV Intelligence and administration.' : 'Log in to keep your products moving.'}</p>
 
-        {cfg.data?.launchPeriod && (
+        {!adminLogin && cfg.data?.launchPeriod && (
           <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
             <span className="font-semibold">New here?</span> Account creation is open during the launch period — no payment details needed.{' '}
             <Link className="font-semibold underline" to="/signup">Get Started</Link>
@@ -428,7 +433,7 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
           <ErrorText error={loginMutation.error} />
 
           <Button type="submit" className="w-full" loading={loginMutation.isPending}>
-            Log in
+            {adminLogin ? 'Sign in as system administrator' : 'Log in'}
           </Button>
         </form>
 
@@ -443,12 +448,14 @@ function AuthForm({ mode, inviteToken, step = 1, onStepChange }: AuthFormProps) 
               </Link>
             </div>
           </p>
+          {adminLogin ? <Link className="block text-blue-700 underline" to="/login">Regular user login</Link> : (
           <p className="text-zinc-500">
             Don’t have an account?{' '}
             <Link className="font-medium text-blue-600 hover:underline dark:text-blue-400" to={`/signup${next ? `?next=${encodeURIComponent(next)}` : ''}`}>
               Get Started
             </Link>
           </p>
+          )}
         </div>
       </>
     );
