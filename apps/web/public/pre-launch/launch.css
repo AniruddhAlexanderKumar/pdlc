@@ -205,6 +205,45 @@ h1 span {
   color: #112f47;
 }
 
+.about {
+  margin-top: clamp(30px, 5.5vh, 52px);
+  width: min(100%, 940px);
+}
+
+.about-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  margin-top: 14px;
+  text-align: left;
+}
+
+.about-card {
+  padding: 16px 18px 18px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .72);
+}
+
+.about-card h3 {
+  margin: 0 0 .4rem;
+  font-size: .95rem;
+  font-weight: 650;
+  letter-spacing: -.01em;
+  color: #112f47;
+}
+
+.about-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+
+@media (min-width: 760px) {
+  .about-grid { grid-template-columns: repeat(3, 1fr); }
+}
+
 .site-footer {
   padding: 18px 0;
   border-top: 1px solid var(--rule);
