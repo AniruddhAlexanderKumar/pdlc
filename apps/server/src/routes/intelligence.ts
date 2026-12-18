@@ -1,3 +1,4 @@
+import { operations } from '../services/intelligence/operations.js';
 import { config } from '../config.js';
 import { providerHint } from '../services/intelligence/provider.js';
 import { randomBytes, createHash } from 'node:crypto';
@@ -23,6 +24,10 @@ intelligenceRouter.use((_req,res,next) => {
   next();
 });
 intelligenceRouter.use('/admin',requireAuth,requireAdmin,internal);
+
+internal.get('/operations', rateLimit({ windowMs: 60_000, limit: 30 }), route(async (_req,res) => {
+  res.json(await operations());
+}));
 
 internal.get('/source',route(async (_req,res) => {
   const { rows } = await sql<{ visible: boolean }>`

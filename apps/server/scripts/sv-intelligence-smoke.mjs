@@ -45,6 +45,23 @@ try {
   const editor = await account('Draft administrator',true);
   const reviewer = await account('Review administrator',true);
   const guest = client();
+  await guest.call('GET',root+'/admin/operations',401);
+  await viewer.call('GET',root+'/admin/operations',403);
+  // The test target above is a disposable local database.
+  const member = await viewer.call('GET','/auth/me',200);
+  await sql`INSERT INTO analytics_events(event_type,event_name,user_id,page_path,created_at)
+    SELECT 'page_view','page_view',${member.user.id}::uuid,'/projects/private-example/journey',now()-age*interval '24 hours'
+    FROM (VALUES(0),(0),(35)) days(age)`.execute(db);
+  await sql`INSERT INTO products(workspace_id,name,category,stage)
+    VALUES (${member.workspace.id}::uuid,'private-example','private-example','Idea')`.execute(db);
+  const ops = await editor.call('GET',root+'/admin/operations',200);
+  assert.equal(ops.features.Journey,1);
+  assert.equal(ops.retained,1);
+  assert.ok(ops.categories['Other or custom'] >= 1);
+  assert.ok(!JSON.stringify(ops).includes('private-example'));
+  assert.equal(ops.trend.length,14);
+  assert.ok(ops.accounts >= 3);
+  assert.equal(ops.daily,ops.trend.at(-1).value);
   await guest.call('GET',root+'/admin/dashboard?section=market',401);
   await viewer.call('GET',root+'/admin/dashboard?section=market',403);
   await guest.call('GET',root+'/licensed/'+randomUUID(),404);
@@ -116,6 +133,9 @@ try {
       await page.context().addCookies([{name:session.slice(0,separator),value:session.slice(separator+1),url:base.origin}]);
       await page.goto(new URL('/intelligence',base).href);
       await page.getByRole('heading',{name:'SV Intelligence'}).waitFor();
+      await page.getByRole('heading',{name:'Live operations'}).waitFor();
+      await page.getByRole('button',{name:'Refresh activity'}).click();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.getByText('Insufficient approved data for these filters.').waitFor();
       await page.getByRole('button',{name:'Market Intelligence',exact:true}).click();
       await page.getByLabel('Metric').selectOption('materials');

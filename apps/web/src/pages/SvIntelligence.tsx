@@ -1,3 +1,4 @@
+import { Operations } from './Operations';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -69,7 +70,7 @@ export function SvIntelligencePage() {
     <header className="border-b border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
       <div className="mx-auto flex max-w-screen-2xl flex-wrap items-end justify-between gap-4 px-5 py-5 sm:px-8">
         <div><h1 className="text-2xl font-semibold tracking-tight">SV Intelligence</h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-zinc-300">Approved aggregate analytics across Solution Velocity</p></div>
+          <p className="mt-1 text-sm text-slate-600 dark:text-zinc-300">Internal activity and reviewed reports across Solution Velocity</p></div>
         <Link to="/admin" className="text-sm font-medium text-blue-700 underline dark:text-blue-300">Back to admin</Link>
       </div>
     </header>
@@ -77,6 +78,11 @@ export function SvIntelligencePage() {
       {source.data ? <p className="text-sm">
         PostgreSQL provider hint · {source.data.provider} · Eligibility view {source.data.eligibilityViewVisible ? 'visible' : 'unavailable'} · Commercial collection flag {source.data.commercialEnabled ? 'on' : 'off'}
       </p> : source.isError ? <p role="status">Source details unavailable.</p> : null}
+      <Operations />
+      <div className="border-t pt-6">
+        <h2 className="text-xl font-semibold">Approved reports</h2>
+        <p className="text-sm opacity-75">These filters apply only to reviewed releases. Live operations above update independently.</p>
+      </div>
       <nav aria-label="Intelligence sections" className="flex flex-wrap gap-2">
         {intelligenceSections.map(key => <Button key={key} size="sm" variant={section === key ? 'primary' : 'secondary'}
           aria-pressed={section === key} onClick={() => {

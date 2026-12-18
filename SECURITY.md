@@ -112,3 +112,5 @@ GET /api/auth/export uses session identity and active membership, denies demo ac
 SV Intelligence source diagnostics use the existing authenticated admin router and no-store policy. Only a fixed provider label and two booleans leave the server. Never log connection URLs or parser errors.
 
 System administrators can open /admin/login for SV Intelligence. The dedicated form uses the regular SV session and existing server-side system role checks. A workspace administrator who lacks that role can sign out and switch accounts.
+
+Live operations at GET /api/intelligence/admin/operations are restricted to authenticated system administrators with Intelligence enabled. The no-store, rate-limited snapshot contains exact internal counts including small populations. Keep these confidential. It accepts no reporting filters, returns only fixed labels and numbers with dates, and has no export or commercial license path. Account management and activity logs retain their separate existing authorization.

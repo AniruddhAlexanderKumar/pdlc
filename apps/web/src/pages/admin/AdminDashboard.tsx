@@ -73,7 +73,7 @@ export function AdminDashboard() {
   const initialTab =
     location.pathname === '/analytics' || queryTab === 'analytics'
       ? 'analytics'
-      : 'overview';
+      : queryTab === 'users' ? 'users' : 'overview';
   const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'organizations' | 'analytics' | 'access-requests'>(initialTab);
 
   // Search & Filter state
