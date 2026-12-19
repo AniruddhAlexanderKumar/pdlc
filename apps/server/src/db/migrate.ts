@@ -55,6 +55,7 @@ import * as m051 from './migrations/051_design_artifacts.js';
 import * as m052 from './migrations/052_pending_verification.js';
 import * as m053 from './migrations/053_studio_preferences.js';
 import * as m054 from './migrations/054_functional_unblock.js';
+import * as m055 from './migrations/055_intelligence_licensing.js';
 
 /**
  * Migrations are imported statically so they are bundled into the production build.
@@ -115,7 +116,8 @@ const migrations: Record<string, Migration> = {
   '051_design_artifacts': m051,
   '052_pending_verification': m052,
   '053_studio_preferences': m053,
-  '054_functional_unblock': m054
+  '054_functional_unblock': m054,
+  '055_intelligence_licensing': m055
 };
 
 const provider: MigrationProvider = { getMigrations: async () => migrations };

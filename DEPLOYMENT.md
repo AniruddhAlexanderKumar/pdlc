@@ -429,3 +429,7 @@ The final/release-verification push runs CI with native experimental CAD off. Th
 See [remediation acceptance](UPDATED_OWNER_ACTIONS.md) for the closed configuration. CI runs the positive sketch smoke on its own temporary test API process. Experimental CAD stays off for release checks. Countdown expiry never changes authorization.
 
 CI uses the disposable PostgreSQL 17 service's own client tools after integration processes exit. It checks a custom archive, restores transactionally into a new recovery_test database and requires identical public table and original integrity reports. The archive stays on the ephemeral runner. This check does not exercise offsite backups, rollback or production recovery targets.
+
+## Intelligence licensing
+
+Apply additive migration 055_intelligence_licensing through the normal startup migrator or npm run migrate before serving this build. It adds the permission and receipt tables plus a withdrawal timestamp. No flags need to change for the admin catalog. Do not activate collection or partner access without the trusted sources, privacy review, consent notice, retention procedure, contracts and settlement process listed in SV_INTELLIGENCE.md. To pause access turn off SV_INTELLIGENCE_EXTERNAL_ACCESS_ENABLED. Keep migration 055 in place on application rollback.

@@ -177,3 +177,5 @@ The authenticated export route delegates to apps/server/src/services/account-exp
 SV Intelligence reads an internal operations snapshot in one PostgreSQL statement via services/intelligence/operations.ts. The dashboard refreshes every minute while visible. Existing application events and domain records remain the source of truth. No event copies, migrations, background jobs or changes to reviewed datasets are involved.
 
 SV Intelligence uses a view query parameter for navigation. Only the selected panel mounts. The access request summary uses a single aggregate SQL statement in the operations service. It requires no new database objects or billing integration.
+
+The Licensing view reads commercial metadata through the Intelligence admin router. Time-limited category grants are joined to trusted source views at draft creation and checked again at approval. Version retirement revokes its licenses in one transaction. A unique receipt reference binds a manual payment record to a license. No processor, automatic renewal, or billing webhook is configured.

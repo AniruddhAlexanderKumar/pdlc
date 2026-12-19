@@ -326,6 +326,31 @@ function Account() {
   );
 }
 
+function CategoryPermission({workspace,user}:{workspace:string;user:string}) {
+  const path='/intelligence/permission';
+  const status=useQuery({
+    queryKey:['category-permission',workspace,user],
+    queryFn:()=>get<{available:boolean;permission:{expiresAt:string}|null}>(path),
+    retry:false,gcTime:0
+  });
+  const change=useMutation({
+    mutationFn:(allow:boolean)=>allow?post(path,{notice:'category-analytics-v1',agree:true}):del(path),
+    onSuccess:()=>status.refetch()
+  });
+  if (!status.data || (!status.data.available && !status.data.permission)) return null;
+  const expires=status.data.permission?.expiresAt;
+  return <Card className="space-y-3 p-5 text-sm">
+    <h2 className="font-semibold">Optional commercial category research</h2>
+    <p>For verified adult business contributors only. Allow SV to count categories of new products you create in this workspace in monthly reports sold to business customers for analytics. No names, files, project text or AI training. Participation does not affect your account.</p>
+    <p>Permission lasts one year. Withdrawal deletes this permission and stops future inclusion. It cannot recall aggregates already delivered. Contact support to request review of an existing report.</p>
+    {expires ? <>
+      <p>Permission expires {new Date(expires).toLocaleDateString()}.</p>
+      <Button disabled={change.isPending} variant="secondary" onClick={()=>change.mutate(false)}>Withdraw and delete permission</Button>
+    </> : <Button disabled={change.isPending} variant="secondary" onClick={()=>change.mutate(true)}>I agree to commercial category reports</Button>}
+    {change.isError && <p role="alert">Permission could not be updated. Please try again.</p>}
+  </Card>;
+}
+
 function PrivacyAndCookies() {
   const consent = getCookieConsent();
   const analyticsActive = consent?.analytics ?? false;
@@ -471,6 +496,7 @@ export function SettingsPage() {
               <DeleteAccountCard />
             </>}
             <PrivacyAndCookies />
+            {!me.demo && <CategoryPermission workspace={me.workspace.id} user={me.user.id} />}
           </>
         )}
       </div>

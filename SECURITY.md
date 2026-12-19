@@ -116,3 +116,9 @@ System administrators can open /admin/login for SV Intelligence. The dedicated f
 Live operations at GET /api/intelligence/admin/operations are restricted to authenticated system administrators with Intelligence enabled. The no-store, rate-limited snapshot contains exact internal counts including small populations. Keep these confidential. It accepts no reporting filters, returns only fixed labels and numbers with dates, and has no export or commercial license path. Account management and activity logs retain their separate existing authorization.
 
 The Intelligence Users tab reuses the system-admin directory for support. No search terms are placed in URLs. The separate no-store /api/intelligence/admin/pipeline endpoint returns aggregate request counts and quote totals only. It does not join user activity, contact details or private projects to commercial estimates.
+
+## Commercial category pilot
+
+Migration 055 enables no external access. Only a trusted verifier may provide verified_business_members and eligible_product_creators. Never grant members the ability to write eligibility. Verify age, independent business authority, non-education status and ongoing eligibility outside SV. Category permissions are workspace specific, expire in one year and can be removed from Settings even when commercial processing is disabled. A withdrawal excludes future drafts. Review and withdraw affected prior releases as appropriate. Records released externally cannot be recalled by the API.
+
+The system-admin-only Licensing panel accepts payment references, never payment credentials. Settlement is verified by a human outside SV. API credentials are displayed once, stored as digests and must be transferred securely. Restrict the admin role and review audit entries. Revoking access does not issue a refund. No individual account records, project names or designs are commercial catalog entries.

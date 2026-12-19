@@ -113,6 +113,18 @@ try {
   assert.match(await editor.call('GET',endpoint+'/'+staged.id+'/export',200),/polymers,60/);
 
   process.env.SV_INTELLIGENCE_COMMERCIAL_COLLECTION_ENABLED='true';
+  const permission={notice:'category-analytics-v1',agree:true};
+  await viewer.call('POST',root+'/permission',404,permission);
+  await sql`CREATE TABLE sv_intelligence.verified_business_members(user_id uuid,workspace_id uuid,audience text,expires_at timestamptz,revoked_at timestamptz)`.execute(db);
+  await sql`INSERT INTO sv_intelligence.verified_business_members SELECT
+    ${member.user.id}::uuid AS user_id,${member.workspace.id}::uuid AS workspace_id,
+    'verified-adult-business' AS audience, now()+interval '1 day' AS expires_at, NULL::timestamptz AS revoked_at`.execute(db);
+  await viewer.call('POST',root+'/permission',204,permission);
+  assert.ok((await viewer.call('GET',root+'/permission',200)).permission.expiresAt);
+  await viewer.call('DELETE',root+'/permission',204);
+  assert.equal((await viewer.call('GET',root+'/permission',200)).permission,null);
+  await viewer.call('GET',root+'/admin/licensing',403);
+  await guest.call('GET',root+'/admin/licensing',401);
   const commercial = await editor.call('POST',endpoint,201,{...sample,scope:'commercial'});
   await reviewer.call('POST',endpoint+'/'+commercial.id+'/approve',204);
   assert.equal((await reviewer.call('GET',query,200)).cells.length,3);
@@ -131,6 +143,17 @@ try {
   await guest.call('GET',root+'/licensed/'+commercial.id,401,undefined,license.token);
   const { rows: [history] } = await sql`SELECT count(*) AS total FROM sv_intelligence.audit WHERE dataset_id=${commercial.id}::uuid`.execute(db);
   assert.equal(history.total,5);
+  const paid={...licenseInput,receipt:{reference:'verified-invoice-123',usdCents:50000}};
+  const paidLicense=await reviewer.call('POST',root+'/admin/licenses',201,paid);
+  await reviewer.call('POST',root+'/admin/licenses',400,paid);
+  const catalog=await reviewer.call('GET',root+'/admin/licensing',200);
+  assert.equal(catalog.licenses.length,2);
+  assert.equal(catalog.licenses.find(l=>l.id===paidLicense.id).usd_cents,50000);
+  assert.ok(!JSON.stringify(catalog).includes(paidLicense.token));
+  await guest.call('GET',root+'/licensed/'+commercial.id,200,undefined,paidLicense.token);
+  await reviewer.call('DELETE',root+'/admin/catalog/'+commercial.id,204);
+  await reviewer.call('POST',root+'/admin/licenses',404,licenseInput);
+  await guest.call('GET',root+'/licensed/'+commercial.id,401,undefined,paidLicense.token);
   await viewer.call('GET',root+'/admin/access-audit',403);
   assert.ok((await reviewer.call('GET',root+'/admin/access-audit',200))
     .some(entry => entry.license_id === license.id && entry.action === 'licensed-read'));
@@ -162,6 +185,10 @@ try {
       await page.getByRole('slider').fill('50');
       await page.getByText('Assumed share of quoted value won · 50%').waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await openView('Licensing');
+      await page.getByRole('heading',{name:'Data licensing'}).waitFor();
+      await page.getByText('Withdrawn',{exact:true}).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await openView('Reports');
       await page.getByText('Insufficient approved data for these filters.').waitFor();
       await page.getByRole('button',{name:'Market Intelligence',exact:true}).click();
@@ -192,6 +219,38 @@ try {
       assert.deepEqual(errors,[]);
     } finally { await browser.close(); }
   }
+  // Local-only fixtures for the trusted eligibility source and the previous reporting month.
+  await reviewer.call('POST',root+'/admin/category-drafts',404,{reviewed:true});
+  await sql`CREATE TABLE sv_intelligence.eligible_product_creators(
+    user_id uuid,workspace_id uuid,product_id uuid,business_id int,audience text,
+    commercial_consent boolean,granted_at timestamptz,expires_at timestamptz,revoked_at timestamptz)`.execute(db);
+  await sql`WITH people AS (
+    INSERT INTO users (name,email,password_hash)
+    SELECT 'Fixture', 'pilot-'||n||'@example.invalid','!' FROM generate_series(1,30) n RETURNING id
+  ), projects_new AS (
+    INSERT INTO projects(workspace_id,project_key,name,created_by)
+    SELECT ${member.workspace.id}::uuid,'PX'||row_number() over(), 'Sample',id FROM people
+    RETURNING id,workspace_id,created_by
+  ), items AS (
+    INSERT INTO products(workspace_id,project_id,created_by,name,category,stage,created_at)
+    SELECT workspace_id,id,created_by,'Sample','Software or application','Idea',
+      (date_trunc('month',now() at time zone 'UTC')-interval '5 days') at time zone 'UTC' FROM projects_new
+    RETURNING id,workspace_id,created_by
+  ) INSERT INTO sv_intelligence.eligible_product_creators
+    SELECT created_by,workspace_id,id,row_number() over()::int,'verified-adult-business',true,
+      now()-interval '60 days',now()+interval '30 days',null FROM items`.execute(db);
+  await sql`INSERT INTO sv_intelligence.verified_business_members
+    SELECT user_id,workspace_id,audience,expires_at,revoked_at FROM sv_intelligence.eligible_product_creators`.execute(db);
+  await reviewer.call('POST',root+'/admin/category-drafts',400,{reviewed:true});
+  await sql`INSERT INTO sv_intelligence.category_permissions(user_id,workspace_id,granted_at)
+    SELECT user_id,workspace_id,granted_at FROM sv_intelligence.eligible_product_creators`.execute(db);
+  const pilot=await editor.call('POST',root+'/admin/category-drafts',201,{reviewed:true});
+  await sql`UPDATE sv_intelligence.eligible_product_creators SET revoked_at=now() WHERE business_id=1`.execute(db);
+  await reviewer.call('POST',endpoint+'/'+pilot.id+'/approve',400);
+  await sql`UPDATE sv_intelligence.eligible_product_creators SET revoked_at=null WHERE business_id=1`.execute(db);
+  await reviewer.call('POST',endpoint+'/'+pilot.id+'/approve',204);
+  await reviewer.call('POST',root+'/admin/licenses',400,{...licenseInput,datasetId:pilot.id});
+  await reviewer.call('POST',root+'/admin/licenses',201,{...licenseInput,datasetId:pilot.id,receipt:{reference:'pilot-test',usdCents:1000}});
   process.env.SV_INTELLIGENCE_ENABLED='false';
   await reviewer.call('GET',query,404);
   console.log('PASS SV Intelligence migration, admin access, approved aggregates, suppression, fixed breakdowns, exports, isolation, licenses and audit');

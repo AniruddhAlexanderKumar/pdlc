@@ -1,3 +1,4 @@
+import { Licensing } from './Licensing';
 import { Operations } from './Operations';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -25,7 +26,7 @@ const labelBucket = (bucket: string) => bucket === 'overall' ? 'Overall' : bucke
 
 export function SvIntelligencePage() {
   const [params] = useSearchParams();
-  const views = {overview:'Overview',users:'Users',products:'Products',revenue:'Revenue',reports:'Reports'};
+  const views = {overview:'Overview',users:'Users',products:'Products',revenue:'Revenue',licensing:'Licensing',reports:'Reports'};
   const requested = params.get('view') ?? '';
   const view = Object.hasOwn(views,requested) ? requested : 'overview';
   const [section,setSection] = useState<IntelligenceSection>('behaviour');
@@ -80,7 +81,7 @@ export function SvIntelligencePage() {
       </div>
     </header>
     <div className="mx-auto max-w-screen-2xl space-y-5 px-5 py-5 sm:px-8">
-      <nav aria-label="Dashboard pages" className="sticky top-0 z-10 grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm sm:grid-cols-5 dark:border-zinc-700 dark:bg-zinc-900">
+      <nav aria-label="Dashboard pages" className="sticky top-0 z-10 grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm sm:grid-cols-6 dark:border-zinc-700 dark:bg-zinc-900">
         {Object.entries(views).map(([key,name])=><Link key={key}
           to={key==='overview' ? '/intelligence' : '/intelligence?view='+key}
           aria-current={view===key ? 'page' : undefined}
@@ -88,7 +89,7 @@ export function SvIntelligencePage() {
           {name}
         </Link>)}
       </nav>
-      {view==='users' ? <Directory /> : view==='revenue' ? <Revenue /> :
+      {view==='licensing' ? <Licensing /> : view==='users' ? <Directory /> : view==='revenue' ? <Revenue /> :
         view!=='reports' ? <Operations productsOnly={view==='products'} /> : <>
       <details className="text-sm"><summary className="cursor-pointer">Data source and permissions</summary>
       {source.data ? <p className="text-sm">

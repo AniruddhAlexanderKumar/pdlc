@@ -14,6 +14,13 @@ WITH period AS (
  JOIN taxonomy t ON p.category=t.label
  JOIN sv_intelligence.eligible_product_creators e
  ON e.user_id=p.created_by AND e.workspace_id=p.workspace_id AND e.product_id=p.id
+ JOIN sv_intelligence.category_permissions permission
+ ON permission.user_id=p.created_by AND permission.workspace_id=p.workspace_id
+ AND permission.notice_version='category-analytics-v1'
+ AND permission.granted_at<=p.created_at AND permission.expires_at>now()
+ JOIN sv_intelligence.verified_business_members v
+ ON v.user_id=p.created_by AND v.workspace_id=p.workspace_id
+ AND v.audience='verified-adult-business' AND v.expires_at>now() AND v.revoked_at IS NULL
  CROSS JOIN period m
  WHERE p.created_at >= ((m.stop AT TIME ZONE 'UTC') - interval '1 month') AT TIME ZONE 'UTC'
  AND p.created_at < m.stop AND j.archived_at IS NULL
